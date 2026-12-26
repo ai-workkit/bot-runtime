@@ -46,3 +46,26 @@ func TestBegin(t *testing.T) {
 		})
 	}
 }
+
+// DB 오류는 다시 시도하는 오류라 Begin을 멈추는 것은 deadline뿐이다.
+func TestBegin_StopsRetryingAtDeadline(t *testing.T) {
+	const left = time.Minute
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	calls := 0
+	env.RegisterActivityWithOptions(func(context.Context, string, string) error {
+		calls++
+		return errors.New("DB 연결 실패")
+	}, activity.RegisterOptions{Name: StartActivity})
+	start := env.Now()
+	env.ExecuteWorkflow(func(ctx workflow.Context) error {
+		return Begin(ctx, "helper", "helper:github:d-1", workflow.Now(ctx).Add(left))
+	})
+	if err := env.GetWorkflowError(); err == nil || calls < 2 {
+		t.Errorf("오류 %v, 부른 횟수 %d", err, calls)
+	}
+	// 다음 시도가 deadline을 넘으면 기다리지 않으므로 마지막 대기 간격만큼 일찍 끝날 수 있다
+	if waited := env.Now().Sub(start).Round(time.Second); waited > left || waited < left-slotPollMax {
+		t.Errorf("%s 동안 시도함, 기대값 %s~%s", waited, left-slotPollMax, left)
+	}
+}
