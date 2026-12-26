@@ -361,6 +361,58 @@ func skippedOrIgnored(data []byte, job string, stepIfs map[string]string) (found
 	return found, nil
 }
 
+// itestPath는 integration.yml의 itest가 저장소의 테스트를 실행하는 경로다.
+var itestPath = []struct{ file, line string }{
+	{".github/workflows/integration.yml", "\n      - run: make itest\n"},
+	{"Makefile", "\nitest:\n\tinternal/testenv/run.sh\n"},
+	{"internal/testenv/run.sh", "\ngo test -race -count=1 -v -tags integration ./... | tee \"$tmp/output\"\n"},
+}
+
+// missingItestPath는 itestPath의 줄이 없는 파일을 돌려준다.
+func missingItestPath(files map[string]string) (missing []string) {
+	for _, p := range itestPath {
+		if !strings.Contains(files[p.file], p.line) {
+			missing = append(missing, p.file)
+		}
+	}
+	return missing
+}
+
+func TestMissingItestPath(t *testing.T) {
+	const (
+		integration = ".github/workflows/integration.yml"
+		runSh       = "internal/testenv/run.sh"
+	)
+	cases := []struct{ name, file, old, new string }{
+		{"make itest 단계 주석", integration, "- run: make itest", "# - run: make itest"},
+		{"다른 make 대상", integration, "run: make itest", "run: make help"},
+		{"다른 스크립트", "Makefile", "\tinternal/testenv/run.sh", "\ttrue"},
+		{"대상 이름", "Makefile", "\nitest:", "\nitest-all:"},
+		{"integration 태그 없음", runSh, " -tags integration", ""},
+		{"일부 패키지만", runSh, "integration ./...", "integration ./budget"},
+		{"실패 무시", runSh, `tee "$tmp/output"`, `tee "$tmp/output" || true`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			files := map[string]string{}
+			for _, p := range itestPath {
+				data, err := os.ReadFile(filepath.Join(repoRoot, p.file))
+				if err != nil {
+					t.Fatal(err)
+				}
+				files[p.file] = string(data)
+			}
+			if strings.Count(files[c.file], c.old) != 1 {
+				t.Fatalf("%q가 한 번 나오지 않음", c.old)
+			}
+			files[c.file] = strings.Replace(files[c.file], c.old, c.new, 1)
+			if missing := missingItestPath(files); !slices.Equal(missing, []string{c.file}) {
+				t.Errorf("missing %q, want %q", missing, c.file)
+			}
+		})
+	}
+}
+
 // check를 건너뛰면 그 안의 테스트도 돌지 않는다. 이 테스트는 integration.yml의 itest에서도 돌아 check를 대신 검사하고,
 // itest가 검사를 그만두는 변경은 check에서 잡는다.
 func TestCheckIsNotSkippedOrIgnored(t *testing.T) {
@@ -384,15 +436,12 @@ func TestCheckIsNotSkippedOrIgnored(t *testing.T) {
 		}
 	}
 
-	// itest가 이 테스트를 실행하는 경로
-	for file, line := range map[string]string{
-		".github/workflows/integration.yml": "\n      - run: make itest\n",
-		"Makefile":                          "\nitest:\n\tinternal/testenv/run.sh\n",
-		"internal/testenv/run.sh":           "\ngo test -race -count=1 -v -tags integration ./... | tee \"$tmp/output\"\n",
-	} {
-		if !strings.Contains(read(file), line) {
-			t.Errorf("%s에 %q가 없음", file, line)
-		}
+	files := map[string]string{}
+	for _, name := range []string{".github/workflows/integration.yml", "Makefile", "internal/testenv/run.sh"} {
+		files[name] = read(name)
+	}
+	if missing := missingItestPath(files); len(missing) > 0 {
+		t.Errorf("itest가 이 테스트를 실행하는 줄이 없음: %q", missing)
 	}
 
 	const (

@@ -24,7 +24,8 @@ func (d *Daily) Register(r worker.ActivityRegistry) {
 // until이 지나면 더 시도하지 않고, 이미 지났으면 부르지 않고 task_timeout이다.
 func Begin(ctx workflow.Context, botID, runID string, until time.Time) error {
 	left := until.Sub(workflow.Now(ctx))
-	if left <= 0 { // 0 이하의 ScheduleToCloseTimeout은 상한이 없다는 뜻이 된다
+	// SDK는 ScheduleToCloseTimeout이 0이면 StartToCloseTimeout을 써 deadline 뒤에도 부르고, 음수면 task_timeout이 아닌 오류를 낸다
+	if left <= 0 {
 		return temporal.NewNonRetryableApplicationError("실행을 세기 전에 deadline이 지남", "task_timeout", nil)
 	}
 	// 로컬 활동인 이유는 slotActivity와 같다

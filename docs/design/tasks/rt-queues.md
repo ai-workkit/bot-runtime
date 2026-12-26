@@ -114,7 +114,8 @@ Temporal 개발 서버(서버 1.32.3)에서 순서를 어겨 본 결과
 | 한 큐의 워크플로와 활동을 다른 워커가 받음 | `TestQueueSplitsWorkflowsAndActivities`(통합) |
 | 워커 프로세스가 빌드 id로 폴링하고 대기 시간을 냄 | `TestExampleBot_FromGatewayEvent`, `TestAgentWorker`(통합) |
 | 워커 프로세스의 배포 설정, 빈 빌드 id 거부 | `TestHandlerWorker_Queue`, `TestAgentOptions`, `TestRun_MissingSettings` |
-| 지표 이름과 큐 라벨, 주소를 열지 못하면 오류 | `TestServeMetrics` |
+| 지표 이름과 큐 라벨, 주소를 열지 못하면 오류 | `TestServe`(`internal/sdkmetrics`) |
+| 디스패처와 게시기가 SDK 지표를 냄 | `TestRunCommand_MetricsAndStopWaitsForActivity`, `TestRun_MetricsAndStopWaitsForActivity`(통합) |
 
 - 부하 테스트는 상한이 2인 `core` 큐에 끝나지 않는 활동 40건을 넣고 그동안 `domain-docs-team` 큐의 활동 20건을 한 건씩 실행함. 대기 시간 중앙값이 부하 전보다 100ms 넘게 늘면 실패
 - 한 번 잰 값: 부하 전 44ms, 부하 중 42ms(2026-12-24, 서버 1.33.0 컨테이너, macOS, `make itest`). 서버와 워커가 한 기계에 있어 운영의 대기 시간이 아님
@@ -123,6 +124,6 @@ Temporal 개발 서버(서버 1.32.3)에서 순서를 어겨 본 결과
 
 | 일 | 맡는 곳 |
 |---|---|
-| 게시기와 디스패처 워커의 SDK 지표, `record` 워커의 버전 고정 | 정해지지 않음 |
+| `record` 워커의 버전 고정 | 정해지지 않음 |
 | 큐마다 워커 배치, 현재 버전 바꾸기, 이전 버전 비우기 | bot-deploy |
 | 서버 자체의 부하(샤드, DB)가 모든 큐에 주는 영향 | #43 |
