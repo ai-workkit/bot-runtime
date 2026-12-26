@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -189,6 +190,7 @@ func TestWorkflowRerunsOnBaseChange(t *testing.T) {
 	}{
 		{"bots.yml", "approval", []string{pullRequest, "github.event_name == 'pull_request_review'"}},
 		{"ci.yml", "check", []string{"", "hashFiles('cmd/botdef/main.go') != ''"}},
+		{"integration.yml", "itest", []string{""}},
 	}
 	for _, c := range cases {
 		t.Run(c.job, func(t *testing.T) {
@@ -317,6 +319,124 @@ func TestApprovalFailureIsNotIgnored(t *testing.T) {
 		"jobs: {approval: {steps: [a]}}",
 	} {
 		if found, err := continueOnError([]byte(broken)); err == nil {
+			t.Errorf("%s: 오류 없이 %q", broken, found)
+		}
+	}
+}
+
+// skippedOrIgnored는 job과 그 단계 가운데 건너뛰거나 실패를 무시하게 하는 키가 있는 곳을 찾는다.
+// 단계의 if는 stepIfs에 적은 이름의 단계에 적은 값 그대로일 때만 받는다. 나머지는 값과 관계없이 키를 받지 않는다.
+func skippedOrIgnored(data []byte, job string, stepIfs map[string]string) (found []string, err error) {
+	var w struct {
+		Jobs map[string]map[string]any `yaml:"jobs"`
+	}
+	if err := yaml.Load(data, &w); err != nil {
+		return nil, err
+	}
+	for _, key := range slices.Sorted(maps.Keys(w.Jobs[job])) {
+		if k := strings.ToLower(key); k == "continue-on-error" || k == "if" || k == "needs" {
+			found = append(found, "job의 "+k)
+		}
+	}
+	steps, _ := w.Jobs[job]["steps"].([]any)
+	if len(steps) == 0 {
+		return nil, fmt.Errorf("%s에 단계가 없음", job)
+	}
+	for i, s := range steps {
+		m, ok := s.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("단계 %d를 읽을 수 없음: %v", i, s)
+		}
+		name, _ := m["name"].(string)
+		for _, key := range slices.Sorted(maps.Keys(m)) {
+			k := strings.ToLower(key)
+			if want, ok := stepIfs[name]; ok && key == "if" && m[key] == want {
+				continue
+			}
+			if k == "continue-on-error" || k == "if" {
+				found = append(found, fmt.Sprintf("단계 %d의 %s", i, k))
+			}
+		}
+	}
+	return found, nil
+}
+
+// check를 건너뛰면 그 안의 테스트도 돌지 않는다. 이 테스트는 integration.yml의 itest에서도 돌아 check를 대신 검사하고,
+// itest가 검사를 그만두는 변경은 check에서 잡는다.
+func TestCheckIsNotSkippedOrIgnored(t *testing.T) {
+	const hashFiles = "hashFiles('cmd/botdef/main.go') != ''"
+	stepIfs := map[string]string{"bot definitions": hashFiles}
+	read := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(repoRoot, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	ci, integration := read(".github/workflows/ci.yml"), read(".github/workflows/integration.yml")
+	for _, c := range []struct {
+		data, job string
+		stepIfs   map[string]string
+	}{{ci, "check", stepIfs}, {integration, "itest", nil}} {
+		if found, err := skippedOrIgnored([]byte(c.data), c.job, c.stepIfs); err != nil || len(found) > 0 {
+			t.Errorf("%s를 건너뛰거나 실패를 무시할 수 있음: %q, %v", c.job, found, err)
+		}
+	}
+
+	// itest가 이 테스트를 실행하는 경로
+	for file, line := range map[string]string{
+		".github/workflows/integration.yml": "\n      - run: make itest\n",
+		"Makefile":                          "\nitest:\n\tinternal/testenv/run.sh\n",
+		"internal/testenv/run.sh":           "\ngo test -race -count=1 -v -tags integration ./... | tee \"$tmp/output\"\n",
+	} {
+		if !strings.Contains(read(file), line) {
+			t.Errorf("%s에 %q가 없음", file, line)
+		}
+	}
+
+	const (
+		jobLine  = "  check:\n"
+		vetLine  = "      - run: go vet ./...\n"
+		botsLine = "      - name: bot definitions\n"
+		botsIf   = "        if: " + hashFiles + "\n"
+	)
+	cases := []struct {
+		name, old, new string
+		want           []string
+	}{
+		{"job의 if", jobLine, jobLine + "    if: false\n", []string{"job의 if"}},
+		{"job의 빈 if", jobLine, jobLine + "    if:\n", []string{"job의 if"}},
+		{"job의 needs", jobLine, jobLine + "    needs: migrations\n", []string{"job의 needs"}},
+		{"job의 continue-on-error", jobLine, jobLine + "    continue-on-error: true\n", []string{"job의 continue-on-error"}},
+		{"job의 대소문자", jobLine, jobLine + "    Continue-On-Error: false\n", []string{"job의 continue-on-error"}},
+		{"단계의 if", vetLine, vetLine + "        if: false\n", []string{"단계 3의 if"}},
+		{"단계의 continue-on-error", vetLine, vetLine + "        continue-on-error: ${{ github.actor != '' }}\n", []string{"단계 3의 continue-on-error"}},
+		{"허용한 값을 다른 단계에", vetLine, vetLine + botsIf, []string{"단계 3의 if"}},
+		{"허용한 단계의 다른 값", botsIf, "        if: false\n", []string{"단계 10의 if"}},
+		{"허용한 값에 조건 추가", botsIf, "        if: " + hashFiles + " && false\n", []string{"단계 10의 if"}},
+		{"허용한 단계의 대소문자", botsIf, "        If: " + hashFiles + "\n", []string{"단계 10의 if"}},
+		{"허용한 단계의 continue-on-error", botsLine, botsLine + "        continue-on-error: true\n", []string{"단계 10의 continue-on-error"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if strings.Count(ci, c.old) != 1 {
+				t.Fatalf("%q가 한 번 나오지 않음", c.old)
+			}
+			found, err := skippedOrIgnored([]byte(strings.Replace(ci, c.old, c.new, 1)), "check", stepIfs)
+			if err != nil || !slices.Equal(found, c.want) {
+				t.Errorf("found %q, err %v, want %q", found, err, c.want)
+			}
+		})
+	}
+
+	// 검사할 자리를 찾지 못하면 통과시키지 않는다.
+	for _, broken := range []string{
+		"jobs: {other: {steps: [{run: a}]}}",
+		"jobs: {check: {steps: []}}",
+		"jobs: {check: {steps: [a]}}",
+	} {
+		if found, err := skippedOrIgnored([]byte(broken), "check", nil); err == nil {
 			t.Errorf("%s: 오류 없이 %q", broken, found)
 		}
 	}

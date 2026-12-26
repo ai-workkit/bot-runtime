@@ -194,6 +194,9 @@ internal_providers: [in-house]   # data_scope: customer가 쓸 수 있는 모델
 - `approval` job과 그 단계에는 `continue-on-error`를 값과 관계없이 쓰지 않는다. 이 키가 있으면 `botdiff`가 실패해도 `approval`이 성공으로 표시될 수 있어 `tools/botdiff`의 테스트가 거부한다
 - PR의 base를 바꾸면 `approval`과 `check`가 새 base로 다시 실행된다. 제목이나 본문만 고쳐도 같은 이벤트라 다시 실행된다
   - base가 기본 브랜치가 아닌 PR의 결과는 `approval-other-base`로 남는다. base를 바꾼 뒤 이전 실행을 다시 돌려도 `approval`이 바뀌지 않는다
+- `ci.yml`의 `check`와 `integration.yml`의 `itest`에는 job의 `if`, `needs`, `continue-on-error`와 단계의 `continue-on-error`, `if`를 쓰지 않는다. 건너뛴 job은 실패로 표시되지 않는다
+  - 예외는 `check`의 `bot definitions` 단계에 있는 `if: hashFiles('cmd/botdef/main.go') != ''` 하나다. 값이 다르면 거부한다
+  - `tools/botdiff`의 테스트가 검사한다. `make itest`도 이 테스트를 실행해 `check`가 건너뛰어진 PR은 `itest`가 실패한다
 - 팀 구성원은 [`tools/botdiff/teams.yaml`](tools/botdiff/teams.yaml)에 GitHub 로그인으로 적는다. 승인은 base 브랜치의 파일로 확인한다
 - 새 정의는 `.github/CODEOWNERS`에 `/bots/<id>/` 줄을 함께 넣는다. 줄이 없거나, 뒤의 줄이 덮어쓰거나, 소유자가 `owner` 팀(`tier: core`면 런타임 담당 팀) 구성원이 아니면 실패한다
 - 리뷰를 내거나 취소하면 `approval-recheck`가 `approval`을 다시 실행한다. fork에서 온 PR은 토큰이 읽기 전용이라 Actions 화면에서 직접 다시 실행한다
@@ -334,7 +337,7 @@ go run ./cmd/boteval -bots <정의 디렉터리들의 상위 디렉터리> -max-
 - `registry/actions.json`은 생성물이다. `bot-loop/ontology` main의 커밋 하나를 고정해 만들고, CI가 그 커밋에서 다시 만든 결과와 비교한다
 - 액션 정의가 바뀌면 새 커밋으로 다시 만든다
   - `registry.yml`이 매일 고정 커밋과 ontology main의 `actions/`를 비교해 다르면 실패한다. PR의 `check`는 막지 않는다. 60일 동안 저장소에 활동이 없으면 GitHub이 예약 실행을 끈다
-  - `pin` job과 그 단계에는 `continue-on-error`를 값과 관계없이 쓰지 않는다. 이 키가 있으면 고정 커밋이 뒤처져도 실행이 성공으로 표시될 수 있어 `registry`의 테스트가 거부한다
+  - `pin` job과 그 단계에는 `continue-on-error`와 `if`를, job에는 `needs`도 값과 관계없이 쓰지 않는다. 고정 커밋이 뒤처져도 job이 성공으로 표시되거나 실행되지 않아 알림이 빠질 수 있어 `registry`의 테스트가 거부한다
   - `parseActions`는 빈 id와 중복 id를 거부한다
 
 ```sh
@@ -471,6 +474,7 @@ make itest
 - 못 함: 실제 모델로 평가. `anthropic` 구현을 등록했고 키로 부르지는 않음. 예시 정의의 녹화 응답은 손으로 쓴 것
 - 못 함: 평가 예약 실행. `eval.yml`이 main에 있어야 실행됨
 - 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다
+- 못 함: `check`를 `if: false`로 둔 PR을 GitHub에서 올려 `itest` 실패 확인. 같은 테스트를 워크플로 사본으로 로컬에서 확인
 - 확인: GitHub Actions `ubuntu-latest`(amd64)에서 저장소를 받아 `make itest` 하나로 통합 테스트 통과. 건너뛴 테스트 없음
 - 확인: 서버가 없을 때의 실패와 건너뛴 테스트 검사를 빼면 `internal/testenv` 테스트가 실패
 - 확인: macOS(arm64)에서 `make itest` 통과. 한 번 실행
