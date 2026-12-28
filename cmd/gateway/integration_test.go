@@ -38,14 +38,18 @@ func startWith(t *testing.T, endpoint string, run func(context.Context, *slog.Lo
 		t.Fatal(err)
 	}
 	setConfig(t)
-	password, _ := u.User.Password()
+	role, err := url.Parse(testenv.As(t, db, "bot_gateway"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	password, _ := role.User.Password()
 	for key, value := range map[string]string{
 		"GATEWAY_LISTEN":                 "127.0.0.1:0",
 		"GATEWAY_DATABASE_PASSWORD_FILE": secretPath(t, password),
 		"GATEWAY_GITHUB_REPOS":           "example-org/example-repo",
 		"PGHOST":                         u.Hostname(),
 		"PGPORT":                         u.Port(),
-		"PGUSER":                         u.User.Username(),
+		"PGUSER":                         role.User.Username(),
 		"PGDATABASE":                     strings.TrimPrefix(u.Path, "/"),
 		"PGSSLMODE":                      "disable",
 		tracesEndpoint:                   endpoint,

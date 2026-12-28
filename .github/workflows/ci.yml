@@ -79,6 +79,10 @@ jobs:
           # 운영의 마이그레이션 역할처럼 superuser가 아닌 DB 소유자로 적용한다
           PGPASSWORD=postgres psql -qX -v ON_ERROR_STOP=1 -U postgres -d postgres \
             -c "CREATE ROLE runtime LOGIN PASSWORD 'runtime'" -c "CREATE DATABASE runtime OWNER runtime"
+          # 권한 마이그레이션이 가리키는 서비스 역할. 운영에서는 bot-deploy가 만든다
+          for role in bot_gateway bot_dispatcher bot_worker bot_publisher; do
+            PGPASSWORD=postgres psql -qX -v ON_ERROR_STOP=1 -U postgres -d postgres -c "CREATE ROLE $role"
+          done
           export MIGRATE_PASSWORD_FILE="$RUNNER_TEMP/migrate-password"
           printf runtime > "$MIGRATE_PASSWORD_FILE"
           go run github.com/bot-loop/bot-deploy/tools/migrate@43f526c95851ebc7f3adbe53b419ab9078922230 up -dir migrations

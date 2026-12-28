@@ -68,7 +68,7 @@ func startRun(t *testing.T, env ...string) (p *process, db, bots string, c clien
 	t.Cleanup(c.Close)
 
 	p = &process{Cmd: exec.Command(os.Args[0], "run", "-bots", bots, "-settings", settings), exited: make(chan struct{})}
-	p.Env = append(os.Environ(), processEnv+"=1", "DATABASE_URL="+db,
+	p.Env = append(os.Environ(), processEnv+"=1", "DATABASE_URL="+testenv.As(t, db, "bot_dispatcher"),
 		"TEMPORAL_ADDRESS="+o.HostPort, "TEMPORAL_NAMESPACE="+o.Namespace, "TEMPORAL_CODEC_KEYRING_FILE="+keyring,
 		metricsAddress+"=127.0.0.1:0", // 테스트가 함께 돌아도 기본 포트가 겹치지 않게 한다
 		// -race 바이너리는 끝나기 전에 1초를 잔다. 그대로 두면 종료 시각으로 활동을 기다렸는지 가릴 수 없다.

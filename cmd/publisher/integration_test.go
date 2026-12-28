@@ -30,7 +30,7 @@ import (
 // 운영과 같은 설정으로 떠서 큐를 받고, 멈추라면 멈춘다. 비밀번호가 틀리면 시작하지 않는다.
 func TestRun_StartsAndStops(t *testing.T) {
 	testenv.Temporal(t) // 서버 주소가 없으면 여기서 실패한다
-	db, err := url.Parse(testenv.Postgres(t, "../../migrations"))
+	db, err := url.Parse(testenv.As(t, testenv.Postgres(t, "../../migrations"), "bot_publisher"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestRun_StartsAndStops(t *testing.T) {
 func TestRun_MetricsAndStopWaitsForActivity(t *testing.T) {
 	o := testenv.TemporalOptions(t)
 	db := testenv.Postgres(t, "../../migrations")
-	u, err := url.Parse(db)
+	u, err := url.Parse(testenv.As(t, db, "bot_publisher"))
 	if err != nil {
 		t.Fatal(err)
 	}

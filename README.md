@@ -406,6 +406,16 @@ make itest
 - `main`의 `migrations/`가 바뀌면 `migrations-rerun.yml`이 열린 PR의 `migration-number`를 다시 실행한다. 다시 실행한 결과가 나오기 전에는 이전 결과가 남아 있으므로 바로 이어서 병합하지 않는다
 - 다시 실행하지 못한 PR이 있으면 `migrations-rerun`이 실패하고 PR 번호를 적는다. GitHub은 처음 실행한 지 30일이 지난 실행을 다시 돌리지 않는다. 그 PR은 새 커밋을 push하거나 닫았다가 다시 연다
 
+## DB 역할
+
+- 관문, 디스패처, 워커, 게시기는 `bot_gateway`, `bot_dispatcher`, `bot_worker`, `bot_publisher`로 접속한다. 표와 열, 함수의 권한은 이 저장소의 마이그레이션이 준다([권한 표](docs/design/db-roles.md))
+- 역할은 bot-deploy가 만든다. 역할이 없는 DB에는 마이그레이션이 적용되지 않는다
+- 로컬에서 `migrations/`를 직접 적용할 때는 superuser로 네 역할을 먼저 만든다. `make itest`와 CI는 스스로 만든다
+
+```sh
+for role in bot_gateway bot_dispatcher bot_worker bot_publisher; do psql -d postgres -c "CREATE ROLE $role"; done
+```
+
 ## 통합 테스트
 
 ```sh
@@ -422,6 +432,7 @@ make itest
 | 함수 | 주는 것 |
 |---|---|
 | `testenv.Postgres(t, "../migrations")` | 새 DB의 접속 URL. bot-deploy의 마이그레이션 도구가 그 폴더의 SQL을 적용한 상태. 역할은 DB 소유자이고 superuser가 아님 |
+| `testenv.As(t, db, "bot_worker")` | `db`에 서비스 역할로 접속하는 URL. 역할과 비밀번호는 `run.sh`가 만듦 |
 | `testenv.Temporal(t)` | 새 네임스페이스에 연결한 Temporal 클라이언트 |
 | `testenv.TemporalOptions(t)` | 새 네임스페이스를 등록하고 서버 주소와 이름을 채운 `client.Options`. `codec`의 `Dial`에 넘기거나 한 네임스페이스에 여러 번 연결할 때 쓴다 |
 | `testenv.S3(t)` | 새 버킷의 이름과 S3 접속 정보 |
@@ -536,3 +547,5 @@ make itest
 - 확인: 시간 건너뛰기 환경에서 이벤트 2만 건을 넘는 실행이, 실제 Temporal에서 1만 건을 넘는 실행이 Continue-As-New로 이어지고 신호와 업데이트를 한 번씩 처리함. 기준, 처리기 대기, 취소 확인을 하나씩 빼면 테스트가 실패
 - 못 함: 실제 봇의 긴 실행
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행
+- 확인: 관문, 디스패처, 게시기, 워커의 통합 테스트가 프로세스마다 자기 DB 역할로 접속해 통과. 준 권한을 하나씩 거두면 권한 표 비교와 동작 테스트가 실패
+- 못 함: bot-deploy가 만든 역할과 PgBouncer를 거친 접속. 네 프로세스의 배포 매니페스트가 아직 없음

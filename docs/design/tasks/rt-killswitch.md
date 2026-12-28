@@ -12,7 +12,7 @@
 | 승인된 쓰기를 실행하기 직전에 `CheckApproval` 부르기. 정책 승인 대상을 사람 승인으로 보내기 | #29 |
 | Actions에서 도는 봇의 진행 중 실행 멈춤. Temporal에 실행이 없어 `cancel`이 닿지 않음 | #41 |
 | 멈춤 알림. `budget_notice`의 `daily_cost` 행을 그대로 씀 | #28 |
-| 역할의 `GRANT` | bot-deploy |
+| 역할의 `GRANT` | 이 저장소의 마이그레이션([DB 역할과 권한](../db-roles.md)) |
 
 ## 세 동작
 

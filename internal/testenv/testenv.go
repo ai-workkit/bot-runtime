@@ -68,6 +68,17 @@ func Postgres(t testing.TB, dir string) string {
 	return u.String()
 }
 
+// As는 Postgres가 돌려준 database에 서비스 역할 role로 접속하는 URL을 돌려준다. 역할은 run.sh가 만든다.
+func As(t testing.TB, database, role string) string {
+	t.Helper()
+	u, err := url.Parse(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword(role, setting(t, "ITEST_ROLE_PASSWORD"))
+	return u.String()
+}
+
 // Temporal은 새 네임스페이스에 연결한 클라이언트를 돌려준다. 테스트가 끝나면 연결을 닫는다.
 func Temporal(t testing.TB) client.Client {
 	t.Helper()

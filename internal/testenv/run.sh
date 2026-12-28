@@ -59,6 +59,12 @@ wait_ready "$seaweedfs" wget -q -O /dev/null http://127.0.0.1:8333/healthz
 password=$(openssl rand -hex 16)
 docker exec "$postgres" psql -qX -v ON_ERROR_STOP=1 -h /tmp -U postgres \
   -c "CREATE ROLE runtime LOGIN CREATEDB PASSWORD '$password'"
+# 권한 마이그레이션이 가리키는 서비스 역할. 운영에서는 bot-deploy가 만든다
+role_password=$(openssl rand -hex 16)
+for role in bot_runtime bot_gateway bot_dispatcher bot_worker bot_publisher; do
+  docker exec "$postgres" psql -qX -v ON_ERROR_STOP=1 -h /tmp -U postgres \
+    -c "CREATE ROLE $role LOGIN PASSWORD '$role_password'"
+done
 postgres_address=$(docker port "$postgres" 5432/tcp)
 temporal_address=$(docker port "$temporal" 7233/tcp)
 s3_address=$(docker port "$seaweedfs" 8333/tcp)
@@ -67,7 +73,7 @@ GOBIN=$tmp go install "$migrate"
 export ITEST_POSTGRES_URL="postgres://runtime:$password@$postgres_address/postgres?sslmode=disable" \
   ITEST_TEMPORAL_ADDRESS=$temporal_address \
   ITEST_S3_ENDPOINT=http://$s3_address ITEST_S3_ACCESS_KEY=itest ITEST_S3_SECRET_KEY=$s3_secret_key \
-  ITEST_MIGRATE=$tmp/migrate
+  ITEST_MIGRATE=$tmp/migrate ITEST_ROLE_PASSWORD=$role_password
 if [ $# -gt 0 ]; then
   cd "$caller"
   "$@"
