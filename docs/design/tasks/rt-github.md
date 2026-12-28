@@ -76,6 +76,6 @@
 
 ## 남은 것
 
-- 차트와 Compose의 `gateway` 서비스, `bot_runtime` 역할의 표 권한. bot-deploy
+- 차트와 Compose의 `gateway` 서비스. bot-deploy. `bot_gateway` 역할의 표 권한은 이 저장소의 마이그레이션([DB 역할과 권한](../db-roles.md))
 - 상태 확인 주소. 배포 쪽에서 필요한 형식이 정해지면 더함
 - 비밀값 두 개를 함께 받는 무중단 교체

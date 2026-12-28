@@ -73,7 +73,7 @@ SELECT coalesce(min(id) - 1, 0) FROM inbox WHERE received_at >= :since;
 
 ## 권한
 
-역할 이름은 bot-loop/bot-deploy#24. [앞 계약의 권한](rt-inbox.md#표)에 더할 것
+역할 이름과 지금 주는 권한은 [DB 역할과 권한](../db-roles.md). [앞 계약의 권한](rt-inbox.md#표)에 더할 것
 
 | 역할 | 권한 |
 |---|---|
@@ -101,5 +101,4 @@ SELECT coalesce(min(id) - 1, 0) FROM inbox WHERE received_at >= :since;
 
 ## 남은 것
 
-- 관문 역할 `bot_runtime`에 `Clean`이 쓰는 함수의 `EXECUTE`를 주는 `GRANT`. bot-deploy
 - 경보 로그를 담당자에게 보내는 연결. bot-loop/bot-deploy#26은 Postgres 지표만 다룸

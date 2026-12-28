@@ -10,7 +10,8 @@
 | 항목 | 맡는 곳 |
 |---|---|
 | TypeScript 워커의 코드와 CI | bot-loop/ui-qa |
-| 워커 이미지, 차트 값, DB 역할과 `GRANT` | bot-deploy |
+| 워커 이미지, 차트 값, DB 역할 | bot-deploy |
+| 그 역할의 `GRANT` | 이 저장소의 마이그레이션([DB 역할과 권한](../db-roles.md)). 역할을 만든 뒤에 더함 |
 | 하루 실행 수와 비용 상한의 구현 | #23([계약](rt-budget.md)) |
 | `record.Run`을 OTLP로 내보내기와 대사 | [실행 기록](rt-record.md) |
 

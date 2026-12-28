@@ -106,15 +106,16 @@ func TestRun_StuckCleanDoesNotHoldUpReceiving(t *testing.T) {
 	_, endpoint := newReceiver(t)
 	address, conn, stop := startWith(t, endpoint, runCleaning(50*time.Millisecond, &log))
 	eventually(t, "첫 정리", func() bool { return strings.Contains(log.String(), "inbox 정리") })
-	// 정리만 쓰는 함수를 끝나지 않게 바꾼다.
-	if _, err := conn.Exec(t.Context(), `CREATE OR REPLACE FUNCTION inbox_delete_expired_keys() RETURNS bigint
-		LANGUAGE sql AS 'SELECT 0::bigint FROM pg_sleep(600)'`); err != nil {
+	// 정리만 쓰는 함수를 테스트가 쥔 잠금을 기다리게 바꾼다. conn은 다른 역할의 pg_stat_activity를 읽지 못한다.
+	if _, err := conn.Exec(t.Context(), `SELECT pg_advisory_lock(1);
+		CREATE OR REPLACE FUNCTION inbox_delete_expired_keys() RETURNS bigint
+		LANGUAGE sql AS 'SELECT 0::bigint FROM pg_advisory_xact_lock(1)'`); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "정리가 멈춤", func() bool {
 		var n int
-		if err := conn.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event = 'PgSleep'`).Scan(&n); err != nil {
+		if err := conn.QueryRow(t.Context(), `SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+			WHERE d.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n == 1

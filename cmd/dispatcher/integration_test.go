@@ -47,7 +47,7 @@ func TestPreview_ReadsAfterCursorAndLeavesIt(t *testing.T) {
 	var stderr lockedBuffer
 	code := make(chan int, 1)
 	go func() {
-		code <- run(ctx, []string{"preview", "-bots", bots, "-settings", settings}, db, &stderr)
+		code <- run(ctx, []string{"preview", "-bots", bots, "-settings", settings}, testenv.As(t, db, "bot_dispatcher"), &stderr)
 	}()
 	wait := func(want string) {
 		t.Helper()

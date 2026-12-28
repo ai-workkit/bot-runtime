@@ -55,14 +55,15 @@ func failed(step string, err error) int {
 	return 1
 }
 
-// prepare는 서버가 뜨기를 기다렸다가 운영의 DB 소유자처럼 superuser가 아닌 역할을 만든다.
+// prepare는 서버가 뜨기를 기다렸다가 운영의 DB 소유자처럼 superuser가 아닌 역할과, 마이그레이션이 권한을 주는 서비스 역할을 만든다.
 func prepare() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	for {
 		conn, err := pgx.Connect(ctx, server.String())
 		if err == nil {
-			_, err = conn.Exec(ctx, "CREATE ROLE runtime LOGIN PASSWORD 'runtime'")
+			_, err = conn.Exec(ctx, `CREATE ROLE runtime LOGIN PASSWORD 'runtime';
+				CREATE ROLE bot_gateway; CREATE ROLE bot_dispatcher; CREATE ROLE bot_worker; CREATE ROLE bot_publisher`)
 			if closeErr := conn.Close(ctx); err == nil {
 				err = closeErr
 			}

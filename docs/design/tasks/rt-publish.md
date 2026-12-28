@@ -12,7 +12,8 @@
 | 제안 제출, 승인 결과를 받아 `publish.approved`를 부르는 일 | #29 |
 | 기록을 내보내는 일 | [실행 기록](rt-record.md)(#30). 게시기는 리뷰의 id를 넘김 |
 | `dismiss_review_comment`(되돌리기) | 아래 「남은 것」 |
-| 배포 차트, `publication` 표의 `GRANT` | bot-deploy |
+| 배포 차트 | bot-deploy |
+| `publication` 표의 `GRANT` | 이 저장소의 마이그레이션([DB 역할과 권한](../db-roles.md)) |
 
 ## 두 활동
 

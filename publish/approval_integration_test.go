@@ -37,7 +37,7 @@ func openOnce(t *testing.T, db string) *Once {
 }
 
 func TestOnce_OneClaims(t *testing.T) {
-	db := testenv.Postgres(t, "../migrations")
+	db := testenv.As(t, testenv.Postgres(t, "../migrations"), "bot_publisher")
 	replicas := []*Once{openOnce(t, db), openOnce(t, db)}
 	c := claim{key: "proposal:p1", nonce: "n1", botID: "review-bot"}
 	var mu sync.Mutex
@@ -95,7 +95,7 @@ func TestOnce_OneClaims(t *testing.T) {
 func TestPublishApproved_NonceOncePostgres(t *testing.T) {
 	s := reviewServer(t)
 	p := reviewPublisher(t, s)
-	p.Once = openOnce(t, testenv.Postgres(t, "../migrations"))
+	p.Once = openOnce(t, testenv.As(t, testenv.Postgres(t, "../migrations"), "bot_publisher"))
 	publishNonceTwice(t, p, s)
 }
 
@@ -106,22 +106,28 @@ func TestOpenOnce_NotMigrated(t *testing.T) {
 	}
 }
 
-// 실제 inbox와 차단 목록으로 한 번 게시하고, 권한을 회수하면 게시하지 않는다.
+// 게시기의 역할로 실제 inbox와 차단 목록을 읽어 한 번 게시하고, 권한을 회수하면 게시하지 않는다.
 func TestPublishOutput_Postgres(t *testing.T) {
 	db := testenv.Postgres(t, "../migrations")
-	store, err := inbox.Open(t.Context(), db)
+	received, err := inbox.Open(t.Context(), testenv.As(t, db, "bot_gateway"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer received.Close()
+	role := testenv.As(t, db, "bot_publisher")
+	store, err := inbox.Open(t.Context(), role)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	blocks, err := dispatch.OpenBlocks(t.Context(), db, slog.New(slog.DiscardHandler))
+	blocks, err := dispatch.OpenBlocks(t.Context(), role, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer blocks.Close()
 	for _, id := range []string{"Ev1", "Ev2"} {
 		e := slackEvent(id, room)
-		if got, err := store.Put(t.Context(), event.Received{
+		if got, err := received.Put(t.Context(), event.Received{
 			Source: e.Source, App: e.App, DedupeKey: e.DedupeKey, Tenant: e.Tenant, Type: e.Type, Body: e.Body,
 		}); err != nil || got != inbox.Stored {
 			t.Fatalf("%s %v", got, err)
@@ -131,7 +137,7 @@ func TestPublishOutput_Postgres(t *testing.T) {
 		answerSlack(w, `{"ok":true,"channel":"C0ROOM","ts":"1.000001"}`)
 	})
 	p := publisher(t, map[string]string{"answer-bot": answerBot}, nil, slack, nil)
-	p.Inbox, p.Once, p.Allow = store, openOnce(t, db), blocks.CheckApproval
+	p.Inbox, p.Once, p.Allow = store, openOnce(t, role), blocks.CheckApproval
 	from := tasks(t, p)
 	if len(from) != 2 {
 		t.Fatalf("작업 %d개", len(from))
@@ -141,7 +147,12 @@ func TestPublishOutput_Postgres(t *testing.T) {
 			t.Fatalf("%q %v", ref, err)
 		}
 	}
-	if err := blocks.Block(t.Context(), "answer-bot", dispatch.ScopeUnapproved, "tester", "시험"); err != nil {
+	operator, err := dispatch.OpenBlocks(t.Context(), db, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer operator.Close()
+	if err := operator.Block(t.Context(), "answer-bot", dispatch.ScopeUnapproved, "tester", "시험"); err != nil {
 		t.Fatal(err)
 	}
 	_, err = p.PublishOutput(t.Context(), from[1], output(t, from[1], "답"))

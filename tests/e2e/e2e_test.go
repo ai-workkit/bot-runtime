@@ -274,7 +274,8 @@ type stack struct {
 	env                           []string // 프로세스들이 쓰는 환경 변수
 	db                            string
 	temporal                      client.Client
-	inbox                         *inbox.Store
+	inbox                         *inbox.Store // 디스패처
+	received, published           *inbox.Store // 관문, 게시기
 	gateway                       string
 	chat                          *chat
 	publisher                     *http.Client // 게시기가 가짜 서버로 보내는 데 쓴다
@@ -309,20 +310,20 @@ func newStack(t *testing.T) *stack {
 	var base string
 	s.langfuse, base = newLangfuse(t)
 	s.db = testenv.Postgres(t, "../../migrations")
-	u, err := url.Parse(s.db)
+	u, err := url.Parse(testenv.As(t, s.db, "bot_gateway"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	password, _ := u.User.Password()
+	password, _ := u.User.Password() // 역할마다 같은 비밀번호다
 	secret := func(name, value string) string { return write(t, filepath.Join(root, "secrets", name), value) }
 	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	keyring := secret("keyring.json", `{"write":"a","keys":{"a":"`+key+`"}}`)
 	options := testenv.TemporalOptions(t)
 	s.env = []string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"),
-		"PGHOST=" + u.Hostname(), "PGPORT=" + u.Port(), "PGUSER=" + u.User.Username(),
+		"PGHOST=" + u.Hostname(), "PGPORT=" + u.Port(),
 		"PGDATABASE=" + strings.TrimPrefix(u.Path, "/"), "PGSSLMODE=disable",
-		"DATABASE_URL=" + s.db,
+		"DATABASE_URL=" + testenv.As(t, s.db, "bot_dispatcher"), // reconcile-expect
 		"GATEWAY_LISTEN=127.0.0.1:0", "GATEWAY_DATABASE_PASSWORD_FILE=" + secret("db", password),
 		"GATEWAY_GITHUB_SECRET_FILE=" + secret("github", "hook-secret\n"), "GATEWAY_GITHUB_REPOS=" + repository,
 		"GATEWAY_JIRA_SECRET_FILE=" + secret("jira", "jira-secret"), "GATEWAY_JIRA_SITE=example.atlassian.net", "GATEWAY_JIRA_PROJECTS=DEMO",
@@ -351,19 +352,21 @@ func newStack(t *testing.T) *stack {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.temporal.Close)
-	if s.inbox, err = inbox.Open(t.Context(), s.db); err != nil {
-		t.Fatal(err)
+	for store, role := range map[**inbox.Store]string{&s.received: "bot_gateway", &s.inbox: "bot_dispatcher", &s.published: "bot_publisher"} {
+		if *store, err = inbox.Open(t.Context(), testenv.As(t, s.db, role)); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup((*store).Close)
 	}
-	t.Cleanup(s.inbox.Close)
 	return s
 }
 
 // process는 bin의 프로그램을 띄우고 시작을 알리는 로그 줄을 돌려준다. stop은 정상 종료를 확인한다.
-// env는 공통 환경 변수에 덮어쓴다.
+// 프로그램 이름이 곧 DB 역할이다. env는 공통 환경 변수에 덮어쓴다.
 func (s *stack) process(t *testing.T, name, started string, env ...string) (line string, stop func()) {
 	t.Helper()
 	cmd := exec.Command(filepath.Join(s.bin, name))
-	cmd.Env = append(slices.Clone(s.env), env...)
+	cmd.Env = append(append(slices.Clone(s.env), "PGUSER=bot_"+name), env...)
 	output, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -438,7 +441,7 @@ func (s *stack) start(t *testing.T) (stop func()) {
 			t.Fatal(err)
 		}
 	}
-	slots, err := budget.OpenSlots(t.Context(), s.db, declarative.Limits(s.bots))
+	slots, err := budget.OpenSlots(t.Context(), testenv.As(t, s.db, "bot_worker"), declarative.Limits(s.bots))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,16 +459,16 @@ func (s *stack) start(t *testing.T) (stop func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	blocks, err := dispatch.OpenBlocks(t.Context(), s.db, log)
+	blocks, err := dispatch.OpenBlocks(t.Context(), testenv.As(t, s.db, "bot_publisher"), log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	once, err := publish.OpenOnce(t.Context(), s.db)
+	once, err := publish.OpenOnce(t.Context(), testenv.As(t, s.db, "bot_publisher"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	token := func() (string, error) { return "test-token", nil }
-	publisher := &publish.Publisher{Index: defs.Index(), Inbox: s.inbox, Once: once, Allow: blocks.CheckApproval,
+	publisher := &publish.Publisher{Index: defs.Index(), Inbox: s.published, Once: once, Allow: blocks.CheckApproval,
 		GitHub: publish.NewGitHub(token, s.publisher),
 		Slack:  map[string]*publish.Slack{"chat": publish.NewSlack(token, s.publisher), "notify": publish.NewSlack(token, s.publisher)}}
 	var workers []worker.Worker
@@ -558,7 +561,7 @@ func (s *stack) awaitVersion(t *testing.T, queue, build string) {
 // put은 Slack과 push 이벤트를 관문이 저장한 것처럼 inbox에 넣는다.
 func (s *stack) put(t *testing.T, r event.Received) {
 	t.Helper()
-	if got, err := s.inbox.Put(t.Context(), r); err != nil || got != inbox.Stored {
+	if got, err := s.received.Put(t.Context(), r); err != nil || got != inbox.Stored {
 		t.Fatalf("Put = %q, %v", got, err)
 	}
 }

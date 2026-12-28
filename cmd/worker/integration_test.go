@@ -224,7 +224,7 @@ func TestRun_PicksWorkerByQueue(t *testing.T) {
 // 켜진 선언형 정의가 있는 큐는 모델 키, DB, 아웃바운드 허용 목록까지 있어야 뜬다.
 func TestRun_DeclarativeQueue(t *testing.T) {
 	testenv.Temporal(t)
-	db, err := pgx.ParseConfig(testenv.Postgres(t, "../../migrations"))
+	db, err := pgx.ParseConfig(testenv.As(t, testenv.Postgres(t, "../../migrations"), "bot_worker"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func TestCancel_ReachesHandler(t *testing.T) {
 
 // WORKER_MODE=workflow인 프로세스는 워크플로 작업만 빌드에 고정해 받는다.
 func TestRun_WorkflowMode(t *testing.T) {
-	db, err := pgx.ParseConfig(testenv.Postgres(t, "../../migrations"))
+	db, err := pgx.ParseConfig(testenv.As(t, testenv.Postgres(t, "../../migrations"), "bot_worker"))
 	if err != nil {
 		t.Fatal(err)
 	}
