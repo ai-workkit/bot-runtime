@@ -5,7 +5,7 @@ enabled: true
 kind: external
 external:
   runs_on: github_actions
-  workflow: ai-workkit/ui-qa/.github/workflows/ci.yml
+  workflow: bot-loop/ui-qa/.github/workflows/ci.yml
 triggers: []
 models: []
 tools: []
