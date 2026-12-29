@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/botdef"
 )
 
 // Commit은 정의 디렉터리 dir의 버전이 version이던 가장 새로운 커밋을 HEAD의 이력에서 찾는다.

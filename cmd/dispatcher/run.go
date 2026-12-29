@@ -14,12 +14,12 @@ import (
 	"go.temporal.io/sdk/worker"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/codec"
-	"github.com/bot-loop/bot-runtime/dispatch"
-	"github.com/bot-loop/bot-runtime/inbox"
-	"github.com/bot-loop/bot-runtime/internal/sdkmetrics"
-	"github.com/bot-loop/bot-runtime/schedule"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/codec"
+	"github.com/ai-workkit/bot-runtime/dispatch"
+	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/internal/sdkmetrics"
+	"github.com/ai-workkit/bot-runtime/schedule"
 )
 
 // 측정값이 아닌 설계 값이다.

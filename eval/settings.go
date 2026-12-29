@@ -10,8 +10,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/bot-loop/bot-record/record"
-	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-record/record"
+	"github.com/ai-workkit/bot-runtime/botdef"
 )
 
 // Settings는 답의 품질을 바꾸는 설정 전부다.

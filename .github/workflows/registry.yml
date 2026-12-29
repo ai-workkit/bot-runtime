@@ -21,7 +21,7 @@ jobs:
         shell: bash
         run: |
           commit=$(jq -er .ontology_commit registry/actions.json)
-          git clone --quiet https://github.com/bot-loop/ontology "$RUNNER_TEMP/ontology"
+          git clone --quiet https://github.com/ai-workkit/ontology "$RUNNER_TEMP/ontology"
           changed=$(git -C "$RUNNER_TEMP/ontology" diff --name-only "$commit" origin/main -- actions)
           if [ -n "$changed" ]; then
             echo "$changed"

@@ -1,7 +1,7 @@
 # Slack Socket Mode 수신
 
 - 작업: `rt.slack-socket.impl`(#9)
-- 앞 계약: [수신 이벤트 event.v1과 inbox 계약](rt-inbox.md), [중복 키](rt-dedupe.md), [웹훅 관문](rt-github.md), [bot-deploy 아웃바운드](https://github.com/bot-loop/bot-deploy/blob/main/docs/design/egress.md)
+- 앞 계약: [수신 이벤트 event.v1과 inbox 계약](rt-inbox.md), [중복 키](rt-dedupe.md), [웹훅 관문](rt-github.md), [bot-deploy 아웃바운드](https://github.com/ai-workkit/bot-deploy/blob/main/docs/design/egress.md)
 - 코드: `gateway/slack/`, `gateway/slack/slacktest/`(가짜 Socket Mode 서버), `cmd/gateway/slack.go`
 
 ## 처리 순서

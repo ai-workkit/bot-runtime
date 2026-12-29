@@ -24,16 +24,16 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
-	botrecord "github.com/bot-loop/bot-record/record"
+	botrecord "github.com/ai-workkit/bot-record/record"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/budget"
-	"github.com/bot-loop/bot-runtime/eval"
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/model"
-	"github.com/bot-loop/bot-runtime/registry"
-	"github.com/bot-loop/bot-runtime/runrecord"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/budget"
+	"github.com/ai-workkit/bot-runtime/eval"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/model"
+	"github.com/ai-workkit/bot-runtime/registry"
+	"github.com/ai-workkit/bot-runtime/runrecord"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 const queue = "domain-docs-team"

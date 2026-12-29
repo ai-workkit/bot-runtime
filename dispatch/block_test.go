@@ -17,7 +17,7 @@ import (
 	workflowpb "go.temporal.io/api/workflow/v1"
 	"go.temporal.io/api/workflowservice/v1"
 
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // fakeBlocks는 DB 대신 list를 읽는다. fail이 있으면 읽기가 실패한다.

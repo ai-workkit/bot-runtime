@@ -52,7 +52,7 @@ cases:
 - 녹화 파일의 해시가 지금 설정과 다르면 평가가 실패한다. 옛 응답으로 새 프롬프트를 통과시킬 수 없다
 - 정의 버전(`botdef version`)은 평가 사례와 예산까지 포함하므로 해시와 따로 적는다
 
-운영 실행도 같은 설정과 해시를 쓴다(bot-loop/bot-runtime#79).
+운영 실행도 같은 설정과 해시를 쓴다(ai-workkit/bot-runtime#79).
 
 - 추론 강도를 읽는 위치는 정의의 `models[0].reasoning_effort` 하나다. 평가 사례 파일에 두면 운영이 평가 파일을 읽거나 값을 두 곳에 적어야 해서 정의로 옮겼다
 - 실행은 `eval.LoadSettings`로 설정을 읽어 모델을 부르고, 같은 값의 `Settings.RecordHash`로 `record.Run`의 `bot.config_hash`를 적는다
@@ -65,7 +65,7 @@ cases:
 - 상한을 다 쓰거나 넘기면 남은 호출을 하지 않고 실행하지 못한 사례를 실패로 적는다
 - 사용량을 알려 주지 않는 응답을 받으면 예산을 셀 수 없으므로 중단한다
 - 녹화 응답도 녹화 때의 토큰 수로 센다
-- 금액 상한은 없다. 모델 단가 설정이 생기는 bot-loop/bot-runtime#23 뒤에 더한다
+- 금액 상한은 없다. 모델 단가 설정이 생기는 ai-workkit/bot-runtime#23 뒤에 더한다
 
 ## CI
 

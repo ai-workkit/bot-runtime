@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/bot-loop/bot-runtime/registry"
+	"github.com/ai-workkit/bot-runtime/registry"
 )
 
 // 등록부 대조 규칙 이름. CodeLint 문제의 Keyword다.

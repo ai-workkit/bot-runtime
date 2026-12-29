@@ -18,9 +18,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/gateway/slack/slacktest"
-	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/gateway/slack/slacktest"
+	"github.com/ai-workkit/bot-runtime/inbox"
 )
 
 type storeFunc func(context.Context, event.Received) (inbox.Result, error)

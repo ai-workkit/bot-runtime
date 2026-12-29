@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-record/record"
+	"github.com/ai-workkit/bot-record/record"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/registry"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/registry"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 func readTask(t *testing.T, name string) task.Task {

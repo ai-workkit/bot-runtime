@@ -134,7 +134,7 @@ go run ./cmd/botdef locate bots/<봇 id> <bot.version>
 
 ## 스모크 확인 이미지
 
-`ghcr.io/bot-loop/bot-runtime-probe`. `tests/e2e/probe`를 main에서 발행하고 태그는 `git-<커밋 앞 12자>`. 서명한 `pull_request.opened` 한 건을 관문에 보내고, Langfuse에 봇 이름의 루트 trace가 하나 늘면 0으로 끝남
+`ghcr.io/ai-workkit/bot-runtime-probe`. `tests/e2e/probe`를 main에서 발행하고 태그는 `git-<커밋 앞 12자>`. 서명한 `pull_request.opened` 한 건을 관문에 보내고, Langfuse에 봇 이름의 루트 trace가 하나 늘면 0으로 끝남
 
 | 환경 변수 | 뜻 |
 |---|---|

@@ -13,7 +13,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/bot-loop/bot-runtime/schema"
+	"github.com/ai-workkit/bot-runtime/schema"
 )
 
 const (

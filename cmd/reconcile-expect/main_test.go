@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-record/reconcile"
+	"github.com/ai-workkit/bot-record/reconcile"
 
-	"github.com/bot-loop/bot-runtime/codec"
+	"github.com/ai-workkit/bot-runtime/codec"
 )
 
 var now = time.Date(2026, 12, 22, 1, 0, 0, 0, time.UTC)

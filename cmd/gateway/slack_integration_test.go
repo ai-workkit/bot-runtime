@@ -14,13 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-approval/reqauth"
-	"github.com/bot-loop/bot-approval/slackcb"
+	"github.com/ai-workkit/bot-approval/reqauth"
+	"github.com/ai-workkit/bot-approval/slackcb"
 
-	"github.com/bot-loop/bot-runtime/gateway/slack"
-	"github.com/bot-loop/bot-runtime/gateway/slack/approvalgate"
-	"github.com/bot-loop/bot-runtime/gateway/slack/slacktest"
-	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/gateway/slack"
+	"github.com/ai-workkit/bot-runtime/gateway/slack/approvalgate"
+	"github.com/ai-workkit/bot-runtime/gateway/slack/slacktest"
+	"github.com/ai-workkit/bot-runtime/inbox"
 )
 
 // runWith는 토큰 파일 대신 가짜 Slack에 붙는 앱 하나로 관문을 띄운다.

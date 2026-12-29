@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/botdef"
 )
 
 // Result는 정의 하나의 평가 결과다.

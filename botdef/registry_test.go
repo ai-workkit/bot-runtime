@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/bot-loop/bot-runtime/registry"
+	"github.com/ai-workkit/bot-runtime/registry"
 )
 
 func TestLintRegistry(t *testing.T) {

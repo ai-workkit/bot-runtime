@@ -15,7 +15,7 @@ import (
 	commonpb "go.temporal.io/api/common/v1"
 	"go.temporal.io/sdk/converter"
 
-	"github.com/bot-loop/bot-runtime/schema"
+	"github.com/ai-workkit/bot-runtime/schema"
 )
 
 func readFile(t *testing.T, path string) []byte {

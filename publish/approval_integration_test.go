@@ -19,11 +19,11 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/bot-loop/bot-runtime/dispatch"
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/inbox"
-	"github.com/bot-loop/bot-runtime/internal/testenv"
-	"github.com/bot-loop/bot-runtime/runrecord"
+	"github.com/ai-workkit/bot-runtime/dispatch"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/internal/testenv"
+	"github.com/ai-workkit/bot-runtime/runrecord"
 )
 
 func openOnce(t *testing.T, db string) *Once {

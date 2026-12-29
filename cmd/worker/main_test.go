@@ -17,9 +17,9 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/bot-loop/bot-runtime/codec"
-	"github.com/bot-loop/bot-runtime/handler"
-	"github.com/bot-loop/bot-runtime/worker/agent"
+	"github.com/ai-workkit/bot-runtime/codec"
+	"github.com/ai-workkit/bot-runtime/handler"
+	"github.com/ai-workkit/bot-runtime/worker/agent"
 )
 
 func getenv(values map[string]string) func(string) string {

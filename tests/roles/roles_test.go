@@ -18,12 +18,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/bot-loop/bot-record/reconcile"
-	"github.com/bot-loop/bot-runtime/dispatch"
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/gateway/daily"
-	"github.com/bot-loop/bot-runtime/inbox"
-	"github.com/bot-loop/bot-runtime/internal/testenv"
+	"github.com/ai-workkit/bot-record/reconcile"
+	"github.com/ai-workkit/bot-runtime/dispatch"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/gateway/daily"
+	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/internal/testenv"
 )
 
 const (

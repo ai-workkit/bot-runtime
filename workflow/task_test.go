@@ -25,18 +25,18 @@ import (
 	"go.temporal.io/sdk/workflow"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/bot-loop/bot-record/record"
+	"github.com/ai-workkit/bot-record/record"
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/bot-loop/bot-runtime/budget"
-	"github.com/bot-loop/bot-runtime/handler"
-	"github.com/bot-loop/bot-runtime/publish"
-	"github.com/bot-loop/bot-runtime/runrecord"
-	"github.com/bot-loop/bot-runtime/schedule"
-	"github.com/bot-loop/bot-runtime/task"
-	"github.com/bot-loop/bot-runtime/worker/declarative"
+	"github.com/ai-workkit/bot-runtime/budget"
+	"github.com/ai-workkit/bot-runtime/handler"
+	"github.com/ai-workkit/bot-runtime/publish"
+	"github.com/ai-workkit/bot-runtime/runrecord"
+	"github.com/ai-workkit/bot-runtime/schedule"
+	"github.com/ai-workkit/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/worker/declarative"
 )
 
 const definitionTail = `owner: platform-team

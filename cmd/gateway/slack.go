@@ -9,12 +9,12 @@ import (
 	"os"
 	"sync"
 
-	"github.com/bot-loop/bot-approval/reqauth"
+	"github.com/ai-workkit/bot-approval/reqauth"
 
-	"github.com/bot-loop/bot-runtime/gateway"
-	"github.com/bot-loop/bot-runtime/gateway/slack"
-	"github.com/bot-loop/bot-runtime/gateway/slack/approvalgate"
-	"github.com/bot-loop/bot-runtime/netout"
+	"github.com/ai-workkit/bot-runtime/gateway"
+	"github.com/ai-workkit/bot-runtime/gateway/slack"
+	"github.com/ai-workkit/bot-runtime/gateway/slack/approvalgate"
+	"github.com/ai-workkit/bot-runtime/netout"
 )
 
 const (

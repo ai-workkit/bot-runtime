@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bot-loop/bot-runtime/codec"
-	"github.com/bot-loop/bot-runtime/netout"
+	"github.com/ai-workkit/bot-runtime/codec"
+	"github.com/ai-workkit/bot-runtime/netout"
 )
 
 func getenv(values map[string]string) func(string) string {

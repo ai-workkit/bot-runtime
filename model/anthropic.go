@@ -13,7 +13,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/param"
 
-	"github.com/bot-loop/bot-runtime/netout"
+	"github.com/ai-workkit/bot-runtime/netout"
 )
 
 const (

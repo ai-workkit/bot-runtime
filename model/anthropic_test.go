@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bot-loop/bot-runtime/netout"
+	"github.com/ai-workkit/bot-runtime/netout"
 )
 
 // wire는 보낸 요청을 남기고 정한 응답을 차례로 돌려주는 연결이다. 응답이 떨어지면 마지막 것을 되풀이한다.

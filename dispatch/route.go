@@ -9,9 +9,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/inbox"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // MaxWait는 이벤트를 받은 때부터 실행이 시작될 때까지 기다릴 수 있는 시간이다. 측정값이 아닌 설계 값이다.

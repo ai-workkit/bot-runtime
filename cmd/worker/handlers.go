@@ -8,10 +8,10 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/dispatch"
-	"github.com/bot-loop/bot-runtime/handler"
-	"github.com/bot-loop/bot-runtime/handler/example"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/dispatch"
+	"github.com/ai-workkit/bot-runtime/handler"
+	"github.com/ai-workkit/bot-runtime/handler/example"
 )
 
 // handlers는 정의의 entry가 가리키는 Go 처리기다. 새 처리기는 여기에 한 줄을 더한다.

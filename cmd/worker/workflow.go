@@ -12,14 +12,14 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/worker"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/budget"
-	"github.com/bot-loop/bot-runtime/dispatch"
-	"github.com/bot-loop/bot-runtime/publish"
-	"github.com/bot-loop/bot-runtime/runrecord"
-	"github.com/bot-loop/bot-runtime/schedule"
-	"github.com/bot-loop/bot-runtime/worker/declarative"
-	botworkflow "github.com/bot-loop/bot-runtime/workflow"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/budget"
+	"github.com/ai-workkit/bot-runtime/dispatch"
+	"github.com/ai-workkit/bot-runtime/publish"
+	"github.com/ai-workkit/bot-runtime/runrecord"
+	"github.com/ai-workkit/bot-runtime/schedule"
+	"github.com/ai-workkit/bot-runtime/worker/declarative"
+	botworkflow "github.com/ai-workkit/bot-runtime/workflow"
 )
 
 // mode가 비면 활동 워커이고 workflowMode면 task.v1 워크플로 워커다.

@@ -12,11 +12,11 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
-	"github.com/bot-loop/bot-record/otelrecord"
+	"github.com/ai-workkit/bot-record/otelrecord"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/dispatch"
-	"github.com/bot-loop/bot-runtime/worker/agent"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/dispatch"
+	"github.com/ai-workkit/bot-runtime/worker/agent"
 )
 
 // tracesEndpoint는 에이전트 실행의 span과 실행 기록을 보낼 주소를 담은 환경 변수다.
@@ -33,7 +33,7 @@ func runTraced(ctx context.Context, getenv func(string) string, interrupt <-chan
 		defer cancel()
 		err = errors.Join(err, provider.Shutdown(ctx))
 	}()
-	w, err := build(provider.Tracer("github.com/bot-loop/bot-runtime/worker"))
+	w, err := build(provider.Tracer("github.com/ai-workkit/bot-runtime/worker"))
 	if err != nil {
 		return err
 	}

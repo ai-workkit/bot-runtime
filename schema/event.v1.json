@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/bot-loop/bot-runtime/schema/event.v1.json",
+  "$id": "https://github.com/ai-workkit/bot-runtime/schema/event.v1.json",
   "title": "event.v1",
   "description": "관문이 받은 이벤트 하나. inbox의 state가 stored인 행과 필드 이름이 같다. 필드 추가만 하위 호환이고 삭제와 의미 변경은 event.v2로 올린다. 읽는 쪽은 모르는 필드를 무시한다.",
   "type": "object",

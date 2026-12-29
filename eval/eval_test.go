@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/botdef"
 )
 
 const (

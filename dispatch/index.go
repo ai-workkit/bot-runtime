@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/event"
 )
 
 // Settings는 정의에 적지 않는 배포 환경의 값이다.

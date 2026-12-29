@@ -20,11 +20,11 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/bot-loop/bot-runtime/codec"
-	"github.com/bot-loop/bot-runtime/internal/sdkmetrics/metricstest"
-	"github.com/bot-loop/bot-runtime/internal/testenv"
-	"github.com/bot-loop/bot-runtime/publish"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/codec"
+	"github.com/ai-workkit/bot-runtime/internal/sdkmetrics/metricstest"
+	"github.com/ai-workkit/bot-runtime/internal/testenv"
+	"github.com/ai-workkit/bot-runtime/publish"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // 운영과 같은 설정으로 떠서 큐를 받고, 멈추라면 멈춘다. 비밀번호가 틀리면 시작하지 않는다.

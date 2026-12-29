@@ -16,9 +16,9 @@ import (
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/inbox"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // fakeInbox는 행을 하나씩 읽는 inbox다. fail은 부를 때마다 앞에서 하나씩 쓰고 nil이면 성공한다.

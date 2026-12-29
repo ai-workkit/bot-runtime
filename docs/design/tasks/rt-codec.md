@@ -1,7 +1,7 @@
 # Temporal Payload Codec과 키 교체 계약
 
 - 작업: `rt.codec`(#19). 구현은 `rt.codec.impl`
-- 근거: ADR-0001(언어 중립 계약), [ADR-0005](https://github.com/bot-loop/bot-deploy/tree/main/docs/decisions)(Temporal 저장소에는 암호문만 둠), [작업 메시지 계약](rt-task.md)
+- 근거: ADR-0001(언어 중립 계약), [ADR-0005](https://github.com/ai-workkit/bot-deploy/tree/main/docs/decisions)(Temporal 저장소에는 암호문만 둠), [작업 메시지 계약](rt-task.md)
 - 확인 표시: 「시제품 확인」은 2026-12-24에 저장소 밖 사본에 이 계약대로 만들어 돌려 본 결과(Go 1.27.4, Temporal Go SDK 1.53.0, Temporal 개발 서버 1.32.3, go-oidc 3.22.0, Node 24.21.0, `@temporalio/common` 1.28.0, macOS). 시제품은 저장소에 넣지 않음
 
 ## 목표
@@ -16,11 +16,11 @@
 
 | 항목 | 맡는 이슈 |
 |---|---|
-| Codec Server 배포, Secret 이름, Web UI·CLI 설정, 사내 SSO 연결 | bot-loop/bot-deploy#35 |
+| Codec Server 배포, Secret 이름, Web UI·CLI 설정, 사내 SSO 연결 | ai-workkit/bot-deploy#35 |
 | 큰 값을 객체 저장소에 두기 | #20 |
 | ui-qa 저장소의 TypeScript 워커 | #40 |
 | 디스패처와 워커의 Temporal 연결 | #17, #25, #27 |
-| Temporal 서버의 API 권한 | bot-loop/bot-deploy#34 |
+| Temporal 서버의 API 권한 | ai-workkit/bot-deploy#34 |
 
 ## 결정
 
@@ -33,7 +33,7 @@
 | `metadata.encoding` | `binary/aes256gcm-v1` |
 | `metadata.encryption-key-id` | 암호화한 키의 id |
 | `data` | nonce 12바이트, 암호문, 인증 태그 16바이트를 차례로 이은 값 |
-| 추가 인증 데이터 | ASCII `bot-loop/temporal-payload/v1`, 0바이트 하나, 키 id |
+| 추가 인증 데이터 | ASCII `ai-workkit/temporal-payload/v1`, 0바이트 하나, 키 id |
 
 - 알고리즘은 AES-256-GCM. 늘어나는 크기는 28바이트와 메타데이터
 - 추가 인증 데이터가 형식과 키 id를 암호문에 묶음. 같은 키로 다른 용도의 값을 암호화해도 페이로드로 읽히지 않음
@@ -97,7 +97,7 @@ openssl rand -base64 32 | jq -Rc --arg id 2026-12 '{write: $id, keys: {($id): .}
 
 - `Authorization: Bearer <JWT>`의 서명, 발급자, 대상, 만료를 [go-oidc](https://pkg.go.dev/github.com/coreos/go-oidc/v3/oidc)로 확인하고 `groups` 클레임이 허용 목록에 있어야 함
 - 발급자의 설정과 공개 키는 `netout`을 거치지 않고 받음. 요청 하나의 상한은 5초
-  - 발급자는 사내 SSO([ADR-0005](https://github.com/bot-loop/bot-deploy/blob/main/docs/decisions/0005-temporal-자체-운영.md))이고 로컬은 `http://dev-oidc:5556`. `netout`은 외부 호스트의 443 포트 `https`만 받아 로컬 발급자를 거부함
+  - 발급자는 사내 SSO([ADR-0005](https://github.com/ai-workkit/bot-deploy/blob/main/docs/decisions/0005-temporal-자체-운영.md))이고 로컬은 `http://dev-oidc:5556`. `netout`은 외부 호스트의 443 포트 `https`만 받아 로컬 발급자를 거부함
   - `netout/usage_test.go`의 `internalOnly`에 `cmd/codec-server`를 이유와 함께 적음. 이 폴더는 직접 만든 HTTP 클라이언트 검사에서 빠지므로 외부 API를 부르는 코드를 더하지 않음
   - IdP가 사외에 있으면 이 전제가 깨짐. `netout.New`로 바꾸고 `EGRESS_ALLOW`에 발급자 호스트를 더해야 함
 - 앞단 프록시가 붙이는 사용자 헤더는 믿지 않음. 프록시를 거치지 않은 요청이 헤더를 꾸밀 수 있음
@@ -285,7 +285,7 @@ HTTP 응답
 | #29 | 승인 결과를 신호로 보내는 프로세스도 `Dial`을 씀. 코덱 없이 보낸 신호는 버려짐 |
 | #31 | 예약을 만들 때와 키 교체 2단계에서 `Args`를 다시 채워 `Update` |
 | #40 | 위 「다른 언어 구현」과 부록 B. 코드는 ui-qa 저장소에 두고 활동의 계약은 [전용 워커 계약](rt-uiqa.md) |
-| bot-loop/bot-deploy#35 | 키 파일을 읽기 전용 파일로 주입(제안: Secret `temporal-codec`, 키 `keyring.json`), `cmd/codec-server` 이미지, 환경 변수, Web UI의 `passAccessToken`, 앞단 프록시와 Codec Server 사이를 NetworkPolicy와 내부 네트워크로 제한. Codec Server에서 IdP로 나가는 경로. 어느 그룹이 볼 수 있는지 |
+| ai-workkit/bot-deploy#35 | 키 파일을 읽기 전용 파일로 주입(제안: Secret `temporal-codec`, 키 `keyring.json`), `cmd/codec-server` 이미지, 환경 변수, Web UI의 `passAccessToken`, 앞단 프록시와 Codec Server 사이를 NetworkPolicy와 내부 네트워크로 제한. Codec Server에서 IdP로 나가는 경로. 어느 그룹이 볼 수 있는지 |
 
 ## 파일별 변경 목록
 
@@ -399,11 +399,11 @@ make itest
   - 워크플로 ID를 추가 인증 데이터에 넣지 않음. Codec Server의 요청에는 네임스페이스만 있고 워크플로 ID가 없어 사람이 볼 수 없게 됨
   - [task.v1 워크플로](rt-task-workflow.md)가 `task.v1`의 `task_id`와 워크플로 ID를 비교해 다른 실행의 입력을 거름. 승인 문서는 자체 서명이 있음
 - 프로세스 메모리와 키 파일을 읽을 수 있는 사람은 모두 복호화할 수 있음
-- 앞단 프록시와 Codec Server 사이의 평문 구간. 네트워크 제한은 bot-loop/bot-deploy#35
+- 앞단 프록시와 Codec Server 사이의 평문 구간. 네트워크 제한은 ai-workkit/bot-deploy#35
 
 ## 확인 못 하는 것
 
-- 사내 IdP의 접근 토큰이 JWT인지, `aud`와 `groups`가 들어 있는지. Web UI는 접근 토큰을 `Authorization`에 넣음. 토큰이 JWT가 아니면 모든 요청이 401. bot-loop/bot-deploy#35에서 확인
+- 사내 IdP의 접근 토큰이 JWT인지, `aud`와 `groups`가 들어 있는지. Web UI는 접근 토큰을 `Authorization`에 넣음. 토큰이 JWT가 아니면 모든 요청이 401. ai-workkit/bot-deploy#35에서 확인
 - 실제 Web UI와 CLI를 붙인 복호화. 시제품은 SDK의 원격 코덱과 테스트용 발급자까지
 - 통합 테스트가 쓰는 서버 1.33.0에서의 동작. 시제품은 1.32.3
 - PostgreSQL에 저장된 바이트. 시제품은 개발 서버의 SQLite 파일에 표시 문자열이 없는 것까지 확인
@@ -416,22 +416,22 @@ make itest
 {
   "keyring": {"write": "test-2026-12", "keys": {"test-2026-09": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", "test-2026-12": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="}},
   "decode": [
-    {"name": "쓰는 키", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAABAf1itxy0LMkkr/tGw0AuUG3cav6mA38cAkxMSiULguTnnpaDxSoFXz8JHQIJhXxn58ClMngSQjt6G9pi4Cn3gaNY"}, "plaintext": "ChYKCGVuY29kaW5nEgpqc29uL3BsYWluEhh7ImJvZHkiOiLrsLDtj6wg7ZmV7J24In0="},
-    {"name": "읽기만 하는 키", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTA5"}, "data": "AAAAAAAAAAAAAAACw2ckddElub7dZFJ2ZUuB/+l5GqCCyGbBnGUpGBO0P/3GGdskltHFa7XrD6kHjwcaWHoCEFr+Wpx9zXaEt/XTGz9u"}, "plaintext": "ChYKCGVuY29kaW5nEgpqc29uL3BsYWluEhh7ImJvZHkiOiLrsLDtj6wg7ZmV7J24In0="},
-    {"name": "빈 데이터", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAADzFP9wHJfrzlaHI968Lq37BdUoRdLHCPfBA8fQgcpn2J7gbdHDYIlfr8="}, "plaintext": "ChcKCGVuY29kaW5nEgtiaW5hcnkvbnVsbA=="},
-    {"name": "UTF-8이 아닌 바이트", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAEnqkKpzyXiDQplVzPsNqXAUDVnDymjW45gBloiq67HFgIdRTWXRTUZOyMhw8wXrg="}, "plaintext": "ChgKCGVuY29kaW5nEgxiaW5hcnkvcGxhaW4SAwD/gA=="},
-    {"name": "빈 페이로드", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAFFvrfI8CYS1uj936MraUvfQ=="}, "plaintext": ""},
-    {"name": "TypeScript가 쓴 페이로드", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "kpaY+m/eBi55QZhst+Sc/nzmbY+ULatNdusmt06yev/kX+G+91BKvFX6Kfbi0UIKmGj5KVDwNwUf0WOcnNup+qNw/z70h/brzoE6c1gVFZzx"}, "plaintext": "ChYKCGVuY29kaW5nEgpqc29uL3BsYWluEht7ImZyb20iOiJ0eXBlc2NyaXB0IiwibiI6MX0="}
+    {"name": "쓰는 키", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAABAf1itxy0LMkkr/tGw0AuUG3cav6mA38cAkxMSiULguTnnpaDxSoFXz8JHQIJhXxn58DPrq0KGMJONiSN8PnlrJAl"}, "plaintext": "ChYKCGVuY29kaW5nEgpqc29uL3BsYWluEhh7ImJvZHkiOiLrsLDtj6wg7ZmV7J24In0="},
+    {"name": "읽기만 하는 키", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTA5"}, "data": "AAAAAAAAAAAAAAACw2ckddElub7dZFJ2ZUuB/+l5GqCCyGbBnGUpGBO0P/3GGdskltHFa7XrD6kHjwcaWHrV9/z8vB0rJFr3/KEDeS1j"}, "plaintext": "ChYKCGVuY29kaW5nEgpqc29uL3BsYWluEhh7ImJvZHkiOiLrsLDtj6wg7ZmV7J24In0="},
+    {"name": "빈 데이터", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAADzFP9wHJfrzlaHI968Lq37BdUoRdLHCPfBF793dGOXUzsAJGpLVG32Es="}, "plaintext": "ChcKCGVuY29kaW5nEgtiaW5hcnkvbnVsbA=="},
+    {"name": "UTF-8이 아닌 바이트", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAEnqkKpzyXiDQplVzPsNqXAUDVnDymjW45gBloiq67HAnq6sJxnzpD5cpip9yi+Ew="}, "plaintext": "ChgKCGVuY29kaW5nEgxiaW5hcnkvcGxhaW4SAwD/gA=="},
+    {"name": "빈 페이로드", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAFtH1JpFaT9o9DGBWKk/slfA=="}, "plaintext": ""},
+    {"name": "TypeScript가 쓴 페이로드", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "kpaY+m/eBi55QZhst+Sc/nzmbY+ULatNdusmt06yev/kX+G+91BKvFX6Kfbi0UIKmGj5KVDwNwUf0WOcnNup+qMaY+vs3Q/f43/VY4gHOK+M"}, "plaintext": "ChYKCGVuY29kaW5nEgpqc29uL3BsYWluEht7ImZyb20iOiJ0eXBlc2NyaXB0IiwibiI6MX0="}
   ],
   "reject": [
-    {"name": "인증 태그 변조", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAGtXYQuFuFa4ISY7LsW2o0oNk4Wxmu8VAqvN3jGav1cOTrGK39tKAdVHRvSMRSassoxwOs0mrXzDmkGTehi+fnSiVS"}, "error": "authentication"},
-    {"name": "암호문 변조", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAHrt8uhfEV+0SKEp1hJZDHu5ffearVL1MFHBVGcCKjycoo4GY2PkIwZRWyef8ienSbqw5Xv/VMd5iePExBBCGFVv7j"}, "error": "authentication"},
-    {"name": "nonce 변조", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AQAAAAAAAAAAAAAIbq3bdP43jLelB+5pOUHsNgwc2a4hH5oLuG9t8HNEDoztAEN8HtS1Bi7UciaA0+O3al6zT1SbuJkJoUyuyH88Mr16"}, "error": "authentication"},
-    {"name": "다른 키 id로 바꿈", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTA5"}, "data": "AAAAAAAAAAAAAAAJUYcXhLVuaI4aow/OFoY2zBwZ/jBmMUsYUubq8w5ZLB6jgP03osMycOj0v6sLdPdts8xeZ/Q6yNsGX06xynfwq17V"}, "error": "authentication"},
+    {"name": "인증 태그 변조", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAGtXYQuFuFa4ISY7LsW2o0oNk4Wxmu8VAqvN3jGav1cOTrGK39tKAdVHRvSMRSassoxwPGTr/PlsCQNMlOmzf1ZxYv"}, "error": "authentication"},
+    {"name": "암호문 변조", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAHrt8uhfEV+0SKEp1hJZDHu5ffearVL1MFHBVGcCKjycoo4GY2PkIwZRWyef8ienSbqw49IyBULWGqEbKuFPGXe82e"}, "error": "authentication"},
+    {"name": "nonce 변조", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AQAAAAAAAAAAAAAIbq3bdP43jLelB+5pOUHsNgwc2a4hH5oLuG9t8HNEDoztAEN8HtS1Bi7UciaA0+O3al7Z04GD4mA9jLJB2K8uH44H"}, "error": "authentication"},
+    {"name": "다른 키 id로 바꿈", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTA5"}, "data": "AAAAAAAAAAAAAAAJUYcXhLVuaI4aow/OFoY2zBwZ/jBmMUsYUubq8w5ZLB6jgP03osMycOj0v6sLdPdts8w0+yEikiIycrBe2qfihm2o"}, "error": "authentication"},
     {"name": "추가 인증 데이터 없이 암호화", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAKNbiPhUVn8e/kxuYAkrXq0JG6QPOJ9u/Q/yX8lnQwqwpys6Yo2aTyS7RVoHnmQhB3O7UH4z0g/B89Kv5RlYt7T2Jj"}, "error": "authentication"},
     {"name": "28바이트보다 짧음", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}, "error": "authentication"},
-    {"name": "모르는 키 id", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI3LTAz"}, "data": "AAAAAAAAAAAAAAALFWMMOvvoCRWYL8/0iWAUQSIWlBH/4Vb1m2+bL9XahWfKWJ4v6d2UaTFJ+xCkkf0Z51BvQMHcCjGfn9+bO5wnfhu0"}, "error": "unknown_key"},
-    {"name": "키 id 없음", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ=="}, "data": "AAAAAAAAAAAAAAAMdlNqP8j+Pi2RqDR4JSvpRyffCxB+5WDMQRCUYXKXNTXFHUnDZC1cNdAti9hByQjyg4AYOOQ84EZuj4NUwug331bD"}, "error": "unknown_key"},
+    {"name": "모르는 키 id", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI3LTAz"}, "data": "AAAAAAAAAAAAAAALFWMMOvvoCRWYL8/0iWAUQSIWlBH/4Vb1m2+bL9XahWfKWJ4v6d2UaTFJ+xCkkf0Z51AF3BTEUMirsiF0K0w1UyjJ"}, "error": "unknown_key"},
+    {"name": "키 id 없음", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ=="}, "data": "AAAAAAAAAAAAAAAMdlNqP8j+Pi2RqDR4JSvpRyffCxB+5WDMQRCUYXKXNTXFHUnDZC1cNdAti9hByQjyg4BypDEkur9aon270jgl8mW+"}, "error": "unknown_key"},
     {"name": "평문", "payload": {"metadata": {"encoding": "anNvbi9wbGFpbg=="}, "data": "Iu2PieusuCI="}, "error": "not_encrypted"},
     {"name": "encoding 없음", "payload": {"metadata": {}, "data": "Iu2PieusuCI="}, "error": "not_encrypted"}
   ]
@@ -517,6 +517,6 @@ export class PayloadCipher implements PayloadCodec {
 }
 
 function params(id: string, iv: Uint8Array<ArrayBuffer>): webcrypto.AeadParams {
-  return { name: 'AES-GCM', iv, tagLength: TAG_BYTES * 8, additionalData: text.encode(`bot-loop/temporal-payload/v1\0${id}`) };
+  return { name: 'AES-GCM', iv, tagLength: TAG_BYTES * 8, additionalData: text.encode(`ai-workkit/temporal-payload/v1\0${id}`) };
 }
 ```

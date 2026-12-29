@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/botdef"
 )
 
 // cli는 비대화 실행 인자와 출력 해석이다. 프롬프트는 표준 입력으로 넘긴다. 인자는 프로세스 목록에 보이고 길이가 제한된다.

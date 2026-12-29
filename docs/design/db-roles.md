@@ -6,7 +6,7 @@
 
 | 내용 | 맡는 곳 |
 |---|---|
-| 로그인 역할, 비밀번호, 접속과 스키마 `USAGE` | bot-deploy([역할](https://github.com/bot-loop/bot-deploy/blob/main/docs/design/roles.md)) |
+| 로그인 역할, 비밀번호, 접속과 스키마 `USAGE` | bot-deploy([역할](https://github.com/ai-workkit/bot-deploy/blob/main/docs/design/roles.md)) |
 | 표, 열, 함수의 `GRANT` | 이 저장소의 `migrations/` |
 
 - 역할이 없으면 마이그레이션이 실패함. 건너뛰면 권한 없이 배포되고 서비스가 뜬 뒤에야 드러남
@@ -47,7 +47,7 @@
 - `budget_run`의 `UPDATE (day)`: `SELECT ... FOR UPDATE`는 열 하나의 `UPDATE` 권한이 있어야 함. 코드는 값을 고치지 않음
 - `slot`의 워커 권한: `slot_acquire`는 부른 역할의 권한으로 돎
 
-`bot_runtime`은 표와 함수의 권한이 없음. bot-deploy [bot_runtime에서 옮기기](https://github.com/bot-loop/bot-deploy/blob/main/docs/design/roles.md#bot_runtime에서-옮기기)의 역할 표대로 접속과 `USAGE`만 둠
+`bot_runtime`은 표와 함수의 권한이 없음. bot-deploy [bot_runtime에서 옮기기](https://github.com/ai-workkit/bot-deploy/blob/main/docs/design/roles.md#bot_runtime에서-옮기기)의 역할 표대로 접속과 `USAGE`만 둠
 
 ## 주지 않은 것
 

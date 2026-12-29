@@ -12,11 +12,11 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/gateway"
-	"github.com/bot-loop/bot-runtime/gateway/daily"
-	"github.com/bot-loop/bot-runtime/gateway/telemetry"
-	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/gateway"
+	"github.com/ai-workkit/bot-runtime/gateway/daily"
+	"github.com/ai-workkit/bot-runtime/gateway/telemetry"
+	"github.com/ai-workkit/bot-runtime/inbox"
 )
 
 // Socket Mode 문서에는 ack 기한이 없다. Events API의 3초를 넘지 않게 둘로 나눈다.

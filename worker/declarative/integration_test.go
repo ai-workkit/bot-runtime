@@ -14,10 +14,10 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/bot-loop/bot-runtime/budget"
-	"github.com/bot-loop/bot-runtime/internal/testenv"
-	"github.com/bot-loop/bot-runtime/model"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/budget"
+	"github.com/ai-workkit/bot-runtime/internal/testenv"
+	"github.com/ai-workkit/bot-runtime/model"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 func runTask(ctx workflow.Context, t task.Task) (Result, error) { return Execute(ctx, t) }

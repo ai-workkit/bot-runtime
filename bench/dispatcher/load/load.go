@@ -20,7 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/bench/dispatcher/server"
+	"github.com/ai-workkit/bot-runtime/bench/dispatcher/server"
 )
 
 // Config는 한 회차의 측정 조건이다.

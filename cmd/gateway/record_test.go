@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
-	"github.com/bot-loop/bot-runtime/gateway/daily"
-	"github.com/bot-loop/bot-runtime/gateway/telemetry"
+	"github.com/ai-workkit/bot-runtime/gateway/daily"
+	"github.com/ai-workkit/bot-runtime/gateway/telemetry"
 )
 
 // slowSpans는 수신기가 느린 것처럼 span 하나를 끝내는 데 100ms를 쓰고, 멈출 때까지 끝난 span을 센다.

@@ -9,9 +9,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/gateway"
-	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/gateway"
+	"github.com/ai-workkit/bot-runtime/inbox"
 )
 
 // 저장하지 않은 delivery의 응답. GitHub의 전송 기록에 남는다.

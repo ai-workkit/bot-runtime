@@ -1,7 +1,7 @@
 # 웹훅 관문과 GitHub 수신
 
 - 작업: `rt.github.impl`(#10)
-- 앞 계약: [수신 이벤트 event.v1과 inbox 계약](rt-inbox.md), [중복 키](rt-dedupe.md), [bot-deploy 웹훅 인바운드](https://github.com/bot-loop/bot-deploy/blob/main/docs/design/ingress.md)
+- 앞 계약: [수신 이벤트 event.v1과 inbox 계약](rt-inbox.md), [중복 키](rt-dedupe.md), [bot-deploy 웹훅 인바운드](https://github.com/ai-workkit/bot-deploy/blob/main/docs/design/ingress.md)
 - 코드: `gateway/server.go`(출처 공통), `gateway/github/`, `cmd/gateway/`, `tools/replay/`
 
 ## 처리 순서

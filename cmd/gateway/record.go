@@ -11,10 +11,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
-	"github.com/bot-loop/bot-record/otelrecord"
+	"github.com/ai-workkit/bot-record/otelrecord"
 
-	"github.com/bot-loop/bot-runtime/gateway/daily"
-	"github.com/bot-loop/bot-runtime/gateway/telemetry"
+	"github.com/ai-workkit/bot-runtime/gateway/daily"
+	"github.com/ai-workkit/bot-runtime/gateway/telemetry"
 )
 
 const tracesEndpoint = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
@@ -53,7 +53,7 @@ func openRecords(ctx context.Context, cfg config, log *slog.Logger) (*records, e
 	var running sync.WaitGroup
 	running.Go(func() { counter.Run(flushing, pool, log) })
 	return &records{
-		Recorder: telemetry.New(provider.Tracer("github.com/bot-loop/bot-runtime/gateway"), counter, log),
+		Recorder: telemetry.New(provider.Tracer("github.com/ai-workkit/bot-runtime/gateway"), counter, log),
 		provider: provider, counter: counter, pool: pool,
 		stop: func() { cancel(); running.Wait() },
 	}, nil

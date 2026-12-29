@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/gateway"
-	"github.com/bot-loop/bot-runtime/gateway/github"
-	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/gateway"
+	"github.com/ai-workkit/bot-runtime/gateway/github"
+	"github.com/ai-workkit/bot-runtime/inbox"
 )
 
 const recorded = "testdata/issue-comment.json"

@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/bot-loop/bot-runtime/handler"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/handler"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // PRSize는 pull_request 이벤트를 받아 그 PR에 바뀐 파일과 줄 수를 적는다.

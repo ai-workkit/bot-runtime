@@ -67,7 +67,7 @@ func TestGitHub_Failures(t *testing.T) {
 
 func TestGitHub_RepositoryName(t *testing.T) {
 	s := serve(t, func(http.ResponseWriter, request) { t.Error("요청을 보냄") })
-	for _, name := range []string{"bot-loop/..", "bot-loop/.", "a/b/c", "bot-loop", ""} {
+	for _, name := range []string{"ai-workkit/..", "ai-workkit/.", "a/b/c", "ai-workkit", ""} {
 		if _, err := github(s).comment(t.Context(), name, 1, "답"); err == nil {
 			t.Errorf("%q를 받음", name)
 		}

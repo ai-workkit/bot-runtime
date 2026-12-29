@@ -20,7 +20,7 @@ import (
 	"go.temporal.io/sdk/testsuite"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/bot-loop/bot-runtime/codec"
+	"github.com/ai-workkit/bot-runtime/codec"
 )
 
 const (

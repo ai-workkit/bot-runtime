@@ -25,7 +25,7 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/bot-loop/bot-runtime/internal/testenv"
+	"github.com/ai-workkit/bot-runtime/internal/testenv"
 )
 
 const (

@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/botdef"
 	"go.yaml.in/yaml/v4"
 )
 

@@ -15,7 +15,7 @@ import (
 
 	"github.com/robfig/cron/v3"
 
-	"github.com/bot-loop/bot-runtime/registry"
+	"github.com/ai-workkit/bot-runtime/registry"
 )
 
 // CodeLint는 스키마를 통과한 뒤의 의미 검사에서 걸린 문제다. Keyword에 규칙 이름을 적는다.

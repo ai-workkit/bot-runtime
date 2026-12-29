@@ -1,7 +1,7 @@
 # 선언형 봇의 모델 호출과 도구 루프
 
 - 작업: `rt.decl.impl`(#25)
-- 앞 계약: [봇 정의 bot.v1](rt-def-schema.md), [작업 메시지 task.v1과 output.v1](rt-task.md), [동시 실행 상한](rt-slots.md), [외부 API 클라이언트](rt-egress.md), bot-guard의 [읽기 전용 도구 프록시](https://github.com/bot-loop/bot-guard/blob/main/docs/design/tasks/bg-16.md)
+- 앞 계약: [봇 정의 bot.v1](rt-def-schema.md), [작업 메시지 task.v1과 output.v1](rt-task.md), [동시 실행 상한](rt-slots.md), [외부 API 클라이언트](rt-egress.md), bot-guard의 [읽기 전용 도구 프록시](https://github.com/ai-workkit/bot-guard/blob/main/docs/design/tasks/bg-16.md)
 - 코드: `model/`(제공자 호출), `worker/declarative/`(활동과 도구 루프), `worker/declarative/guardproxy/`(프록시 클라이언트), `cmd/worker/`
 
 ## 범위 밖

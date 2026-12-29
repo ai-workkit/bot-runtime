@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/dispatch"
-	"github.com/bot-loop/bot-runtime/internal/testenv"
+	"github.com/ai-workkit/bot-runtime/dispatch"
+	"github.com/ai-workkit/bot-runtime/internal/testenv"
 )
 
 func openBlocks(t *testing.T, db string) *dispatch.Blocks {

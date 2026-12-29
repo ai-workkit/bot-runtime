@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/bench/dispatcher/load"
+	"github.com/ai-workkit/bot-runtime/bench/dispatcher/load"
 )
 
 func main() {

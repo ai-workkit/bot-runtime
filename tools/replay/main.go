@@ -13,7 +13,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/gateway"
+	"github.com/ai-workkit/bot-runtime/gateway"
 )
 
 const usage = `사용법: replay -secret-file <파일> [-url <주소>] <delivery.json>...

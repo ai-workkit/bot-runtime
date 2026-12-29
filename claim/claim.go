@@ -24,8 +24,8 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/bot-loop/bot-runtime/codec"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/codec"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // MaxInline은 히스토리에 그대로 두는 값의 상한이다. 작업에 바로 넣는 이벤트 본문과 같다.

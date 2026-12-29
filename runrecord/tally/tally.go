@@ -11,12 +11,12 @@ import (
 	"github.com/robfig/cron/v3"
 	"go.temporal.io/api/workflowservice/v1"
 
-	"github.com/bot-loop/bot-record/reconcile"
+	"github.com/ai-workkit/bot-record/reconcile"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/dispatch"
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/gateway/daily"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/dispatch"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/gateway/daily"
 )
 
 // Expect는 정의 목록에서 day의 대사 기대 목록을 만든다. defs는 botdef.Lint를 통과한 정의 전부다.

@@ -21,7 +21,7 @@ func (e *ViolationError) Error() string { return "schema: 위반: " + e.Reason }
 
 // Compile은 내장 스키마 하나를 컴파일한다.
 func Compile(text string) (*jsonschema.Schema, error) {
-	const url = "https://github.com/bot-loop/bot-runtime/schema/embedded.json"
+	const url = "https://github.com/ai-workkit/bot-runtime/schema/embedded.json"
 	doc, err := jsonschema.UnmarshalJSON(strings.NewReader(text))
 	if err != nil {
 		return nil, fmt.Errorf("schema: 내장 스키마 읽기: %w", err)

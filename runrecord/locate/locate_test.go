@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/botdef"
 )
 
 // newRepository는 doc-answer 정의가 있는 빈 저장소를 만든다. commit은 프롬프트를 바꿔 커밋하고 버전과 커밋을 돌려준다.

@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/bench/dispatcher/server"
+	"github.com/ai-workkit/bot-runtime/bench/dispatcher/server"
 )
 
 func main() {

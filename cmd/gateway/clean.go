@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/inbox"
 )
 
 // 측정값이 아닌 설계 값이다.

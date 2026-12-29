@@ -101,7 +101,7 @@ func encrypted(p *commonpb.Payload) bool {
 	return string(p.GetMetadata()[converter.MetadataEncoding]) == Encoding
 }
 
-func additionalData(id string) []byte { return []byte("bot-loop/temporal-payload/v1\x00" + id) }
+func additionalData(id string) []byte { return []byte("ai-workkit/temporal-payload/v1\x00" + id) }
 
 // Format은 모든 서식에서 키 id만 쓴다. 값과 포인터 모두에 적용되도록 값 리시버로 둔다.
 func (c Codec) Format(f fmt.State, _ rune) {

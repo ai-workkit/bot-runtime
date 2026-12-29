@@ -9,7 +9,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // 히스토리가 둘 중 하나에 닿으면 새 실행으로 넘긴다. 서버는 10,240건이나 10MiB부터 경고하고 51,200건이나 50MiB에서 실행을 끝낸다.

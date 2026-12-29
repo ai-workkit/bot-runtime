@@ -9,7 +9,7 @@
 
 | 항목 | 맡는 곳 |
 |---|---|
-| TypeScript 워커의 코드와 CI | bot-loop/ui-qa |
+| TypeScript 워커의 코드와 CI | ai-workkit/ui-qa |
 | 워커 이미지, 차트 값, DB 역할 | bot-deploy |
 | 그 역할의 `GRANT` | 이 저장소의 마이그레이션([DB 역할과 권한](../db-roles.md)). 역할을 만든 뒤에 더함 |
 | 하루 실행 수와 비용 상한의 구현 | #23([계약](rt-budget.md)) |
@@ -83,7 +83,7 @@ SELECT slot_renew('<holder>', interval '60 seconds')
 - `body_origins`에 `external_worker`를 항상 넣음. 화면과 서버 로그는 외부 글임. 작업에 `input`이 있으면 `body_origin`도 넣고, 중복 없이 정렬
 - `body_role`은 `data`
 
-`run`(bot-record의 [`record.Run`](https://github.com/bot-loop/bot-record/blob/main/record/run.go))
+`run`(bot-record의 [`record.Run`](https://github.com/ai-workkit/bot-record/blob/main/record/run.go))
 
 | 속성 | 값 |
 |---|---|

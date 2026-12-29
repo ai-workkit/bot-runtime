@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bot-loop/bot-runtime/internal/testenv"
+	"github.com/ai-workkit/bot-runtime/internal/testenv"
 )
 
 // budgetAPI는 요청의 X-Bot을 봇 id로 믿는 테스트용 인증을 쓴다.

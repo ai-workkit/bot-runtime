@@ -19,7 +19,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"github.com/bot-loop/bot-runtime/internal/testenv"
+	"github.com/ai-workkit/bot-runtime/internal/testenv"
 )
 
 // activityWait는 활동이 큐에 들어간 때부터 워커가 받을 때까지를 SDK가 재는 지표다. 태그 task_queue로 나뉜다.

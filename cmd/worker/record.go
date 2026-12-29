@@ -7,7 +7,7 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
-	"github.com/bot-loop/bot-runtime/runrecord"
+	"github.com/ai-workkit/bot-runtime/runrecord"
 )
 
 // newRecordWorker는 모든 큐의 실행 기록을 내보내는 활동 워커를 만든다. 모델 키와 데이터베이스가 필요 없다.

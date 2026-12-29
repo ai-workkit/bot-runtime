@@ -9,14 +9,14 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/bot-loop/bot-approval/card"
+	"github.com/ai-workkit/bot-approval/card"
 
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/gateway"
-	"github.com/bot-loop/bot-runtime/gateway/daily"
-	"github.com/bot-loop/bot-runtime/gateway/slack/approvalgate"
-	"github.com/bot-loop/bot-runtime/gateway/telemetry"
-	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/gateway"
+	"github.com/ai-workkit/bot-runtime/gateway/daily"
+	"github.com/ai-workkit/bot-runtime/gateway/slack/approvalgate"
+	"github.com/ai-workkit/bot-runtime/gateway/telemetry"
+	"github.com/ai-workkit/bot-runtime/inbox"
 )
 
 // 봇 정의의 button.action_ids와 같은 형식이다. 승인 버튼의 id에는 점이 있어 여기에 들지 않는다.

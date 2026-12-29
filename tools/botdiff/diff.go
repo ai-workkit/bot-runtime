@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/botdef"
 )
 
 // change는 버전이 바뀐 정의 하나다.

@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bot-loop/bot-approval/signature"
-	"github.com/bot-loop/bot-record/record"
+	"github.com/ai-workkit/bot-approval/signature"
+	"github.com/ai-workkit/bot-record/record"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/bot-loop/bot-runtime/runrecord"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/runrecord"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 const (
@@ -25,7 +25,7 @@ const (
 	maxComments  = 30 // 정의의 comment_count 규칙
 )
 
-// ReviewDefinition은 bot-loop/ontology의 actions/post_review_comment.yaml이다. 승인 카드를 다시 만드는 데 쓴다.
+// ReviewDefinition은 ai-workkit/ontology의 actions/post_review_comment.yaml이다. 승인 카드를 다시 만드는 데 쓴다.
 // 발급 쪽에서 받지 않고 여기 고정한다. 정의가 바뀌면 registry/actions.json과 함께 고친다.
 var ReviewDefinition = signature.ActionDef{
 	Action: reviewAction, Version: "a664643c393e7804",
