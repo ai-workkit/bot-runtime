@@ -350,13 +350,13 @@ SELECT $1, $2, $3, $4, nullif($5, ''), $6, $7, $8, $9, nullif($10, ''), $11 FROM
 ### CI
 
 - #14의 `integration.yml`이 `-tags integration`으로 `./inbox/...`를 이미 돌리면 `check` job은 그대로 둠. 아니면 `check` job에서 `go vet`과 golangci-lint(`args: --build-tags=integration`)에 태그를 붙이고 `go test -race -tags integration ./inbox/...` 단계를 더함
-- job `migrations`를 더함. bot-deploy 계약의 「서비스 저장소가 할 일」. 빈 `postgres:18` 서비스 컨테이너에 실제 마이그레이션 도구로 적용. 배포한 적이 없으므로 `next` 한 번만
+- job `migrations`를 더함. bot-deploy 계약의 「서비스 저장소가 할 일」. 빈 `postgres:18` 서비스 컨테이너에 TLS를 켜고 실제 마이그레이션 도구로 적용. 배포한 적이 없으므로 `next` 한 번만
 
 ```sh
-go run github.com/bot-loop/bot-deploy/tools/migrate@43f526c95851ebc7f3adbe53b419ab9078922230 up -dir migrations
+go run github.com/ai-workkit/bot-deploy/tools/migrate@94d6b9eacbe8180d4015c5db5120a6eb1a2df5a8 up -dir migrations
 ```
 
-- 환경 변수 여덟 개는 bot-deploy 계약의 「명령」 표. `MIGRATE_SERVICE=bot-runtime`, `MIGRATE_RELEASE=next`. 비밀번호 파일은 `$RUNNER_TEMP`에 만듦
+- 환경 변수 아홉 개는 bot-deploy 계약의 「명령」 표. `MIGRATE_SERVICE=bot-runtime`, `MIGRATE_RELEASE=next`, `PGSSLMODE=verify-full`. 비밀번호 파일은 `$RUNNER_TEMP`에 만듦
 
 ## 테스트
 

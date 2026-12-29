@@ -9,7 +9,7 @@ cd "$(dirname "$0")/../.."
 postgres_image=ghcr.io/cloudnative-pg/postgresql:18.7-202612210809-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54
 temporal_image=temporalio/temporal:1.11.0@sha256:6a61f3ebaed5f315cec908d140fc2837d2f81ff8bacd006cbbcb9ad7285ed1fa
 seaweedfs_image=chrislusf/seaweedfs:4.23@sha256:c6d6fb84b081f1f09bb089184ff4b45d2f163a1bfa8b354d04cf400c6e06f242
-migrate=github.com/bot-loop/bot-deploy/tools/migrate@43f526c95851ebc7f3adbe53b419ab9078922230
+migrate=github.com/ai-workkit/bot-deploy/tools/migrate@94d6b9eacbe8180d4015c5db5120a6eb1a2df5a8
 
 tmp=$(mktemp -d)
 postgres=bot-runtime-itest-postgres-$$
@@ -37,11 +37,13 @@ wait_ready() {
   done
 }
 
-# 인코딩과 로캘은 bot-deploy의 initdb와 같다
+# 인코딩과 로캘은 bot-deploy의 initdb와 같다. 마이그레이션 도구가 verify-full만 받아 일회용 인증서로 TLS를 켠다
 docker run -d --name "$postgres" -p 127.0.0.1::5432 --tmpfs /tmp --entrypoint bash "$postgres_image" -euc '
   initdb -D /tmp/pg -U postgres --encoding=UTF8 --locale=C --auth-local=trust --auth-host=scram-sha-256 >/dev/null
   echo "host all all all scram-sha-256" >>/tmp/pg/pg_hba.conf
-  exec postgres -D /tmp/pg -c listen_addresses="*" -c unix_socket_directories=/tmp' >/dev/null
+  (umask 077; openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=itest -addext subjectAltName=IP:127.0.0.1 \
+    -keyout /tmp/pg/server.key -out /tmp/pg/server.crt 2>/tmp/openssl.log) || { cat /tmp/openssl.log >&2; exit 1; }
+  exec postgres -D /tmp/pg -c ssl=on -c listen_addresses="*" -c unix_socket_directories=/tmp' >/dev/null
 docker run -d --name "$temporal" -p 127.0.0.1::7233 "$temporal_image" \
   server start-dev --ip 0.0.0.0 --headless >/dev/null
 s3_secret_key=$(openssl rand -hex 16)
@@ -68,9 +70,10 @@ done
 postgres_address=$(docker port "$postgres" 5432/tcp)
 temporal_address=$(docker port "$temporal" 7233/tcp)
 s3_address=$(docker port "$seaweedfs" 8333/tcp)
+docker exec "$postgres" cat /tmp/pg/server.crt >"$tmp/server.crt"
 GOBIN=$tmp go install "$migrate"
 
-export ITEST_POSTGRES_URL="postgres://runtime:$password@$postgres_address/postgres?sslmode=disable" \
+export ITEST_POSTGRES_URL="postgres://runtime:$password@$postgres_address/postgres?sslmode=verify-full&sslrootcert=$tmp/server.crt" \
   ITEST_TEMPORAL_ADDRESS=$temporal_address \
   ITEST_S3_ENDPOINT=http://$s3_address ITEST_S3_ACCESS_KEY=itest ITEST_S3_SECRET_KEY=$s3_secret_key \
   ITEST_MIGRATE=$tmp/migrate ITEST_ROLE_PASSWORD=$role_password
