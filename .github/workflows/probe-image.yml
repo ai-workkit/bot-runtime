@@ -33,7 +33,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          image=ghcr.io/bot-loop/bot-runtime-probe:git-${GITHUB_SHA:0:12}
+          image=ghcr.io/ai-workkit/bot-runtime-probe:git-${GITHUB_SHA:0:12}
           printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx create --use
           docker buildx build --platform linux/amd64,linux/arm64 --provenance=false --push \

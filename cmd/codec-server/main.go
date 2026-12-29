@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/codec"
+	"github.com/ai-workkit/bot-runtime/codec"
 )
 
 const (

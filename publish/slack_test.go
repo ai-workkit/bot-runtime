@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/netout"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/netout"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 func copyAll(w io.Writer, r *http.Request) (int64, error) { return io.Copy(w, r.Body) }

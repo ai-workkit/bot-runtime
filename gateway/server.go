@@ -15,10 +15,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/gateway/daily"
-	"github.com/bot-loop/bot-runtime/gateway/telemetry"
-	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/gateway/daily"
+	"github.com/ai-workkit/bot-runtime/gateway/telemetry"
+	"github.com/ai-workkit/bot-runtime/inbox"
 )
 
 // GitHub과 경계 프록시가 10초에 끊는다. 둘을 더해도 그 전에 503으로 답한다.

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/bot-loop/bot-runtime/schema/output.v1.json",
+  "$id": "https://github.com/ai-workkit/bot-runtime/schema/output.v1.json",
   "title": "output.v1",
   "description": "워커가 게시기에 넘기는 실행 결과 하나. 게시 대상은 task.v1의 reply_to 사본이고 게시기는 다르면 거부한다. 선택 필드 추가만 하위 호환이고 삭제와 의미 변경은 output.v2로 올린다.",
   "type": "object",

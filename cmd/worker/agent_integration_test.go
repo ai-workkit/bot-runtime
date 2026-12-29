@@ -14,10 +14,10 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/internal/sdkmetrics/metricstest"
-	"github.com/bot-loop/bot-runtime/task"
-	"github.com/bot-loop/bot-runtime/worker/agent"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/internal/sdkmetrics/metricstest"
+	"github.com/ai-workkit/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/worker/agent"
 )
 
 // 가짜 bot-guard가 계약의 인자를 받았을 때만 답한다.

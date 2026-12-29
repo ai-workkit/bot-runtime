@@ -16,10 +16,10 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/bot-loop/bot-record/record"
+	"github.com/ai-workkit/bot-record/record"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/codec"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/codec"
 )
 
 // 전용 task queue 워커의 계약(docs/design/tasks/rt-uiqa.md)을 두 언어가 쓴 골든 벡터로 확인한다.

@@ -11,9 +11,9 @@ import (
 	workflowpb "go.temporal.io/api/workflow/v1"
 	"go.temporal.io/api/workflowservice/v1"
 
-	"github.com/bot-loop/bot-record/reconcile"
+	"github.com/ai-workkit/bot-record/reconcile"
 
-	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/botdef"
 )
 
 func day(t *testing.T, label string) reconcile.Day {

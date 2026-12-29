@@ -1,7 +1,7 @@
 # 수신 이벤트 event.v1과 inbox 계약
 
 - 작업: `rt.inbox`(#7). 구현은 `rt.inbox.impl`
-- 근거: ADR-0001(언어 중립 계약), ADR-0002(관문, 소비자 커서, 중복 제거), [bot-deploy 마이그레이션 계약](https://github.com/bot-loop/bot-deploy/blob/main/docs/design/tasks/dp-migrate.md)
+- 근거: ADR-0001(언어 중립 계약), ADR-0002(관문, 소비자 커서, 중복 제거), [bot-deploy 마이그레이션 계약](https://github.com/ai-workkit/bot-deploy/blob/main/docs/design/tasks/dp-migrate.md)
 - 확인 표시: 「시제품 확인」은 2026-12-23에 저장소 밖 사본에 이 계약대로 만들어 돌려 본 결과(PostgreSQL 18.7, Go 1.27.4, pgx 5.13.0, macOS). 시제품은 저장소에 넣지 않음
 
 ## 목표
@@ -21,7 +21,7 @@
 | 트리거 라우팅, `unrouted` 집계 | #16 |
 | `task.v1`, `output.v1`에서 `data` 표시 이어받기, 표시가 있는 제안의 승인 | #15 |
 | span, 출처별 일일 집계 | #13 |
-| 로그인 역할 | bot-loop/bot-deploy#24, #141. `GRANT`는 이 저장소의 마이그레이션([DB 역할과 권한](../db-roles.md)) |
+| 로그인 역할 | ai-workkit/bot-deploy#24, #141. `GRANT`는 이 저장소의 마이그레이션([DB 역할과 권한](../db-roles.md)) |
 | 외부 글을 읽은 실행의 전면 차단 | 없음(이슈에서 제외) |
 
 ## 결정
@@ -436,14 +436,14 @@ go test -race -tags integration ./inbox/... ./event/...
 - Jira 웹훅의 `webhookEvent`, `X-Atlassian-Webhook-Identifier`: https://developer.atlassian.com/cloud/jira/platform/webhooks/
 - PostgreSQL advisory lock: https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS
 - `SECURITY DEFINER` 함수의 `search_path`: https://www.postgresql.org/docs/18/sql-createfunction.html#SQL-CREATEFUNCTION-SECURITY
-- 경계 프록시의 본문 상한: https://github.com/bot-loop/bot-deploy/blob/main/docs/design/ingress.md
+- 경계 프록시의 본문 상한: https://github.com/ai-workkit/bot-deploy/blob/main/docs/design/ingress.md
 
 ## 부록 A. `schema/event.v1.json`
 
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/bot-loop/bot-runtime/schema/event.v1.json",
+  "$id": "https://github.com/ai-workkit/bot-runtime/schema/event.v1.json",
   "title": "event.v1",
   "description": "관문이 받은 이벤트 하나. inbox의 state가 stored인 행과 필드 이름이 같다. 필드 추가만 하위 호환이고 삭제와 의미 변경은 event.v2로 올린다. 읽는 쪽은 모르는 필드를 무시한다.",
   "type": "object",

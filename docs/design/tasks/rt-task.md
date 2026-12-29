@@ -1,7 +1,7 @@
 # 작업 메시지 task.v1과 출력 output.v1 계약
 
 - 작업: `rt.task`(#15). 구현은 `rt.task.impl`
-- 근거: ADR-0001(언어 중립 계약), ADR-0002(디스패처, 워커, 게시기), [event.v1과 inbox 계약](rt-inbox.md), [ADR-0003](https://github.com/bot-loop/ontology/tree/main/docs/decisions)(제안과 정책 승인)
+- 근거: ADR-0001(언어 중립 계약), ADR-0002(디스패처, 워커, 게시기), [event.v1과 inbox 계약](rt-inbox.md), [ADR-0003](https://github.com/ai-workkit/ontology/tree/main/docs/decisions)(제안과 정책 승인)
 - 확인 표시: 「시제품 확인」은 2026-12-23에 저장소 밖 사본에 이 계약대로 만들어 돌려 본 결과(Go 1.27.4, Temporal Go SDK 1.53.0, Node 24.21.0, macOS). 시제품은 저장소에 넣지 않음
 
 ## 목표
@@ -58,7 +58,7 @@
 
 | `executor` | 정책 승인을 거부하는 곳 |
 |---|---|
-| `guard` | bot-guard의 허용 목록이 `policy:` 승인자를 표시와 관계없이 거부([코드](https://github.com/bot-loop/bot-guard/blob/main/src/exec/allow.rs)의 `policy_approval`) |
+| `guard` | bot-guard의 허용 목록이 `policy:` 승인자를 표시와 관계없이 거부([코드](https://github.com/ai-workkit/bot-guard/blob/main/src/exec/allow.rs)의 `policy_approval`) |
 | `publisher` | 게시기(#28)가 승인 문서의 서명을 확인한 뒤 `task.CheckApprovers` 호출 |
 
 - 지금은 bot-approval이 정책 승인을 `post_review_comment`에만 발급해 결과가 같음. bot-approval이 정책 승인 대상을 늘려도 표시가 있는 실행에는 적용되지 않는 것이 이 검사의 역할
@@ -489,7 +489,7 @@ go test -race ./...
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/bot-loop/bot-runtime/schema/task.v1.json",
+  "$id": "https://github.com/ai-workkit/bot-runtime/schema/task.v1.json",
   "title": "task.v1",
   "description": "디스패처가 워커에 넘기는 실행 하나. 선택 필드 추가만 하위 호환이고 삭제와 의미 변경은 task.v2로 올린다. 읽는 쪽은 모르는 필드를 무시하고, 다시 쓸 때는 그대로 둔다.",
   "type": "object",
@@ -616,7 +616,7 @@ go test -race ./...
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/bot-loop/bot-runtime/schema/output.v1.json",
+  "$id": "https://github.com/ai-workkit/bot-runtime/schema/output.v1.json",
   "title": "output.v1",
   "description": "워커가 게시기에 넘기는 실행 결과 하나. 게시 대상은 task.v1의 reply_to 사본이고 게시기는 다르면 거부한다. 선택 필드 추가만 하위 호환이고 삭제와 의미 변경은 output.v2로 올린다.",
   "type": "object",

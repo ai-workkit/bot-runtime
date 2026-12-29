@@ -18,8 +18,8 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/dispatch"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/dispatch"
 )
 
 // memoKey가 메모에 있는 Schedule만 고치고 지운다. 값은 Payload Codec이 암호화하므로 키 이름만 본다.

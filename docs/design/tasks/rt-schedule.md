@@ -9,7 +9,7 @@
 | 항목 | 맡는 이슈 |
 |---|---|
 | 예약이 시작하는 워크플로. `Config.Workflow`로 이름을 받음 | #25, #26, #27 |
-| 디스패처의 Temporal 권한 | bot-loop/bot-deploy#34 |
+| 디스패처의 Temporal 권한 | ai-workkit/bot-deploy#34 |
 
 ## 정의에서 Schedule로
 

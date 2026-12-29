@@ -21,16 +21,16 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/bot-loop/bot-runtime/dispatch"
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/inbox"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/dispatch"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 const (
 	room      = "C0ROOM"
 	otherRoom = "C0OTHER"
-	repo      = "bot-loop/bot-guard"
+	repo      = "ai-workkit/bot-guard"
 )
 
 // 소스에 토큰 모양의 글자를 그대로 두면 GitHub의 비밀값 검사에 걸린다.
@@ -59,7 +59,7 @@ output: {publish: origin, max_chars: 200, link_hosts: [github.com, config.docs]}
 `
 	actionsReviewBot = `id: review-bot
 kind: external
-external: {runs_on: github_actions, workflow: bot-loop/review-bot/.github/workflows/review.yml}
+external: {runs_on: github_actions, workflow: ai-workkit/review-bot/.github/workflows/review.yml}
 actions: [post_review_comment]
 triggers: []
 output: {publish: none}
@@ -122,7 +122,7 @@ func slackEvent(id, channel string) event.Event {
 
 func pullEvent(id, repository string, number int) event.Event {
 	return event.Event{
-		Source: "github", DedupeKey: id, ReceivedAt: time.Now().UTC(), Tenant: "bot-loop", Type: "pull_request.opened",
+		Source: "github", DedupeKey: id, ReceivedAt: time.Now().UTC(), Tenant: "ai-workkit", Type: "pull_request.opened",
 		BodyRole: "data", BodyOrigin: "github_webhook",
 		Body: fmt.Appendf(nil, `{"repository":{"full_name":"%s"},"pull_request":{"number":%d}}`, repository, number),
 	}
@@ -310,36 +310,36 @@ func TestCheck_Slack(t *testing.T) {
 
 func TestCheck_GitHub(t *testing.T) {
 	for in, want := range map[string]string{
-		"a < b && c > d, x<y":                                      "a < b && c > d, x&lt;y",
-		"[문서](https://docs.example.com/a \"제목\")":                  "[문서](https://docs.example.com/a)",
-		"[문서](https://evil.example/a)":                             "문서 (링크 제거됨)",
-		"[문서](/evil/repo) [같은](docs/a.md)":                         "문서 (링크 제거됨) 같은 (링크 제거됨)",
-		"[`코드`](https://evil.example)":                             "[`코드`](링크 제거됨)",
-		"[문서](&#104;ttps://evil.example)":                          "문서 (링크 제거됨)",
-		"![그림](https://docs.example.com/a.png)":                    "(이미지 제거됨)",
-		"<img src=x> <!-- 숨김 --> </details>":                       "&lt;img src=x> &lt;!-- 숨김 --> &lt;/details>",
-		"@alice @bot-loop/team @@bob 확인":                           "alice bot-loop/team bob 확인",
-		"_@alice_ __@alice__ 확인 부탁 _@alice_ 님":                     "_alice_ __alice__ 확인 부탁 _alice_ 님",
-		"_확인_@alice **_@alice_** a@alice":                          "_확인_alice **_alice_** a@alice",
-		"evil/repo/issues/1 evil/repo/pull/2/files":                "(다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨)/files",
-		"_evil/repo/discussions/3_ evil/repo/Issues/4":             "_(다른 저장소 참조 제거됨)_ (다른 저장소 참조 제거됨)",
-		`evil/repo\#1 evil\/repo/pull\/1 e\-vil/my\_repo/issues/1`: "(다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨)",
-		`evil/repo\@0123456789abcdef0123456789abcdef01234567`:      "(다른 저장소 참조 제거됨)",
-		`Bot-Loop/bot-guard/issues/3 bot-loop/bot\-guard/pull/4`:   `Bot-Loop/bot-guard/issues/3 bot-loop/bot\-guard/pull/4`,
-		"evil/repo/pulls/1 src/issues/1 evil/repo/tree/1":          "evil/repo/pulls/1 src/issues/1 evil/repo/tree/1",
-		"&#64;alice":                                                 "&amp;#64;alice",
-		"actions/checkout@v4, net@v0.63.0":                           "actions/checkout@v4, net@v0.63.0",
-		"bot-loop/bot-guard#3 #4 evil/repo#5":                        "bot-loop/bot-guard#3 #4 (다른 저장소 참조 제거됨)",
-		"evil/repo@0123456789abcdef0123456789abcdef01234567":         "(다른 저장소 참조 제거됨)",
-		"evil@0123456789abcdef0123456789abcdef01234567 net@0123456":  "(다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨)",
-		"https://github.com/Bot-Loop/bot-guard/pull/3":               "https://github.com/Bot-Loop/bot-guard/pull/3",
-		"https://github.com/evil/repo/pull/3":                        "(링크 제거됨)",
-		"https://github.com/bot-loop/bot-guard/../../evil/repo":      "(링크 제거됨)",
-		"https://github.com/bot-loop/bot-guard/%2e%2e/%2e%2e/evil/r": "(링크 제거됨)",
-		`https://github.com/bot-loop/bot-guard/..\..\evil/r`:         "(링크 제거됨)",
-		"https://acme.slack.com/archives/C0ROOM/p1":                  "(링크 제거됨)",
-		"`@Override <img> https://evil.example`":                     "`@Override <img> https://evil.example`",
-		"```go\n@x <a> evil/repo#1\n```\n@alice":                     "```go\n@x <a> evil/repo#1\n```\nalice",
+		"a < b && c > d, x<y":                                        "a < b && c > d, x&lt;y",
+		"[문서](https://docs.example.com/a \"제목\")":                    "[문서](https://docs.example.com/a)",
+		"[문서](https://evil.example/a)":                               "문서 (링크 제거됨)",
+		"[문서](/evil/repo) [같은](docs/a.md)":                           "문서 (링크 제거됨) 같은 (링크 제거됨)",
+		"[`코드`](https://evil.example)":                               "[`코드`](링크 제거됨)",
+		"[문서](&#104;ttps://evil.example)":                            "문서 (링크 제거됨)",
+		"![그림](https://docs.example.com/a.png)":                      "(이미지 제거됨)",
+		"<img src=x> <!-- 숨김 --> </details>":                         "&lt;img src=x> &lt;!-- 숨김 --> &lt;/details>",
+		"@alice @ai-workkit/team @@bob 확인":                           "alice ai-workkit/team bob 확인",
+		"_@alice_ __@alice__ 확인 부탁 _@alice_ 님":                       "_alice_ __alice__ 확인 부탁 _alice_ 님",
+		"_확인_@alice **_@alice_** a@alice":                            "_확인_alice **_alice_** a@alice",
+		"evil/repo/issues/1 evil/repo/pull/2/files":                  "(다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨)/files",
+		"_evil/repo/discussions/3_ evil/repo/Issues/4":               "_(다른 저장소 참조 제거됨)_ (다른 저장소 참조 제거됨)",
+		`evil/repo\#1 evil\/repo/pull\/1 e\-vil/my\_repo/issues/1`:   "(다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨)",
+		`evil/repo\@0123456789abcdef0123456789abcdef01234567`:        "(다른 저장소 참조 제거됨)",
+		`Ai-Workkit/bot-guard/issues/3 ai-workkit/bot\-guard/pull/4`: `Ai-Workkit/bot-guard/issues/3 ai-workkit/bot\-guard/pull/4`,
+		"evil/repo/pulls/1 src/issues/1 evil/repo/tree/1":            "evil/repo/pulls/1 src/issues/1 evil/repo/tree/1",
+		"&#64;alice":                                                   "&amp;#64;alice",
+		"actions/checkout@v4, net@v0.63.0":                             "actions/checkout@v4, net@v0.63.0",
+		"ai-workkit/bot-guard#3 #4 evil/repo#5":                        "ai-workkit/bot-guard#3 #4 (다른 저장소 참조 제거됨)",
+		"evil/repo@0123456789abcdef0123456789abcdef01234567":           "(다른 저장소 참조 제거됨)",
+		"evil@0123456789abcdef0123456789abcdef01234567 net@0123456":    "(다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨)",
+		"https://github.com/Ai-Workkit/bot-guard/pull/3":               "https://github.com/Ai-Workkit/bot-guard/pull/3",
+		"https://github.com/evil/repo/pull/3":                          "(링크 제거됨)",
+		"https://github.com/ai-workkit/bot-guard/../../evil/repo":      "(링크 제거됨)",
+		"https://github.com/ai-workkit/bot-guard/%2e%2e/%2e%2e/evil/r": "(링크 제거됨)",
+		`https://github.com/ai-workkit/bot-guard/..\..\evil/r`:         "(링크 제거됨)",
+		"https://acme.slack.com/archives/C0ROOM/p1":                    "(링크 제거됨)",
+		"`@Override <img> https://evil.example`":                       "`@Override <img> https://evil.example`",
+		"```go\n@x <a> evil/repo#1\n```\n@alice":                       "```go\n@x <a> evil/repo#1\n```\nalice",
 	} {
 		if got, err := githubRules.check(in); err != nil || got != want {
 			t.Errorf("%q\n 결과 %q %v\n 기대 %q", in, got, err, want)
@@ -518,7 +518,7 @@ func TestCheck_GitHubEvasion(t *testing.T) {
 			"evil@" + sha + "@evil.example":           "(다른 저장소 참조 제거됨)evil.example",
 			"evil@" + sha + ".evil.example":           "(다른 저장소 참조 제거됨)",
 			"evil#1 _evil#1_ **evil**#1":              "evil #1 _evil #1_ **evil**#1",
-			`evil\#1 PR#12 Bot-Loop#3`:                `evil \#1 PR #12 Bot-Loop#3`,
+			`evil\#1 PR#12 Ai-Workkit#3`:              `evil \#1 PR #12 Ai-Workkit#3`,
 		},
 		"refGH": {
 			"evil/repoGH-1 evil/repogh-1 _evil/repoGH-1_":           "(다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨) _(다른 저장소 참조 제거됨)_",
@@ -527,7 +527,7 @@ func TestCheck_GitHubEvasion(t *testing.T) {
 			repo + "/evil/repoGH-1":                                 repo + "/(다른 저장소 참조 제거됨)",
 			"evil/repo GH-1 evil/repo/GH-1 evil/repo@GH-1 evilGH-1": "evil/repo GH-1 evil/repo/GH-1 evil/repo@GH-1 evilGH-1",
 			repo + "GH-1 GH-1 feature/x-gh-1":                       repo + "GH-1 GH-1 feature/x-gh-1",
-			repo + "GH-1@evil.example":                              "bot-loop/(링크 제거됨)",
+			repo + "GH-1@evil.example":                              "ai-workkit/(링크 제거됨)",
 		},
 		"math": {
 			"$`@alice`$ 값은 $`x @alice`$":                                  "$`alice`$ 값은 $`x alice`$",
@@ -642,7 +642,7 @@ func TestCheck_NotSecrets(t *testing.T) {
 	for _, body := range []string{
 		"커밋 0123456789abcdef0123456789abcdef01234567",
 		"sha256:9558410af91c61d05642110c5f7a0d3eace39fbbb0789360f78632ddba3eaa46",
-		"https://github.com/bot-loop/bot-guard/commit/9558410af91c61d05642110c5f7a0d3eace39fbb",
+		"https://github.com/ai-workkit/bot-guard/commit/9558410af91c61d05642110c5f7a0d3eace39fbb",
 		"https://docs.example.com/trace?traceId=0af7651916cd43dd8448eb211c80319c",
 		"docs/design/tasks/rt-publish-and-some-more-words-in-a-long-path/file-2026-12-24",
 		"TestCheckOutput_RejectsOtherRoomAndOtherRepositoryInVersion2",
@@ -699,7 +699,7 @@ func TestPublishOutput_ToOrigin(t *testing.T) {
 	if ref, err := p.PublishOutput(t.Context(), from[1], output(t, from[1], "답 @alice")); err != nil || ref != "77" {
 		t.Errorf("GitHub: %q %v", ref, err)
 	}
-	if got := github.posts(); len(got) != 1 || got[0] != (request{"POST /repos/bot-loop/bot-guard/issues/24/comments", "Bearer test-token", `{"body":"답 alice"}`}) {
+	if got := github.posts(); len(got) != 1 || got[0] != (request{"POST /repos/ai-workkit/bot-guard/issues/24/comments", "Bearer test-token", `{"body":"답 alice"}`}) {
 		t.Errorf("GitHub 요청 %+v", got)
 	}
 }
@@ -759,7 +759,7 @@ func TestPublishOutput_OtherPlace(t *testing.T) {
 		})
 	}
 	for name, change := range map[string]func(*task.Target){
-		"다른 저장소": func(to *task.Target) { to.Repository = "bot-loop/other" },
+		"다른 저장소": func(to *task.Target) { to.Repository = "ai-workkit/other" },
 		"다른 PR":  func(to *task.Target) { to.Number = 25 },
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -101,4 +101,4 @@ SELECT coalesce(min(id) - 1, 0) FROM inbox WHERE received_at >= :since;
 
 ## 남은 것
 
-- 경보 로그를 담당자에게 보내는 연결. bot-loop/bot-deploy#26은 Postgres 지표만 다룸
+- 경보 로그를 담당자에게 보내는 연결. ai-workkit/bot-deploy#26은 Postgres 지표만 다룸

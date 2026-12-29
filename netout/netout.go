@@ -78,7 +78,7 @@ func New(endpoints ...string) (*http.Client, error) {
 	t.proxy = env.ProxyFunc()
 
 	var err error
-	t.failures, err = otel.Meter("github.com/bot-loop/bot-runtime/netout").Int64Counter("netout.proxy.failures",
+	t.failures, err = otel.Meter("github.com/ai-workkit/bot-runtime/netout").Int64Counter("netout.proxy.failures",
 		metric.WithUnit("{failure}"), metric.WithDescription("아웃바운드 프록시를 거친 연결의 실패 수"))
 	if err != nil {
 		return nil, err

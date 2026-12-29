@@ -14,11 +14,11 @@ import (
 	"strings"
 	_ "time/tzdata" // botdef.Lint가 schedule의 timezone을 확인한다
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/eval"
-	"github.com/bot-loop/bot-runtime/model"
-	"github.com/bot-loop/bot-runtime/netout"
-	"github.com/bot-loop/bot-runtime/worker/declarative"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/eval"
+	"github.com/ai-workkit/bot-runtime/model"
+	"github.com/ai-workkit/bot-runtime/netout"
+	"github.com/ai-workkit/bot-runtime/worker/declarative"
 )
 
 // keyEnv는 평가 전용 모델 키다. 워커의 운영 키와 나눠 사용량과 폐기를 따로 다룬다.

@@ -124,7 +124,7 @@ enabled: true
 kind: external
 external:
   runs_on: github_actions
-  workflow: bot-loop/review-bot/.github/workflows/review.yml
+  workflow: ai-workkit/review-bot/.github/workflows/review.yml
 triggers: []
 models:
   - {provider: example-provider, name: finder-model}
@@ -315,7 +315,7 @@ go test -race ./...
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/bot-loop/bot-runtime/schema/bot.v1.json",
+  "$id": "https://github.com/ai-workkit/bot-runtime/schema/bot.v1.json",
   "title": "bot.v1",
   "description": "봇 정의 bots/<id>/bot.yaml의 형식. 필드 추가만 하위 호환이고 삭제와 의미 변경은 bot.v2로 올린다.",
   "type": "object",

@@ -15,13 +15,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.temporal.io/sdk/client"
 
-	"github.com/bot-loop/bot-record/langfuse"
-	"github.com/bot-loop/bot-record/reconcile"
+	"github.com/ai-workkit/bot-record/langfuse"
+	"github.com/ai-workkit/bot-record/reconcile"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/codec"
-	"github.com/bot-loop/bot-runtime/gateway/daily"
-	"github.com/bot-loop/bot-runtime/runrecord/tally"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/codec"
+	"github.com/ai-workkit/bot-runtime/gateway/daily"
+	"github.com/ai-workkit/bot-runtime/runrecord/tally"
 )
 
 const usage = `사용법:

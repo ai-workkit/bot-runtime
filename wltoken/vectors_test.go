@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/schema"
+	"github.com/ai-workkit/bot-runtime/schema"
 )
 
 var update = flag.Bool("update", false, "testdata/wltoken/vectors.json을 다시 만든다")

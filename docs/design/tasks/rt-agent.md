@@ -1,7 +1,7 @@
 # 샌드박스 에이전트 실행 활동
 
 - 작업: `rt.agent.impl`(#27)
-- 앞 계약: [작업 메시지 task.v1과 output.v1](rt-task.md), bot-guard의 [샌드박스 런처](https://github.com/bot-loop/bot-guard/blob/main/docs/design/tasks/bg-11.md)
+- 앞 계약: [작업 메시지 task.v1과 output.v1](rt-task.md), bot-guard의 [샌드박스 런처](https://github.com/ai-workkit/bot-guard/blob/main/docs/design/tasks/bg-11.md)
 - 코드: `worker/agent/`, `cmd/worker/`
 
 ## 워크플로가 부르는 방법

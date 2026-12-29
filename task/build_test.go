@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/event"
 )
 
 const (

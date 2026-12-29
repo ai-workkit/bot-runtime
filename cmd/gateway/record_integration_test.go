@@ -18,13 +18,13 @@ import (
 	collector "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/bot-loop/bot-approval/reqauth"
-	"github.com/bot-loop/bot-record/reconcile"
+	"github.com/ai-workkit/bot-approval/reqauth"
+	"github.com/ai-workkit/bot-record/reconcile"
 
-	"github.com/bot-loop/bot-runtime/gateway/daily"
-	"github.com/bot-loop/bot-runtime/gateway/slack"
-	"github.com/bot-loop/bot-runtime/gateway/slack/approvalgate"
-	"github.com/bot-loop/bot-runtime/gateway/slack/slacktest"
+	"github.com/ai-workkit/bot-runtime/gateway/daily"
+	"github.com/ai-workkit/bot-runtime/gateway/slack"
+	"github.com/ai-workkit/bot-runtime/gateway/slack/approvalgate"
+	"github.com/ai-workkit/bot-runtime/gateway/slack/slacktest"
 )
 
 // receiver는 OTLP HTTP 수신기다. trace 이름별로 trace id와 span id를 모은다.

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/internal/testenv"
+	"github.com/ai-workkit/bot-runtime/internal/testenv"
 	commonpb "go.temporal.io/api/common/v1"
 	"go.temporal.io/api/enums/v1"
 	historypb "go.temporal.io/api/history/v1"

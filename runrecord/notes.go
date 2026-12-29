@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bot-loop/bot-record/record"
+	"github.com/ai-workkit/bot-record/record"
 )
 
 type notesKey struct{}

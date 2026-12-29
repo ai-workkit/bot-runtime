@@ -20,11 +20,11 @@ import (
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/handler"
-	"github.com/bot-loop/bot-runtime/runrecord"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/handler"
+	"github.com/ai-workkit/bot-runtime/runrecord"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 type handle func(context.Context, task.Task) (task.Output, []handler.ProposedAction, error)

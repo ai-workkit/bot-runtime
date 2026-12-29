@@ -20,9 +20,9 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/bot-loop/bot-runtime/dispatch"
-	"github.com/bot-loop/bot-runtime/internal/testenv"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/dispatch"
+	"github.com/ai-workkit/bot-runtime/internal/testenv"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // TestMain은 서버가 없으면 run.sh로 띄우고 이 테스트 바이너리를 그 안에서 다시 실행한다.

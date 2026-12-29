@@ -16,7 +16,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.yaml.in/yaml/v4"
 
-	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/botdef"
 )
 
 // Daily가 돌려주는 ApplicationError의 종류. 모두 다시 시도하지 않는다.

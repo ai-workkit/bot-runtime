@@ -17,8 +17,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/bot-loop/bot-runtime/gateway"
-	"github.com/bot-loop/bot-runtime/internal/testenv"
+	"github.com/ai-workkit/bot-runtime/gateway"
+	"github.com/ai-workkit/bot-runtime/internal/testenv"
 )
 
 // start는 환경 변수를 채워 run으로 관문을 띄우고 주소와 DB 연결을 돌려준다. 테스트가 끝나면 정상 종료하는지 확인한다.

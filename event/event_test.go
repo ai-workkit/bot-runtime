@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/botdef"
 )
 
 var receivedAt = time.Date(2026, 12, 23, 10, 2, 3, 123456789, time.FixedZone("KST", 9*60*60))

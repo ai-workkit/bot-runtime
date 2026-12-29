@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/gateway/slack"
-	"github.com/bot-loop/bot-runtime/gateway/slack/slacktest"
-	"github.com/bot-loop/bot-runtime/inbox"
-	"github.com/bot-loop/bot-runtime/netout"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/gateway/slack"
+	"github.com/ai-workkit/bot-runtime/gateway/slack/slacktest"
+	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/netout"
 )
 
 type stored struct{}

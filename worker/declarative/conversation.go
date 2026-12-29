@@ -12,10 +12,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/bot-loop/bot-runtime/eval"
-	"github.com/bot-loop/bot-runtime/model"
-	"github.com/bot-loop/bot-runtime/runrecord"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/eval"
+	"github.com/ai-workkit/bot-runtime/model"
+	"github.com/ai-workkit/bot-runtime/runrecord"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // 측정값이 아닌 설계 값이다.

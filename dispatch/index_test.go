@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/botdef"
 )
 
 const testSettings = `{

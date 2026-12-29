@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/bot-loop/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/event"
 )
 
 // MaxBodyBytes는 저장하는 본문의 상한이다. bot-deploy 경계 프록시의 상한과 같다.

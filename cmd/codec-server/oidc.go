@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/codec"
+	"github.com/ai-workkit/bot-runtime/codec"
 	"github.com/coreos/go-oidc/v3/oidc"
 )
 

@@ -8,8 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/internal/testenv"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/internal/testenv"
 )
 
 // 워커의 역할로 자리를 얻어 갱신하고 반납하며, 실행을 세고 호출을 예약해 정산한다.

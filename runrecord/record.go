@@ -17,11 +17,11 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/bot-loop/bot-record/otelrecord"
-	"github.com/bot-loop/bot-record/record"
+	"github.com/ai-workkit/bot-record/otelrecord"
+	"github.com/ai-workkit/bot-record/record"
 
-	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // TaskQueue는 기록을 내보내는 워커만 받는 작업 큐다. 어느 큐의 실행이든 기록은 여기로 보낸다.

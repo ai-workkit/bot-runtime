@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-record/record"
-	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-record/record"
+	"github.com/ai-workkit/bot-runtime/botdef"
 )
 
 // 운영 실행은 평가 결과를 모른 채 정의에서 설정을 읽는다. 그 기록의 해시가 평가의 해시와 같아야 한다.

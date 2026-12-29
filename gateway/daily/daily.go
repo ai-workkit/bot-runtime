@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/bot-loop/bot-record/reconcile"
+	"github.com/ai-workkit/bot-record/reconcile"
 )
 
 // Result는 요청이나 envelope 하나를 어떻게 끝냈는지다. 하나는 결과 하나로만 센다.

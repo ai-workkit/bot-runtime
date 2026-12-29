@@ -19,9 +19,9 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/bot-loop/bot-runtime/gateway"
-	"github.com/bot-loop/bot-runtime/gateway/telemetry"
-	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/gateway"
+	"github.com/ai-workkit/bot-runtime/gateway/telemetry"
+	"github.com/ai-workkit/bot-runtime/inbox"
 )
 
 // OpenURL은 WebSocket 주소를 받는 곳이다. 설정에 있는 외부 주소는 이것뿐이고 WebSocket 호스트는 Slack이 정한다.

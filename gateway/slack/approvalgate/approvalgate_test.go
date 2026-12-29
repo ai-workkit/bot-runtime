@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bot-loop/bot-approval/reqauth"
+	"github.com/ai-workkit/bot-approval/reqauth"
 )
 
 // 실제 TLS 연결로 확인한다. 서명한 요청은 정한 주소와 확인된 인증서로만 간다.

@@ -1,14 +1,14 @@
-module github.com/bot-loop/bot-runtime
+module github.com/ai-workkit/bot-runtime
 
 go 1.27
 
 require (
+	github.com/ai-workkit/bot-approval v0.0.0-20261229180802-b26a1f3875db
+	github.com/ai-workkit/bot-record v0.1.2-0.20261229172504-e123192000be
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.3
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.3
-	github.com/bot-loop/bot-approval v0.0.0-20261223131245-2f2059bfdeb2
-	github.com/bot-loop/bot-record v0.1.2-0.20261223011144-e62dd716299c
 	github.com/coder/websocket v1.8.17
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/golang-jwt/jwt/v5 v5.4.0

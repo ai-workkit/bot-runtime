@@ -19,7 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/bot-loop/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/event"
 )
 
 func received(key string) event.Received {

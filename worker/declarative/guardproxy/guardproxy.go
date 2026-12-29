@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/model"
+	"github.com/ai-workkit/bot-runtime/model"
 )
 
 const (

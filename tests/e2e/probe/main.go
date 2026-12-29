@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bot-loop/bot-record/langfuse"
-	"github.com/bot-loop/bot-record/reconcile"
+	"github.com/ai-workkit/bot-record/langfuse"
+	"github.com/ai-workkit/bot-record/reconcile"
 
-	"github.com/bot-loop/bot-runtime/gateway"
+	"github.com/ai-workkit/bot-runtime/gateway"
 )
 
 const (

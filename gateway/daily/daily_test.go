@@ -13,7 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/inbox"
 )
 
 var results = []Result{Stored, Duplicate, RejectedSignature, RejectedSize, RejectedBody, Forwarded, Ignored, Error}

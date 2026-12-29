@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bot-loop/bot-runtime/eval"
+	"github.com/ai-workkit/bot-runtime/eval"
 )
 
 const (

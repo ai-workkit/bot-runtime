@@ -14,7 +14,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
-	"github.com/bot-loop/bot-runtime/registry"
+	"github.com/ai-workkit/bot-runtime/registry"
 )
 
 const usage = "사용법: genactions <ontology 커밋 40자> <그 커밋의 actions 디렉터리>\n"

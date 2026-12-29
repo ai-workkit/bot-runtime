@@ -120,7 +120,7 @@ func TestVectors(t *testing.T) {
 				t.Fatal(err)
 			}
 			nonce := p.Data[:12]
-			sealed := gcm.Seal(bytes.Clone(nonce), nonce, v.Plaintext, []byte("bot-loop/temporal-payload/v1\x00"+id))
+			sealed := gcm.Seal(bytes.Clone(nonce), nonce, v.Plaintext, []byte("ai-workkit/temporal-payload/v1\x00"+id))
 			if !bytes.Equal(sealed, p.Data) {
 				t.Errorf("다시 암호화한 값이 벡터와 다름\n%x\n%x", sealed, p.Data)
 			}

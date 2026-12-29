@@ -1,7 +1,7 @@
 # 외부 API 호출 클라이언트와 허용 목록
 
 - 작업: `rt.egress`(#24). 구현은 `netout/`
-- 근거: [ADR-0006](https://github.com/bot-loop/bot-deploy/blob/main/docs/decisions/0006-사내-로컬-동일-배포.md) 「네트워크」, [아웃바운드와 네트워크 정책](https://github.com/bot-loop/bot-deploy/blob/main/docs/design/egress.md)
+- 근거: [ADR-0006](https://github.com/ai-workkit/bot-deploy/blob/main/docs/decisions/0006-사내-로컬-동일-배포.md) 「네트워크」, [아웃바운드와 네트워크 정책](https://github.com/ai-workkit/bot-deploy/blob/main/docs/design/egress.md)
 
 ## 결정
 

@@ -89,7 +89,7 @@ func TestPinnedCommitBehind(t *testing.T) {
 		cmd := exec.Command("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script)
 		cmd.Dir = repo
 		cmd.Env = append(os.Environ(), "RUNNER_TEMP="+t.TempDir(),
-			"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=url."+ontology+".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/bot-loop/ontology")
+			"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=url."+ontology+".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/ai-workkit/ontology")
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}

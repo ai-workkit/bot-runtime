@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/bot-loop/bot-record/record"
+	"github.com/ai-workkit/bot-record/record"
 )
 
 // Attrs는 속성만 있는 기록이다. 문자열, 숫자, 불리언만 넣는다.

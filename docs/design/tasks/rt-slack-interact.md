@@ -1,7 +1,7 @@
 # Slack 버튼 수신과 승인 전달
 
 - 작업: `rt.slack-interact.impl`(#33)
-- 앞 계약: [Slack Socket Mode 수신](rt-slack-socket.md), [event.v1과 inbox](rt-inbox.md), [중복 키](rt-dedupe.md), [승인 게이트 API](https://github.com/bot-loop/bot-approval/blob/main/docs/gate-api.md)
+- 앞 계약: [Slack Socket Mode 수신](rt-slack-socket.md), [event.v1과 inbox](rt-inbox.md), [중복 키](rt-dedupe.md), [승인 게이트 API](https://github.com/ai-workkit/bot-approval/blob/main/docs/gate-api.md)
 - 코드: `gateway/slack/interactive.go`(버튼 분류, 기록 버튼), `gateway/slack/approvalgate/`(승인 게이트 호출). 설정은 `cmd/gateway/slack.go`, 연결 자리는 `gateway/slack/conn.go`
 
 ## 버튼이 가는 곳

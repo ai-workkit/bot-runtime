@@ -1,6 +1,6 @@
 # bot-runtime
 
-bot-loop 봇들이 함께 쓰는 실행 런타임이다. 봇 하나는 이 런타임 위에 올리는 정의(트리거, 프롬프트, 허용 도구, 동작, 예산)와 그 봇 고유 로직으로 이뤄지고, 봇마다 프로세스를 띄우지 않는다. 봇이 수백 개로 늘어도 수신, 중복 제거, 예산, 기록, 승인 연결은 여기 한 곳에서 한다.
+ai-workkit 봇들이 함께 쓰는 실행 런타임이다. 봇 하나는 이 런타임 위에 올리는 정의(트리거, 프롬프트, 허용 도구, 동작, 예산)와 그 봇 고유 로직으로 이뤄지고, 봇마다 프로세스를 띄우지 않는다. 봇이 수백 개로 늘어도 수신, 중복 제거, 예산, 기록, 승인 연결은 여기 한 곳에서 한다.
 
 결정 문서: [언어 선택](docs/decisions/0001-언어-선택.md), [공용 런타임](docs/decisions/0002-공용-런타임.md). Postgres·Temporal 운영과 사내·로컬 배포는 `bot-deploy` 저장소의 ADR-0004·0005·0006.
 
@@ -102,7 +102,7 @@ Slack은 앱마다 Socket Mode 연결을 하나 열어 받고, 이벤트를 inbo
 | `GATEWAY_APPROVAL_KEY_FILE` | 승인 게이트의 `runtime` 호출자 키 파일(16진 64자). 주소가 있으면 필수 |
 | `GATEWAY_APPROVAL_CA_FILE` | 승인 게이트 인증서를 확인할 CA(PEM). 비면 시스템 인증서 |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | span을 보낼 전체 주소(`/v1/traces`까지). 평문 `http`는 루프백만 됨. 비면 시작하지 않음 |
-| `EGRESS_ALLOW` | 관문이 부를 외부 호스트. 공백 없이 쉼표로 구분. Slack을 받으면 `slack.com`과 Socket Mode WebSocket 호스트가 있어야 하고 `slack.com`이 없으면 시작하지 않음. [bot-deploy의 `gateway` 목록](https://github.com/bot-loop/bot-deploy/blob/main/egress-allow.yaml)과 같은 값 |
+| `EGRESS_ALLOW` | 관문이 부를 외부 호스트. 공백 없이 쉼표로 구분. Slack을 받으면 `slack.com`과 Socket Mode WebSocket 호스트가 있어야 하고 `slack.com`이 없으면 시작하지 않음. [bot-deploy의 `gateway` 목록](https://github.com/ai-workkit/bot-deploy/blob/main/egress-allow.yaml)과 같은 값 |
 | `HTTPS_PROXY`, `NO_PROXY` | Slack으로 나가는 아웃바운드 프록시. `http://<호스트>:<포트>` 형식만 받음. 없으면 직접 연결 |
 
 - 시작할 때와 그 뒤 6시간마다 30일이 지난 inbox 파티션과 중복 키를 지운다. 정리에 실패하거나 읽지 않은 이벤트가 있어 파티션을 지우지 못하면 `경보 inbox:`로 시작하는 `ERROR` 로그를 낸다([30일 보관](docs/design/tasks/rt-dedupe.md#30일-보관))
@@ -189,7 +189,7 @@ internal_providers: [in-house]   # data_scope: customer가 쓸 수 있는 모델
 - 상향이 아닌 변경의 소유 팀 승인은 CODEOWNERS가 맡는다. 브랜치 보호의 「코드 소유자 리뷰 필수」를 켜야 강제된다
 - `approval`은 base 브랜치의 `tools/botdiff`를 실행하고 PR은 읽기만 한다. PR이 고친 검사 코드, `go.mod`, 빌드 캐시는 그 PR의 판정에 쓰이지 않는다
   - 정의를 base의 스키마와 등록부로 검사한다. 새 필드, 도구, 액션을 쓰는 정의는 스키마·등록부 변경을 먼저 병합한 뒤 올린다
-- 워크플로 파일은 PR의 것이 실행된다. `bots.yml`을 고치거나 `approval`이라는 job을 새 워크플로로 넣는 변경은 `.github/` 코드 소유자 리뷰로 막는다. 브랜치 보호의 「코드 소유자 리뷰 필수」를 켜야 강제된다(bot-loop/bot-runtime#65)
+- 워크플로 파일은 PR의 것이 실행된다. `bots.yml`을 고치거나 `approval`이라는 job을 새 워크플로로 넣는 변경은 `.github/` 코드 소유자 리뷰로 막는다. 브랜치 보호의 「코드 소유자 리뷰 필수」를 켜야 강제된다(ai-workkit/bot-runtime#65)
   - `pull_request_target`은 쓰지 않는다. `bots.yml`은 base의 것으로 고정되지만 같은 이름의 job을 넣는 변경은 남아 코드 소유자 리뷰가 그대로 필요하다
 - `approval` job과 그 단계에는 `continue-on-error`를 값과 관계없이 쓰지 않는다. 이 키가 있으면 `botdiff`가 실패해도 `approval`이 성공으로 표시될 수 있어 `tools/botdiff`의 테스트가 거부한다
 - PR의 base를 바꾸면 `approval`과 `check`가 새 base로 다시 실행된다. 제목이나 본문만 고쳐도 같은 이벤트라 다시 실행된다
@@ -334,14 +334,14 @@ go run ./cmd/boteval -bots <정의 디렉터리들의 상위 디렉터리> -max-
 | `action_proposer` | ontology 액션 정의의 `proposers.bots`에 없는 봇의 제안 |
 
 - `registry/tools.yaml`은 손으로 고친다. 도구마다 제공처로 `bot_guard_path`(프록시의 GET 경로)나 `ontology_query`(저장된 질의 이름) 하나를 적는다
-- `registry/actions.json`은 생성물이다. `bot-loop/ontology` main의 커밋 하나를 고정해 만들고, CI가 그 커밋에서 다시 만든 결과와 비교한다
+- `registry/actions.json`은 생성물이다. `ai-workkit/ontology` main의 커밋 하나를 고정해 만들고, CI가 그 커밋에서 다시 만든 결과와 비교한다
 - 액션 정의가 바뀌면 새 커밋으로 다시 만든다
   - `registry.yml`이 매일 고정 커밋과 ontology main의 `actions/`를 비교해 다르면 실패한다. PR의 `check`는 막지 않는다. 60일 동안 저장소에 활동이 없으면 GitHub이 예약 실행을 끈다
   - `pin` job과 그 단계에는 `continue-on-error`와 `if`를, job에는 `needs`도 값과 관계없이 쓰지 않는다. 고정 커밋이 뒤처져도 job이 성공으로 표시되거나 실행되지 않아 알림이 빠질 수 있어 `registry`의 테스트가 거부한다
   - `parseActions`는 빈 id와 중복 id를 거부한다
 
 ```sh
-git clone https://github.com/bot-loop/ontology <ontology 경로>
+git clone https://github.com/ai-workkit/ontology <ontology 경로>
 go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontology 경로>/actions > registry/actions.json
 ```
 
@@ -419,7 +419,7 @@ for role in bot_gateway bot_dispatcher bot_worker bot_publisher; do psql -d post
 ## 통합 테스트
 
 ```sh
-git clone https://github.com/bot-loop/bot-runtime && cd bot-runtime
+git clone https://github.com/ai-workkit/bot-runtime && cd bot-runtime
 make itest
 ```
 
@@ -450,7 +450,7 @@ make itest
 - 확인: `go test -race ./...`에서 `botdef.Parse`와 예시 3개 검사 통과. `additionalProperties: false`, `budget` 필수, 트리거 개수 제한을 하나씩 빼면 테스트가 실패
 - 확인: `botdef lint examples/bots`가 정의 3개 통과. 의미 검사 규칙마다 통과·실패 테스트
 - 확인: 등록부 대조 규칙 네 개의 통과·실패 테스트. `botdef lint ./bots`가 정의 4개 통과
-- 못 함: `registry/tools.yaml`의 경로가 bot-guard 프록시 허용 목록에 있는지. 허용 목록이 아직 없음(bot-loop/bot-guard#17)
+- 못 함: `registry/tools.yaml`의 경로가 bot-guard 프록시 허용 목록에 있는지. 허용 목록이 아직 없음(ai-workkit/bot-guard#17)
 - 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타 확인. 스키마와 `botdef lint` 모두 형식만 봄
 - 확인: `botdiff`의 상향 항목, 승인 조건, CODEOWNERS 대조를 하나씩 빼면 테스트가 실패
 - 확인: `bots/runtime.yaml`의 두 값 비교와 승인 확인을 하나씩 빼면 테스트가 실패
@@ -471,8 +471,8 @@ make itest
 - 못 함: 실제 GitHub 웹훅과 `ping` 수신, 실제 전송 기록의 재생, 경계 프록시를 거친 수신
 - 확인: 가짜 Socket Mode 서버에서 저장 전 ack 금지, 2초 기한, 토큰과 `ticket`의 로그 노출, 연결 교체를 하나씩 깨면 테스트가 실패. 실제 Postgres에서 재전송이 한 행이고 DB가 멈추면 ack하지 않음
 - 확인: 가짜 Socket Mode 서버에서 모르는 버튼 거부, 승인 게이트의 거부·실패·시간 초과 때 ack 금지를 하나씩 빼면 테스트가 실패. 실제 Postgres에서 승인 버튼은 inbox에 남지 않고 기록 버튼은 다시 와도 한 행
-- 못 함: 실제 Slack 앱에서 버튼을 눌렀을 때의 오류 표시와 재전송(bot-loop/bot-runtime#6), 거부 이유를 `response_url`로 보여 주는 일(bot-loop/bot-runtime#28)
-- 못 함: 실제 Slack 앱의 Socket Mode 연결, 재전송, 연결 갱신. Slack 앱이 없음(bot-loop/bot-runtime#6)
+- 못 함: 실제 Slack 앱에서 버튼을 눌렀을 때의 오류 표시와 재전송(ai-workkit/bot-runtime#6), 거부 이유를 `response_url`로 보여 주는 일(ai-workkit/bot-runtime#28)
+- 못 함: 실제 Slack 앱의 Socket Mode 연결, 재전송, 연결 갱신. Slack 앱이 없음(ai-workkit/bot-runtime#6)
 - 확인: 수신 span에 본문·토큰 없음, 결과의 합과 받은 수와 span 수의 일치, 내보내기가 멈췄을 때의 응답. 관련 코드를 하나씩 빼면 테스트가 실패. 실제 Postgres와 가짜 OTLP 수신기에서 bot-record `reconcile`의 불일치 0건
 - 못 함: 실제 Collector와 Langfuse로 보낸 관문 span의 대사, 하루 한 번 돌리는 대사 프로세스
 - 확인: 예제 봇 3종과 `pr-size`의 실행이 `record.Run`으로 남고 `reconcile-expect -check`의 불일치 0건. 정의를 바꾼 뒤의 실행은 새 `bot.version`으로 남고 두 버전의 커밋을 찾음. 실제 Postgres와 Temporal, 가짜 모델과 Langfuse, 가짜 Slack과 GitHub. `task.v1` 워크플로로 실행
@@ -495,14 +495,14 @@ make itest
 - 확인: 워크로드 토큰의 만료, 대상, `alg` 고정, 다른 봇 거부, 사슬 확인을 하나씩 빼면 테스트가 실패. 봇이 부른 실행의 토큰과 `record.Run`의 사슬이 같음
 - 확인: `testdata/wltoken/vectors.json` 75개를 Node 22의 jose 6.3.1과 Ajv 8.20.0으로 실행한 판정이 Go와 같음. jose만으로는 다름. 세 조각의 base64url 정규형 확인을 빼면 6개, 중복 claim 확인을 빼면 3개가 `ok`로 바뀜. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 확인: OpenSSL 3.6.5와 LibreSSL 3.3.6으로 [키 만들기](docs/design/tasks/rt-wltoken.md#키) 명령을 실행한 키를 읽음
-- 못 함: 토큰을 발급하는 Temporal 활동(bot-loop/bot-runtime#29), 샌드박스 환경 변수에 토큰이 없는지(bot-loop/bot-runtime#27), 온톨로지 API의 검증(bot-loop/ontology#25)
+- 못 함: 토큰을 발급하는 Temporal 활동(ai-workkit/bot-runtime#29), 샌드박스 환경 변수에 토큰이 없는지(ai-workkit/bot-runtime#27), 온톨로지 API의 검증(ai-workkit/ontology#25)
 - 확인: Go와 TypeScript SDK가 쓴 `testdata/external` 벡터를 Go가 읽음. 코덱의 추가 인증 데이터를 바꾸거나 벡터의 게시 대상, 출처, 기록 속성을 고치면 테스트가 실패
 - 확인: 저장소 밖 시제품으로 TypeScript 워커가 Temporal 개발 서버에서 `task.v1`을 받아 `output.v1`과 `record.Run`을 돌려줌. 임대 갱신, 자리 상실, 재시도, 시간 상한 포함
-- 못 함: ui-qa 저장소의 실제 TypeScript 워커와 대사(bot-loop/bot-runtime#40)
+- 못 함: ui-qa 저장소의 실제 TypeScript 워커와 대사(ai-workkit/bot-runtime#40)
 - 확인: 활동, 로컬 활동, 자식, 신호, 업데이트, 메모, 요약, Continue-As-New를 쓰는 워크플로의 히스토리를 코덱 없이 읽으면 검색 속성 말고는 모두 암호문
 - 확인: 키 교체를 거친 실행이 이어서 끝나고 그 히스토리가 재생됨. `codec/`과 `cmd/codec-server/`의 안전장치를 하나씩 빼면 테스트가 실패
-- 못 함: 사내 IdP의 토큰, 실제 Web UI와 CLI를 붙인 복호화(bot-loop/bot-deploy#35)
-- 못 함: CI에서 TypeScript 구현으로 `testdata/codec/vectors.json` 실행(bot-loop/bot-runtime#40)
+- 못 함: 사내 IdP의 토큰, 실제 Web UI와 CLI를 붙인 복호화(ai-workkit/bot-deploy#35)
+- 못 함: CI에서 TypeScript 구현으로 `testdata/codec/vectors.json` 실행(ai-workkit/bot-runtime#40)
 - 확인: 테스트용 프록시를 거친 HTTP/2 요청, 리디렉션, WebSocket 업그레이드. `netout/`의 안전장치를 하나씩 빼면 테스트가 실패
 - 확인: bot-deploy의 egress 프록시(Envoy v1.40.2 컨테이너)를 거친 요청 성공, 목록 밖 404, 없는 호스트 503, 프록시 중단의 분류. macOS에서 한 번 실행했고 CI에는 없음
 - 못 함: `netout.proxy.failures` 수집. bot-deploy의 Collector가 trace만 받고, 관문은 지표를 내보내지 않음
@@ -514,16 +514,16 @@ make itest
 - 확인: 연결 풀 4개에서 동시에 시작한 1,000건이 봇별·전체 상한을 지킴. Temporal 워커 프로세스를 SIGKILL로 죽이면 임대가 끝난 뒤 기다리던 실행이 자리를 받음. 상한, 회수, 갱신, 반납의 조건을 하나씩 빼면 테스트가 실패
 - 못 함: 실제 봇 실행에서의 동시 실행 상한. 워크플로 워커의 배포가 없고 에이전트 활동은 자리를 받지 않음. 임대 60초와 대기 간격은 측정값이 아님
 - 확인: 하루 실행 수·비용과 실행당 상한의 직전·직후, UTC 하루 경계, 동시에 부른 호출, 사용량이 없는 응답, 급증 차단. 실제 Postgres와 가짜 모델에서 실행. 안전장치를 하나씩 빼면 테스트가 실패
-- 못 함: 실제 모델 응답의 사용량으로 정산(bot-loop/bot-runtime#25), Actions에서 도는 봇의 API 호출(bot-loop/bot-runtime#41), 초과 알림 게시(bot-loop/bot-runtime#28). 급증 배수와 단계 수 기본값은 정해진 운영 값이 없음
+- 못 함: 실제 모델 응답의 사용량으로 정산(ai-workkit/bot-runtime#25), Actions에서 도는 봇의 API 호출(ai-workkit/bot-runtime#41), 초과 알림 게시(ai-workkit/bot-runtime#28). 급증 배수와 단계 수 기본값은 정해진 운영 값이 없음
 - 확인: 다른 프로세스에서 건 차단 뒤 새 실행 0건, 예약 실행과 예산 확인에서의 차단, 진행 중 실행 취소, 하루 비용 상한 뒤 다음 UTC 자정까지의 멈춤. 실제 Postgres와 Temporal에서 실행. 안전장치를 하나씩 빼면 테스트가 실패
-- 못 함: 권한 회수를 쓰기 실행에 적용하는 일. 게시기는 게시 직전에 확인하고, 제안 제출(bot-loop/bot-runtime#29)은 아직 없음
+- 못 함: 권한 회수를 쓰기 실행에 적용하는 일. 게시기는 게시 직전에 확인하고, 제안 제출(ai-workkit/bot-runtime#29)은 아직 없음
 - 확인: 서명한 GitHub 웹훅이 관문, inbox, 라우팅, Temporal을 거쳐 예제 처리기의 `output.v1`로 나옴. `cmd/worker` 테스트는 활동만 부르는 테스트용 워크플로를 씀
 - 확인: 처리기의 패닉이 다시 시도되지 않고 실행 실패로 이력에 남음. 등록 확인, 패닉 처리, 시간 상한, 출력 대조를 하나씩 빼면 테스트가 실패
-- 못 함: 제안 제출(bot-loop/bot-runtime#29)
+- 못 함: 제안 제출(ai-workkit/bot-runtime#29)
 - 확인: inbox에 넣은 이벤트가 디스패처, `task.v1` 워크플로, 처리기를 거쳐 가짜 GitHub에 한 번 게시됨. 성공, 활동 실패, 취소, 게시 중 취소마다 실행 기록이 하나. 실제 Postgres와 Temporal. 서버에서 받은 이력 넷을 재생함
 - 못 함: 전용 워커의 활동을 `task.v1`로 부른 실제 서버 실행. 선언형과 에이전트는 `tests/e2e`의 가짜 모델과 런처로만 실행. 서버에서 일어난 Continue-As-New, mTLS 서버와 운영 DB 역할로 띄운 워크플로 워커
 - 확인: 가짜 Slack과 GitHub 서버, 실제 Postgres에서 출력과 승인된 리뷰를 한 번만 게시. 올린 리뷰의 id를 실행 기록의 `bot.external_ref`에 남김. 서명 없는 승인 문서, 다른 방과 PR, 비밀값, 허용 도메인 밖 링크의 검사를 하나씩 빼면 테스트가 실패
-- 못 함: 실제 Slack 앱과 GitHub 토큰으로 게시, 실제 속도 제한 응답, bot-approval이 발급한 문서로 게시, 리뷰 id를 온톨로지 `Execution` 객체로 옮기는 일(bot-loop/ontology#31)
+- 못 함: 실제 Slack 앱과 GitHub 토큰으로 게시, 실제 속도 제한 응답, bot-approval이 발급한 문서로 게시, 리뷰 id를 온톨로지 `Execution` 객체로 옮기는 일(ai-workkit/ontology#31)
 - 확인: 한 작업 큐를 상한까지 채워도 다른 큐의 대기 시간이 그대로이고, 새 버전을 배포해도 시작한 실행은 이전 버전의 워커가 끝냄. 모르는 큐 이름 거부, 동시 활동 상한, 버전 고정을 하나씩 빼면 테스트가 실패
 - 확인: 워커가 큐 이름으로 에이전트와 처리기 활동 중 하나를 고르고, 처리기 정의가 쓰지 않는 큐면 시작하지 않음
 - 확인: 고정 응답 모델로 GitHub 이벤트가 도구 호출을 거쳐 `output.v1`로 나옴. 실제 Temporal 이력을 재생해도 모델 호출 수가 그대로이고 자리를 반납함
@@ -543,7 +543,7 @@ make itest
 - 확인: 서버를 4분 멈췄을 때 `skip`과 `run_once`의 동작. macOS에서 한 번 실행했고 CI에는 없음
 - 확인: SeaweedFS 4.23과 Temporal 1.33.0에서 1MB 도구 출력을 다룬 실행의 히스토리가 16KiB 이하이고 객체는 암호문. 해시·크기 대조, 버킷 확인, 활동 밖 호출 거부, 보관 기간의 조건을 하나씩 빼면 테스트가 실패
 - 못 함: 실제 30일 보관 기간이 지난 뒤의 객체 정리. 테스트는 실행을 지우고 확인 시각을 당김. SeaweedFS가 아닌 S3 호환 저장소, `https` 주소
-- 못 함: 128KiB를 넘는 이벤트 본문 처리(bot-loop/bot-runtime#20)
+- 못 함: 128KiB를 넘는 이벤트 본문 처리(ai-workkit/bot-runtime#20)
 - 확인: 시간 건너뛰기 환경에서 이벤트 2만 건을 넘는 실행이, 실제 Temporal에서 1만 건을 넘는 실행이 Continue-As-New로 이어지고 신호와 업데이트를 한 번씩 처리함. 기준, 처리기 대기, 취소 확인을 하나씩 빼면 테스트가 실패
 - 못 함: 실제 봇의 긴 실행
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행

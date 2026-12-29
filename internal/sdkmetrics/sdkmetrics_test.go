@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/internal/sdkmetrics"
-	"github.com/bot-loop/bot-runtime/internal/sdkmetrics/metricstest"
+	"github.com/ai-workkit/bot-runtime/internal/sdkmetrics"
+	"github.com/ai-workkit/bot-runtime/internal/sdkmetrics/metricstest"
 )
 
 // 이름과 라벨 값은 bot-deploy의 수집 목록과 기록 규칙이 읽는 것과 같아야 한다.

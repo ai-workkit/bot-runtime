@@ -174,7 +174,7 @@ func Parse(file string, data []byte) (*Definition, error) {
 }
 
 func compileSchema(text string) (*jsonschema.Schema, error) {
-	const url = "https://github.com/bot-loop/bot-runtime/schema/bot.v1.json"
+	const url = "https://github.com/ai-workkit/bot-runtime/schema/bot.v1.json"
 	doc, err := jsonschema.UnmarshalJSON(strings.NewReader(text))
 	if err != nil {
 		return nil, fmt.Errorf("botdef: 내장 스키마 읽기: %w", err)
@@ -305,7 +305,7 @@ func pointer(tokens []string) string {
 // 상수로 두고 TestEmbeddedSchemaMatchesFile이 원본과 바이트 단위로 비교한다.
 const schemaJSON = `{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/bot-loop/bot-runtime/schema/bot.v1.json",
+  "$id": "https://github.com/ai-workkit/bot-runtime/schema/bot.v1.json",
   "title": "bot.v1",
   "description": "봇 정의 bots/<id>/bot.yaml의 형식. 필드 추가만 하위 호환이고 삭제와 의미 변경은 bot.v2로 올린다.",
   "type": "object",

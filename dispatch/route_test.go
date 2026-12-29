@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/event"
-	"github.com/bot-loop/bot-runtime/inbox"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 var receivedAt = time.Date(2026, 12, 23, 1, 2, 3, 0, time.UTC)

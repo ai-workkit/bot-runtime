@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/bot-loop/bot-runtime/gateway"
-	"github.com/bot-loop/bot-runtime/gateway/jira"
+	"github.com/ai-workkit/bot-runtime/gateway"
+	"github.com/ai-workkit/bot-runtime/gateway/jira"
 )
 
 func jiraWebhook() (gateway.Webhook, error) {

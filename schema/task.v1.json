@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/bot-loop/bot-runtime/schema/task.v1.json",
+  "$id": "https://github.com/ai-workkit/bot-runtime/schema/task.v1.json",
   "title": "task.v1",
   "description": "디스패처가 워커에 넘기는 실행 하나. 선택 필드 추가만 하위 호환이고 삭제와 의미 변경은 task.v2로 올린다. 읽는 쪽은 모르는 필드를 무시하고, 다시 쓸 때는 그대로 둔다.",
   "type": "object",

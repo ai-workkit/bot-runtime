@@ -1,7 +1,7 @@
 # 관문 수신 기록과 일일 대사
 
 - 작업: `rt.gw-record.impl`(#13)
-- 앞 계약: [웹훅 관문](rt-github.md), [Jira](rt-jira.md), [Slack Socket Mode](rt-slack-socket.md), [Slack 버튼](rt-slack-interact.md), [event.v1과 inbox](rt-inbox.md), [bot-record의 span 계약](https://github.com/bot-loop/bot-record/blob/main/docs/design/otel-span.md)
+- 앞 계약: [웹훅 관문](rt-github.md), [Jira](rt-jira.md), [Slack Socket Mode](rt-slack-socket.md), [Slack 버튼](rt-slack-interact.md), [event.v1과 inbox](rt-inbox.md), [bot-record의 span 계약](https://github.com/ai-workkit/bot-record/blob/main/docs/design/otel-span.md)
 - 코드: `gateway/telemetry/`(span), `gateway/daily/`(집계와 대사 입력), `migrations/0003_gateway_receipt.sql`, `cmd/gateway/record.go`(연결)
 
 ## 결과

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/bench/dispatcher/server"
+	"github.com/ai-workkit/bot-runtime/bench/dispatcher/server"
 )
 
 // 테스트 실행 파일을 서버 명령으로 다시 띄운다. 모드는 첫 인자다.

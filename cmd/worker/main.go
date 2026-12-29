@@ -17,14 +17,14 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
-	"github.com/bot-loop/bot-runtime/budget"
-	"github.com/bot-loop/bot-runtime/codec"
-	"github.com/bot-loop/bot-runtime/internal/sdkmetrics"
-	"github.com/bot-loop/bot-runtime/model"
-	"github.com/bot-loop/bot-runtime/netout"
-	"github.com/bot-loop/bot-runtime/runrecord"
-	"github.com/bot-loop/bot-runtime/worker/agent"
-	"github.com/bot-loop/bot-runtime/worker/declarative"
+	"github.com/ai-workkit/bot-runtime/budget"
+	"github.com/ai-workkit/bot-runtime/codec"
+	"github.com/ai-workkit/bot-runtime/internal/sdkmetrics"
+	"github.com/ai-workkit/bot-runtime/model"
+	"github.com/ai-workkit/bot-runtime/netout"
+	"github.com/ai-workkit/bot-runtime/runrecord"
+	"github.com/ai-workkit/bot-runtime/worker/agent"
+	"github.com/ai-workkit/bot-runtime/worker/declarative"
 )
 
 // 선언형 정의가 있는 큐만 읽는 환경 변수. 앞의 둘은 비밀값 파일의 경로다.

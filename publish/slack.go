@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/netout"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/netout"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // SlackURL은 글을 올리는 주소다. netout.New에 넘긴다.

@@ -11,7 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/inbox"
 )
 
 // cleanFunc는 부른 횟수(1부터)를 받는 정리다.

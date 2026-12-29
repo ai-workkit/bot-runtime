@@ -19,17 +19,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-approval/signature"
-	"github.com/bot-loop/bot-record/record"
+	"github.com/ai-workkit/bot-approval/signature"
+	"github.com/ai-workkit/bot-record/record"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/bot-loop/bot-runtime/registry"
-	"github.com/bot-loop/bot-runtime/runrecord"
-	"github.com/bot-loop/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/registry"
+	"github.com/ai-workkit/bot-runtime/runrecord"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // 벡터의 키는 RFC 8032 7.1 TEST 1의 공개 시험 키다. 실제 키가 아니다.
@@ -37,8 +37,8 @@ const (
 	vectorKeyID = "bot-approval-test"
 	vectorSeed  = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
 	vectorPub   = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
-	// bot-loop/bot-guard의 testdata/approval/v2/vectors.json과 같은 내용이다.
-	vectorsSHA256 = "9558410af91c61d05642110c5f7a0d3eace39fbbb0789360f78632ddba3eaa46"
+	// ai-workkit/bot-approval@b26a1f3875db6cdc4109f5db337468c93f55f276의 signature/testdata/vectors.json 사본이다.
+	vectorsSHA256 = "defef158a0fc4987427eeceb2471f77af6153cac650ea49b9fe1272310d0e3f5"
 	vectorNow     = 1800000010
 	headSHA       = "0123456789abcdef0123456789abcdef01234567"
 )
@@ -118,7 +118,7 @@ func reviewServer(t *testing.T) *server {
 		defer mu.Unlock()
 		switch {
 		case r.line == "POST /graphql":
-			answerGitHub(w, 200, `{"data":{"node":{"nameWithOwner":"bot-loop/bot-guard"}}}`)
+			answerGitHub(w, 200, `{"data":{"node":{"nameWithOwner":"ai-workkit/bot-guard"}}}`)
 		case strings.HasPrefix(r.line, "POST "):
 			posted = review{}
 			if err := json.Unmarshal([]byte(r.body), &posted); err != nil {
@@ -170,7 +170,7 @@ func TestPublishApproved_Policy(t *testing.T) {
 	if err != nil || id != "900" {
 		t.Fatalf("%q %v", id, err)
 	}
-	want := request{"POST /repos/bot-loop/bot-guard/pulls/24/reviews", "Bearer test-token", `{"commit_id":"` + headSHA + `","event":"COMMENT","body":"요약"}`}
+	want := request{"POST /repos/ai-workkit/bot-guard/pulls/24/reviews", "Bearer test-token", `{"commit_id":"` + headSHA + `","event":"COMMENT","body":"요약"}`}
 	if got := s.posts(); len(got) != 1 || got[0] != want {
 		t.Errorf("요청 %+v", got)
 	}
@@ -320,11 +320,11 @@ func TestPublishApproved_Rules(t *testing.T) {
 		"지적의 비밀값":   {nil, comments(1, fakeToken), ruleSecret},
 		"요약의 비밀값":   {func(_ *signature.Payload, p map[string]string) { p["summary"] = fakeToken }, nil, ruleSecret},
 		"빈 요약":      {func(_ *signature.Payload, p map[string]string) { p["summary"] = " " }, nil, ruleApproval},
-		"대상과 다른 pr": {func(_ *signature.Payload, p map[string]string) { p["pr"] = "pr:bot-loop/other#1" }, nil, ruleApproval},
+		"대상과 다른 pr": {func(_ *signature.Payload, p map[string]string) { p["pr"] = "pr:ai-workkit/other#1" }, nil, ruleApproval},
 		"승인과 다른 커밋": {func(_ *signature.Payload, p map[string]string) { p["head_sha"] = strings.Repeat("a", 40) }, nil, ruleApproval},
 		"묶인 커밋 없음":  {func(d *signature.Payload, p map[string]string) { d.BoundSHA = ""; delete(p, "head_sha") }, nil, ruleApproval},
 		"PR이 아닌 대상": {func(d *signature.Payload, p map[string]string) { d.Target = "issue:x#1"; p["pr"] = d.Target }, nil, ruleApproval},
-		"번호가 없는 대상": {func(d *signature.Payload, p map[string]string) { d.Target = "pr:bot-loop/x"; p["pr"] = d.Target }, nil, ruleApproval},
+		"번호가 없는 대상": {func(d *signature.Payload, p map[string]string) { d.Target = "pr:ai-workkit/x"; p["pr"] = d.Target }, nil, ruleApproval},
 		"다른 이름의 첨부": {func(_ *signature.Payload, p map[string]string) { p["comments"] = "other.json" }, nil, ruleAttachment},
 		"첨부가 둘인 문서": {func(d *signature.Payload, _ map[string]string) {
 			d.Attachments = append(d.Attachments, signature.Attachment{Name: "extra.json", SHA256: strings.Repeat("a", 64), Size: 1})
@@ -352,7 +352,7 @@ func TestPublishApproved_Rules(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if posts := s.posts(); !strings.HasPrefix(posts[len(posts)-1].line, "POST /repos/bot-loop/bot-guard/pulls/24/") {
+				if posts := s.posts(); !strings.HasPrefix(posts[len(posts)-1].line, "POST /repos/ai-workkit/bot-guard/pulls/24/") {
 					t.Errorf("요청 %+v", posts)
 				}
 				return
@@ -369,16 +369,16 @@ func TestPublishApproved_CleansText(t *testing.T) {
 	s := reviewServer(t)
 	p := reviewPublisher(t, s)
 	a := approved(t)
-	data := comments(1, "@alice https://evil.example/a https://github.com/bot-loop/bot-guard/pull/1")
+	data := comments(1, "@alice https://evil.example/a https://github.com/ai-workkit/bot-guard/pull/1")
 	a.Attachments["comments.json"] = data
 	a.Envelope = signed(t, func(doc *signature.Payload, params map[string]string) {
 		attach(doc, data)
-		params["summary"] = "![그림](https://github.com/bot-loop/bot-guard/a.png) https://github.com/evil/repo"
+		params["summary"] = "![그림](https://github.com/ai-workkit/bot-guard/a.png) https://github.com/evil/repo"
 	})
 	if _, err := p.PublishApproved(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
-	want := `{"commit_id":"` + headSHA + `","event":"COMMENT","body":"(이미지 제거됨) (링크 제거됨)","comments":[{"path":"a.go","line":3,"side":"RIGHT","body":"alice (링크 제거됨) https://github.com/bot-loop/bot-guard/pull/1"}]}`
+	want := `{"commit_id":"` + headSHA + `","event":"COMMENT","body":"(이미지 제거됨) (링크 제거됨)","comments":[{"path":"a.go","line":3,"side":"RIGHT","body":"alice (링크 제거됨) https://github.com/ai-workkit/bot-guard/pull/1"}]}`
 	if got := s.posts(); got[0].body != want {
 		t.Errorf("요청 %s\n기대 %s", got[0].body, want)
 	}
@@ -476,7 +476,7 @@ func TestPublishApproved_PullRequestOfRun(t *testing.T) {
 	a := approved(t)
 	a.Task = &runs[0]
 	a.Envelope = signed(t, func(doc *signature.Payload, params map[string]string) {
-		doc.Target = "pr:bot-loop/other#24"
+		doc.Target = "pr:ai-workkit/other#24"
 		params["pr"] = doc.Target
 	})
 	_, err := p.PublishApproved(t.Context(), a)

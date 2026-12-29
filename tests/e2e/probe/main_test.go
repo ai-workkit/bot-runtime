@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bot-loop/bot-runtime/gateway"
+	"github.com/ai-workkit/bot-runtime/gateway"
 )
 
 func TestRun(t *testing.T) {

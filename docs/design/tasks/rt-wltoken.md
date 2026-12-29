@@ -1,7 +1,7 @@
 # 봇 워크로드 토큰 wltoken.v1 계약
 
 - 작업: `rt.wltoken`(#32). 구현은 `rt.wltoken.impl`
-- 근거: [온톨로지 권한 설계](https://github.com/bot-loop/ontology/blob/main/docs/design/architecture.md#권한), [작업 메시지 계약](rt-task.md), ADR-0002, [bot-deploy ADR-0005](https://github.com/bot-loop/bot-deploy/tree/main/docs/decisions)
+- 근거: [온톨로지 권한 설계](https://github.com/ai-workkit/ontology/blob/main/docs/design/architecture.md#권한), [작업 메시지 계약](rt-task.md), ADR-0002, [bot-deploy ADR-0005](https://github.com/ai-workkit/bot-deploy/tree/main/docs/decisions)
 - 확인 표시: 「시제품 확인」은 2026-12-24에 저장소 밖 사본에 이 계약대로 만들어 돌려 본 결과(Go 1.27.4, `github.com/golang-jwt/jwt/v5` v5.4.0, macOS). 시제품은 저장소에 넣지 않음
 
 ## 목표
@@ -139,7 +139,7 @@ README 「권한 경계」 표를 바꾸는 PR은 사람 리뷰 두 명을 거�
 
 크기는 4096바이트까지
 
-- bot-guard 프록시가 받는 토큰 파일의 상한과 같음([bg-16](https://github.com/bot-loop/bot-guard/blob/main/docs/design/tasks/bg-16.md#토큰)). 글자도 프록시가 받는 `[A-Za-z0-9._-]` 안에 있음
+- bot-guard 프록시가 받는 토큰 파일의 상한과 같음([bg-16](https://github.com/ai-workkit/bot-guard/blob/main/docs/design/tasks/bg-16.md#토큰)). 글자도 프록시가 받는 `[A-Za-z0-9._-]` 안에 있음
 - 질의 1개인 토큰이 756바이트, 이름이 30자인 질의 50개를 담은 토큰이 2,939바이트(시제품 확인)
 - 이름이 64자인 질의 50개는 상한을 넘어 발급에 실패함(시제품 확인)
 
@@ -317,7 +317,7 @@ openssl base64 -d -A -in signing-key | openssl pkey -inform DER -pubout > public
 ```
 
 - OpenSSL 4.1.1과 macOS의 LibreSSL 3.3.6에서 만든 키를 모두 읽음(시제품 확인). LibreSSL은 `ec_param_enc:named_curve`를 빼면 곡선 이름 대신 매개변수를 풀어 적음
-- 한 줄 base64인 이유: bot-deploy의 `.env`가 한 줄 값만 받음([비밀값](https://github.com/bot-loop/bot-deploy/blob/main/docs/design/secrets.md))
+- 한 줄 base64인 이유: bot-deploy의 `.env`가 한 줄 값만 받음([비밀값](https://github.com/ai-workkit/bot-deploy/blob/main/docs/design/secrets.md))
 - bot-deploy에서 쓸 이름: Secret `wltoken-signing`의 키 `private-key`(`.env` 이름 `WLTOKEN_SIGNING_KEY`), 공개 키는 ConfigMap `wltoken-public-keys`의 `public-keys.pem`. 디스패처와 온톨로지 API는 파일로 읽음
 
 교체
@@ -359,7 +359,7 @@ openssl base64 -d -A -in signing-key | openssl pkey -inform DER -pubout > public
 ## 샌드박스와 토큰
 
 - 에이전트 실행에서 토큰을 갖는 곳은 워커와 bot-guard 프록시뿐
-- 프록시는 `token_file`을 호출마다 읽음([bg-16](https://github.com/bot-loop/bot-guard/blob/main/docs/design/tasks/bg-16.md#토큰)). 토큰이 실행마다 다르므로 프록시도 실행마다 하나를 띄움
+- 프록시는 `token_file`을 호출마다 읽음([bg-16](https://github.com/ai-workkit/bot-guard/blob/main/docs/design/tasks/bg-16.md#토큰)). 토큰이 실행마다 다르므로 프록시도 실행마다 하나를 띄움
 - 토큰 파일: 권한 0600, 샌드박스 정책의 `read`와 `write` 밖, 실행이 끝나면 지움
 - 런처와 CLI의 인자, 환경 변수, 표준 입력에 토큰과 토큰 파일 경로를 넣지 않음
 - 이슈의 완료 조건 「샌드박스 환경 변수에 토큰 없음」은 #27이 `worker/agent/`의 `TestAgent_EnvironmentHasNoToken`으로 확인. 가짜 CLI가 받은 환경 변수, 인자, 표준 입력을 모두 적게 하고, 프록시의 토큰 파일에 있는 값이 거기에 없는지 봄
@@ -518,7 +518,7 @@ go test -race ./...
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/bot-loop/bot-runtime/schema/wltoken.v1.json",
+  "$id": "https://github.com/ai-workkit/bot-runtime/schema/wltoken.v1.json",
   "title": "wltoken.v1",
   "description": "봇 워크로드 토큰의 claim. 선택 필드 추가만 하위 호환이다. 권한을 좁히는 필드를 더하거나 의미를 바꾸면 헤더 typ과 함께 wltoken.v2로 올린다.",
   "type": "object",

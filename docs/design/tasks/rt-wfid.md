@@ -23,7 +23,7 @@
 | `WorkflowExecutionErrorWhenAlreadyStarted` | `true`. 기본값이면 SDK가 거부를 감추고 이전 실행을 돌려줘 로그에서 구분하지 못함 |
 
 - 재시도 정책, cron, 실행 시간 상한은 넣지 않음. 앞의 둘은 [키 교체](rt-codec.md#키-교체) 때문이고, 시간은 워커가 작업의 `deadline`으로 판단
-- 중복 거부는 Temporal이 끝난 실행을 보관하는 30일([ADR-0005](https://github.com/bot-loop/bot-deploy/tree/main/docs/decisions)) 동안만 동작함. 커서를 옮기지 못한 채 30일을 넘기면 다시 실행됨
+- 중복 거부는 Temporal이 끝난 실행을 보관하는 30일([ADR-0005](https://github.com/ai-workkit/bot-deploy/tree/main/docs/decisions)) 동안만 동작함. 커서를 옮기지 못한 채 30일을 넘기면 다시 실행됨
 - 이미 시작된 작업은 처음 실행의 `bot_version`으로 남음. 죽어 있는 동안 정의가 바뀌어도 다시 실행하지 않음
 
 ## 한 주기
