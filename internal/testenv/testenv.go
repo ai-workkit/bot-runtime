@@ -46,6 +46,10 @@ func Postgres(t testing.TB, dir string) string {
 		t.Fatal(err)
 	}
 
+	u, err := url.Parse(server)
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := conn.Config()
 	password := filepath.Join(t.TempDir(), "password")
 	if err := os.WriteFile(password, []byte(c.Password), 0o600); err != nil {
@@ -55,15 +59,11 @@ func Postgres(t testing.TB, dir string) string {
 	cmd.Env = append(os.Environ(),
 		"MIGRATE_SERVICE=bot-runtime", "MIGRATE_RELEASE=itest", "MIGRATE_PASSWORD_FILE="+password,
 		"PGHOST="+c.Host, "PGPORT="+strconv.Itoa(int(c.Port)), "PGUSER="+c.User,
-		"PGDATABASE="+name, "PGSSLMODE=disable")
+		"PGDATABASE="+name, "PGSSLMODE=verify-full", "PGSSLROOTCERT="+u.Query().Get("sslrootcert"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%s 마이그레이션 실패: %v\n%s", dir, err, out)
 	}
 
-	u, err := url.Parse(server)
-	if err != nil {
-		t.Fatal(err)
-	}
 	u.Path = name
 	return u.String()
 }

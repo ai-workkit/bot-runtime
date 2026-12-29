@@ -74,15 +74,26 @@ jobs:
           PGPORT: ${{ job.services.postgres.ports['5432'] }}
           PGDATABASE: runtime
           PGUSER: runtime
-          PGSSLMODE: disable
+          PGSSLMODE: verify-full
+          PGSSLROOTCERT: ${{ runner.temp }}/server.crt
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
+          # 마이그레이션 도구는 PGSSLMODE=verify-full만 받는다. 서버에 일회용 인증서를 만들어 TLS를 켠다
+          docker exec -u postgres "$POSTGRES_CONTAINER" sh -euc 'cd "$PGDATA"; umask 077
+            openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+              -addext subjectAltName=IP:127.0.0.1 -keyout server.key -out server.crt'
+          docker exec -u postgres "$POSTGRES_CONTAINER" sh -c 'cat "$PGDATA/server.crt"' >"$PGSSLROOTCERT"
+          docker exec -u postgres "$POSTGRES_CONTAINER" psql -qX -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET ssl = on" -c "SELECT pg_reload_conf()"
+          # 설정 재적재는 비동기라 TLS 접속이 될 때까지 기다린다
+          timeout 60 sh -c 'until PGPASSWORD=postgres psql -qX -U postgres -d postgres -c "SELECT 1" >/dev/null; do sleep 1; done'
           # 운영의 마이그레이션 역할처럼 superuser가 아닌 DB 소유자로 적용한다
           PGPASSWORD=postgres psql -qX -v ON_ERROR_STOP=1 -U postgres -d postgres \
             -c "CREATE ROLE runtime LOGIN PASSWORD 'runtime'" -c "CREATE DATABASE runtime OWNER runtime"
-          # 권한 마이그레이션이 가리키는 서비스 역할. 운영에서는 bot-deploy가 만든다
-          for role in bot_gateway bot_dispatcher bot_worker bot_publisher; do
+          # 권한 마이그레이션과 도구의 sql/roles/runtime.sql이 가리키는 서비스 역할. 운영에서는 bot-deploy가 만든다
+          for role in bot_approval bot_runtime bot_gateway bot_dispatcher bot_worker bot_publisher; do
             PGPASSWORD=postgres psql -qX -v ON_ERROR_STOP=1 -U postgres -d postgres -c "CREATE ROLE $role"
           done
           export MIGRATE_PASSWORD_FILE="$RUNNER_TEMP/migrate-password"
           printf runtime > "$MIGRATE_PASSWORD_FILE"
-          go run github.com/bot-loop/bot-deploy/tools/migrate@43f526c95851ebc7f3adbe53b419ab9078922230 up -dir migrations
+          go run github.com/ai-workkit/bot-deploy/tools/migrate@94d6b9eacbe8180d4015c5db5120a6eb1a2df5a8 up -dir migrations
