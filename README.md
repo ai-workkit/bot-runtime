@@ -72,7 +72,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하고 정의의 도구를 `bot-guard mcp`로 연결하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음 |
 | `model/` | 모델 제공자 인터페이스와 Anthropic 구현([계약](docs/design/tasks/rt-decl.md#모델-제공자)) | 있음 |
 | `worker/declarative/` | 선언형 정의의 모델 호출과 도구 루프를 실행하는 활동, bot-guard 도구 프록시 클라이언트([계약](docs/design/tasks/rt-decl.md)) | 있음. 온톨로지 질의는 토큰을 주는 곳이 없어 아직 켜지 못함 |
-| `workflow/` | [task.v1 워크플로](docs/design/tasks/rt-task-workflow.md), 히스토리가 길어진 실행을 신호와 상태를 잃지 않고 새 실행으로 넘기기([계약](docs/design/tasks/rt-can.md)) | 있음. 제안을 내고 승인 카드를 올린 뒤 결정과 실행 결과를 기다림. 승인된 리뷰의 게시는 계획 |
+| `workflow/` | [task.v1 워크플로](docs/design/tasks/rt-task-workflow.md), 히스토리가 길어진 실행을 신호와 상태를 잃지 않고 새 실행으로 넘기기([계약](docs/design/tasks/rt-can.md)) | 있음. 제안을 내고 승인 카드를 올린 뒤 결정과 실행 결과를 기다리고, 승인된 리뷰는 게시기로 올림 |
 | `runrecord/`, `cmd/reconcile-expect/` | 실행마다 `record.Run` 기록, 정의 목록에서 대사 기대 목록 만들기와 하루치 대사([계약](docs/design/tasks/rt-record.md)) | 있음. 대사를 하루 한 번 돌리는 프로세스는 계획 |
 | `tests/e2e/`, `.github/workflows/probe-image.yml` | 이벤트에서 실행 기록까지의 통합 테스트, 배포한 스택에 예제 이벤트 1건을 보내는 [확인 이미지](docs/design/tasks/rt-record.md#스모크-확인-이미지) | 있음. bot-deploy 스모크 연결은 계획 |
 | `cmd/worker/` | 큐 하나를 받는 워커. `WORKER_MODE=workflow`면 `task.v1` 워크플로, 아니면 `agent` 큐는 에이전트 활동, `record` 큐는 실행 기록, 나머지는 처리기와 선언형 활동([워커](#워커)) | 있음 |
@@ -101,7 +101,7 @@ Slack은 앱마다 Socket Mode 연결을 하나 열어 받고, 이벤트를 inbo
 | `GATEWAY_JIRA_PROJECTS` | 받을 프로젝트 키를 쉼표로 구분 |
 | `GATEWAY_SLACK_APP_TOKEN_FILES` | Slack 앱마다 앱 수준 토큰(`xapp-`) 파일 하나. 쉼표로 구분. 비면 Slack을 받지 않음 |
 | `GATEWAY_SLACK_RECORD_ACTIONS` | inbox에 넣을 기록 버튼의 `action_id`를 쉼표로 구분. 여기 없는 버튼은 거부 |
-| `GATEWAY_APPROVAL_URL` | 승인 게이트 주소. `https`만 받고 루프백 주소만 `http` 허용. 비면 승인 버튼을 거부 |
+| `GATEWAY_APPROVAL_URL` | 승인 게이트 주소. `https`만 받고 루프백 주소만 `http` 허용. 비면 승인 버튼을 거부하고, 게시기가 실행할 [승인 문서](docs/design/tasks/rt-publish.md#승인-문서를-받는-길)를 넘기지 않는다 |
 | `GATEWAY_APPROVAL_KEY_FILE` | 승인 게이트의 `runtime` 호출자 키 파일(16진 64자). 주소가 있으면 필수 |
 | `GATEWAY_APPROVAL_CA_FILE` | 승인 게이트 인증서를 확인할 CA(PEM). 비면 시스템 인증서 |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | span을 보낼 전체 주소(`/v1/traces`까지). 평문 `http`는 루프백만 됨. 비면 시작하지 않음 |
@@ -366,12 +366,12 @@ go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontol
 
 | 프로세스 | 모델 | 갖는 비밀값·토큰 | 들어오는 신뢰할 수 없는 입력 |
 |---|---|---|---|
-| 관문 `gateway` | 없음 | Slack 앱 수준 토큰(`connections:write`), GitHub·Jira 웹훅 비밀값, inbox 쓰기 DB 계정(버튼 결과 `button_reply`에 넣기 포함) | 웹훅·이벤트 원문(서명 검증 전까지) |
+| 관문 `gateway` | 없음 | Slack 앱 수준 토큰(`connections:write`), GitHub·Jira 웹훅 비밀값, inbox 쓰기 DB 계정(버튼 결과 `button_reply`에 넣기, 게시기가 부탁한 승인 문서 `approval_document`를 채우기 포함), 승인 게이트의 `runtime` 호출 키(버튼 전달, 승인 문서 읽기) | 웹훅·이벤트 원문(서명 검증 전까지) |
 | 디스패처 `dispatcher` | 없음 | inbox 읽기 DB 계정, Temporal 워크플로 시작 권한과 실행 이력 읽기, 워크로드 토큰 서명 키 | inbox 이벤트 본문(라우팅 키만 읽음), 처리기가 낸 제안(정의의 `actions`와 대조한 뒤 온톨로지로만 보냄) |
 | 공용 워커 `worker` | 있음 | 모델 API 키, bot-guard 프록시 주소(읽기 전용 도구), 예산 DB 계정 | 이벤트 본문, 도구 결과, 모델 출력 |
 | 에이전트 워커 `worker`(`agent` 큐) | 샌드박스 안에서만 부름 | 예산 DB 계정, 런처에 넘길 모델 자격 증명(`AGENT_PASS_ENV`) | CLI 출력 |
 | 샌드박스 안 에이전트 | 있음 | 모델 자격 증명만(bot-guard 런처가 나머지 환경 변수 제거) | 이벤트 본문, 저장소 코드, 웹 페이지, 읽기 전용 도구의 결과 |
-| 게시기 `outbox` | 없음 | Slack 봇 토큰(`chat:write`, 답을 올리는 앱은 `channels:read`·`groups:read`·`users:read`·`im:write`), GitHub 댓글 토큰, 온톨로지 room-check·제안 상태 읽기 호출 키, 온톨로지 `publisher` 호출 키(승인된 리뷰의 실행 결과 기록) | 워커 출력 `output.v1`(검사 통과분만 게시), 승인 카드(다시 만든 것과 같을 때만), 워커가 남긴 예산 알림 행(봇 id와 이유만), 관문이 넘긴 버튼 결과와 `response_url`(Slack 주소만) |
+| 게시기 `outbox` | 없음 | Slack 봇 토큰(`chat:write`, 답을 올리는 앱은 `channels:read`·`groups:read`·`users:read`·`im:write`), GitHub 댓글 토큰, 온톨로지 room-check·제안 상태 읽기 호출 키, 온톨로지 `publisher` 호출 키(승인된 리뷰의 실행 결과 기록) | 워커 출력 `output.v1`(검사 통과분만 게시), 승인 카드(다시 만든 것과 같을 때만), 워커가 남긴 예산 알림 행(봇 id와 이유만), 관문이 넘긴 버튼 결과와 `response_url`(Slack 주소만), 관문이 채운 승인 문서(서명 검증 전까지) |
 | bot-approval | 없음 | 승인 서명 키 | 제안, 버튼 콜백 |
 | bot-guard 실행기 | 없음 | 저장소·권한을 좁힌 변경 토큰 | 승인 문서(서명 검증 전까지) |
 
@@ -544,7 +544,8 @@ make itest
 - 확인: 처리기의 패닉이 다시 시도되지 않고 실행 실패로 이력에 남음. 등록 확인, 패닉 처리, 시간 상한, 출력 대조를 하나씩 빼면 테스트가 실패
 - 확인: 처리기의 제안을 내고 승인 카드를 올린 뒤 제안 ID, 승인 상태, 거부 코드를 실행 기록에 남김. 거부, 거절, 만료는 실패로 끝남. SDK의 테스트 환경에서 실행. 안전장치를 하나씩 빼면 테스트가 실패
 - 확인: 제안의 승인, 거절, 만료, 실행 결과를 가짜 온톨로지에서 읽어 실행된 제안만 성공으로 끝냄. 실제 Temporal에서 세 번 읽어도 이력은 활동 하나이고, 기다리지 않던 코드의 이력도 재생됨. 안전장치를 하나씩 빼면 테스트가 실패
-- 못 함: 실제 온톨로지에서 결정을 읽는 일, 승인된 리뷰를 게시까지 잇는 일(ai-workkit/bot-runtime#29). 처리기, 디스패처, 게시기를 모두 띄운 제안 실행
+- 확인: 정책으로 승인된 리뷰가 가짜 승인 게이트, 관문의 채우기, `approval_document`를 거쳐 가짜 GitHub에 한 번 올라감. 실제 Postgres(관문과 게시기의 역할)와 Temporal, 같은 서명 라이브러리로 만든 문서. 승인 문서는 실행 이력에 없음. 안전장치를 하나씩 빼면 테스트가 실패
+- 못 함: 실제 온톨로지에서 결정을 읽는 일, 실제 승인 게이트에서 승인 문서를 읽는 일. 처리기, 디스패처, 게시기, 관문을 모두 프로세스로 띄운 제안 실행
 - 확인: inbox에 넣은 이벤트가 디스패처, `task.v1` 워크플로, 처리기를 거쳐 가짜 GitHub에 한 번 게시됨. 성공, 활동 실패, 취소, 게시 중 취소마다 실행 기록이 하나. 실제 Postgres와 Temporal. 서버에서 받은 이력 넷을 재생함
 - 못 함: 전용 워커의 활동을 `task.v1`로 부른 실제 서버 실행. 선언형과 에이전트는 `tests/e2e`의 가짜 모델과 런처로만 실행. 서버에서 일어난 Continue-As-New, mTLS 서버와 운영 DB 역할로 띄운 워크플로 워커
 - 확인: 가짜 Slack과 GitHub 서버, 실제 Postgres에서 출력과 승인된 리뷰를 한 번만 게시. 올린 리뷰의 id를 실행 기록의 `bot.external_ref`에 남김. 서명 없는 승인 문서, 다른 방과 PR, 비밀값, 허용 도메인 밖 링크의 검사를 하나씩 빼면 테스트가 실패
@@ -556,6 +557,7 @@ make itest
 - 못 함: 실제 승인 게이트가 돌려준 카드로 게시
 - 못 함: 실제 Slack 앱과 GitHub 토큰으로 게시, 실제 속도 제한 응답, bot-approval이 발급한 문서로 게시
 - 확인: 올린 리뷰의 id를 가짜 온톨로지에 실행 결과로 남김. 남기지 못하면 리뷰를 다시 올리지 않고 결과만 다시 보내고, 끝내 못 남기면 실패로 끝남. 안전장치를 하나씩 빼면 테스트가 실패
+- 확인: 서명을 확인한 뒤 올리지 않은 리뷰를 가짜 온톨로지에 실패로 남기고, 남긴 뒤에는 거부한 까닭이 없어져도 올리지 않음. 막는 행은 실제 Postgres에서도 확인. 안전장치를 하나씩 빼면 테스트가 실패
 - 못 함: 실제 온톨로지에 실행 결과를 남기는 일. 온톨로지가 `post_review_comment` 제안을 아직 접수하지 않음
 - 확인: 한 작업 큐를 상한까지 채워도 다른 큐의 대기 시간이 그대로이고, 새 버전을 배포해도 시작한 실행은 이전 버전의 워커가 끝냄. 모르는 큐 이름 거부, 동시 활동 상한, 버전 고정을 하나씩 빼면 테스트가 실패
 - 확인: 워커가 큐 이름으로 에이전트와 처리기 활동 중 하나를 고르고, 처리기 정의가 쓰지 않는 큐면 시작하지 않음

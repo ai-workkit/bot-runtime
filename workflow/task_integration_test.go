@@ -5,6 +5,9 @@ package workflow
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,8 +17,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,18 +38,21 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/ai-workkit/bot-approval/reqauth"
+	"github.com/ai-workkit/bot-approval/signature"
 	"github.com/ai-workkit/bot-record/record"
 
 	"github.com/ai-workkit/bot-runtime/botdef"
 	"github.com/ai-workkit/bot-runtime/budget"
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/event"
+	"github.com/ai-workkit/bot-runtime/gateway/slack/approvalgate"
 	"github.com/ai-workkit/bot-runtime/handler"
 	"github.com/ai-workkit/bot-runtime/inbox"
 	"github.com/ai-workkit/bot-runtime/internal/signedhttp"
 	"github.com/ai-workkit/bot-runtime/internal/testenv"
 	"github.com/ai-workkit/bot-runtime/propose"
 	"github.com/ai-workkit/bot-runtime/publish"
+	"github.com/ai-workkit/bot-runtime/publish/document"
 	"github.com/ai-workkit/bot-runtime/runrecord"
 	"github.com/ai-workkit/bot-runtime/schedule"
 	"github.com/ai-workkit/bot-runtime/task"
@@ -66,6 +74,12 @@ func (b behavior) Handle(ctx context.Context, t task.Task) (task.Output, []handl
 		return task.Output{}, nil, ctx.Err()
 	}
 	out, err := t.NewOutput(task.Result{Body: "바뀐 파일 3개"})
+	if strings.HasPrefix(t.EventRef.DedupeKey, "review") {
+		return out, []handler.ProposedAction{{
+			Action: "post_review_comment", Params: map[string]any{}, Reason: "이유", EvidenceRefs: []string{},
+			Attachments: []handler.Attachment{{Name: "comments.json", Content: []byte("[]")}},
+		}}, err
+	}
 	if strings.HasPrefix(t.EventRef.DedupeKey, "propose") {
 		return out, []handler.ProposedAction{{Action: "create_issue", Params: map[string]any{}, Reason: "이유", EvidenceRefs: []string{}}}, err
 	}
@@ -78,9 +92,43 @@ type fakeGitHub struct {
 	comments []string
 	hold     chan struct{}
 	held     chan struct{}
+	reviews  []review
+}
+
+// review는 GitHub에 올린 리뷰다.
+type review struct {
+	CommitID string `json:"commit_id"`
+	Body     string `json:"body"`
+}
+
+const reviewsPath = "/repos/example-org/example-repo/pulls/7/reviews"
+
+// review는 리뷰를 올리고 다시 읽는 요청에 답한다.
+func (g *fakeGitHub) review(w http.ResponseWriter, r *http.Request) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	switch {
+	case r.Method == http.MethodPost:
+		var posted review
+		if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		g.reviews = append(g.reviews, posted)
+		_, _ = io.WriteString(w, `{"id":901}`)
+	case strings.HasSuffix(r.URL.Path, "/comments"):
+		_, _ = io.WriteString(w, `[]`)
+	default:
+		last := g.reviews[len(g.reviews)-1]
+		_ = json.NewEncoder(w).Encode(map[string]string{"state": "COMMENTED", "commit_id": last.CommitID, "body": last.Body})
+	}
 }
 
 func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, reviewsPath) {
+		g.review(w, r)
+		return
+	}
 	var body struct {
 		Body string `json:"body"`
 	}
@@ -114,9 +162,17 @@ type fakeOntology struct {
 	mu      sync.Mutex
 	answers []string
 	asked   int
+
+	executed int // 게시기가 남긴 실행 결과의 수
 }
 
 func (o *fakeOntology) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && r.URL.Path == "/v1/proposals/p-1/executions" {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		o.executed++
+		return
+	}
 	if r.Method != http.MethodGet || r.URL.Path != "/v1/proposals/p-1/status" {
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -145,19 +201,29 @@ func (s toServer) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // system은 inbox부터 게시까지를 실제 서버와 DB로 띄운 것이다. 모두 이 프로세스에서 돈다.
 type system struct {
+	bot      string
 	db       string
 	temporal client.Client
 	inbox    *inbox.Store
 	github   *fakeGitHub
 	ontology *fakeOntology
 	blocks   *dispatch.Blocks
-	records  *tracetest.InMemoryExporter
-	handler  behavior
+	envelope []byte // 승인 게이트가 내주는 문서
+
+	gateAsked atomic.Int64
+	records   *tracetest.InMemoryExporter
+	handler   behavior
 }
 
 func newSystem(t *testing.T, dailyRuns string) *system {
 	t.Helper()
-	s := &system{db: testenv.Postgres(t, "../migrations"), github: new(fakeGitHub), records: tracetest.NewInMemoryExporter(),
+	return newSystemOf(t, "pr-size", dailyRuns, "[]")
+}
+
+// newSystemOf는 예제 처리기의 정의를 이름과 액션만 바꿔 쓴다.
+func newSystemOf(t *testing.T, bot, dailyRuns, actions string) *system {
+	t.Helper()
+	s := &system{bot: bot, db: testenv.Postgres(t, "../migrations"), github: new(fakeGitHub), records: tracetest.NewInMemoryExporter(),
 		handler: behavior{started: make(chan string, 10)}}
 	bots := t.TempDir()
 	if err := os.CopyFS(bots, os.DirFS("../handler/example/bots")); err != nil {
@@ -168,8 +234,16 @@ func newSystem(t *testing.T, dailyRuns string) *system {
 	if err != nil || !bytes.Contains(text, []byte("max_runs_per_day: 200")) {
 		t.Fatal("pr-size의 하루 실행 수", err)
 	}
-	if err := os.WriteFile(def, bytes.Replace(text, []byte("max_runs_per_day: 200"), []byte("max_runs_per_day: "+dailyRuns), 1), 0o600); err != nil {
+	text = bytes.Replace(text, []byte("max_runs_per_day: 200"), []byte("max_runs_per_day: "+dailyRuns), 1)
+	text = bytes.Replace(text, []byte("actions: []"), []byte("actions: "+actions), 1)
+	text = bytes.Replace(text, []byte("id: pr-size"), []byte("id: "+bot), 1)
+	if err := os.WriteFile(def, text, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if bot != "pr-size" {
+		if err := os.Rename(filepath.Join(bots, "pr-size"), filepath.Join(bots, bot)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	dir := t.TempDir()
 	settings, config := filepath.Join(dir, "settings.json"), filepath.Join(dir, "budget.yaml")
@@ -287,6 +361,10 @@ func newSystem(t *testing.T, dailyRuns string) *system {
 	start(runrecord.TaskQueue, worker.Options{DisableWorkflowWorker: true}, func(w worker.Worker) { recorder.Register(w) })
 	start(publish.TaskQueue, worker.Options{DisableWorkflowWorker: true}, func(w worker.Worker) { publisher.Register(w) })
 
+	if publisher.Executions, err = publish.NewExecutions(signedhttp.Config{URL: decided.URL, Key: key}, "itest"); err != nil {
+		t.Fatal(err)
+	}
+	s.connectGate(t, publisher, key)
 	// 온톨로지가 바로 승인한 제안이다. 카드가 없어 게시기의 승인 방이 필요하지 않다
 	start(schedule.TaskQueue, worker.Options{DisableWorkflowWorker: true}, func(w worker.Worker) {
 		w.RegisterActivityWithOptions(func(context.Context, handler.ProposedAction) (propose.Receipt, error) {
@@ -318,7 +396,7 @@ func (s *system) put(t *testing.T, key string) string {
 	if err != nil || got != inbox.Stored {
 		t.Fatalf("Put = %q, %v", got, err)
 	}
-	return "pr-size:github:" + key
+	return s.bot + ":github:" + key
 }
 
 func prOpened(key string) event.Received {
@@ -612,6 +690,132 @@ func TestTask_StopsWaiting(t *testing.T) {
 				t.Errorf("기록 %v", got)
 			}
 		})
+	}
+}
+
+// connectGate는 승인 게이트, 관문의 승인 문서 채우기, 게시기를 잇는다. DB에는 운영의 역할로 접속한다.
+func (s *system) connectGate(t *testing.T, p *publish.Publisher, key reqauth.Key) {
+	t.Helper()
+	const keyID = "itest"
+	defs, err := signature.NewActionDefs(publish.ReviewDefinition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := signature.New(signature.Config{KeyID: keyID, Seed: bytes.Repeat([]byte{7}, signature.SeedSize), MaxTTL: 30 * time.Minute, Actions: defs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Verifier, err = publish.NewVerifier(map[string]string{keyID: signer.PublicKey()}); err != nil {
+		t.Fatal(err)
+	}
+	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if caller, err := reqauth.Verify(map[string][]reqauth.Key{"runtime": {key}}, r, nil, time.Now()); err != nil || caller != "runtime" {
+			t.Errorf("승인 게이트의 호출자 %q, %v", caller, err)
+		}
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/approvals/p-1/envelope" {
+			t.Errorf("승인 게이트의 요청 %s %s", r.Method, r.URL.Path)
+		}
+		s.gateAsked.Add(1)
+		_, _ = w.Write(s.envelope)
+	}))
+	t.Cleanup(gate.Close)
+	s.envelope = sign(t, signer, publish.ReviewDefinition)
+
+	requests, err := document.Open(t.Context(), testenv.As(t, s.db, "bot_publisher"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(requests.Close)
+	p.Documents = requests
+	filling, err := document.Open(t.Context(), testenv.As(t, s.db, "bot_gateway"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(filling.Close)
+	documents, err := approvalgate.NewDocuments(approvalgate.Config{URL: gate.URL, Key: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for ctx.Err() == nil {
+			if err := filling.Fill(ctx, documents.Fetch); err != nil && ctx.Err() == nil {
+				t.Error(err)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+}
+
+const reviewedSHA = "0123456789abcdef0123456789abcdef01234567"
+
+// sign은 제안 p-1의 리뷰를 정책으로 승인한 문서다.
+func sign(t *testing.T, signer *signature.Signer, def signature.ActionDef) []byte {
+	t.Helper()
+	sum := sha256.Sum256([]byte("[]"))
+	doc := signature.Payload{
+		ProposalID: "p-1", Action: def.Action, ActionTypeVersion: def.Version, Target: "pr:example-org/example-repo#7", BoundSHA: reviewedSHA,
+		Reason: "이유", Approvers: []string{signature.PolicyApprover(def.Action, def.Version)}, Nonce: strings.Repeat("ab", 16),
+		Params: signature.Params{
+			signature.StringParam("pr", "pr:example-org/example-repo#7"), signature.StringParam("head_sha", reviewedSHA),
+			signature.StringParam("comments", "comments.json"), signature.StringParam("summary", "리뷰 요약"),
+		},
+		Attachments:  []signature.Attachment{{Name: "comments.json", SHA256: hex.EncodeToString(sum[:]), Size: 2}},
+		CardTemplate: signature.CardTemplate, ApprovedAt: time.Now().Unix(), ExpiresAt: time.Now().Add(20 * time.Minute).Unix(),
+	}
+	card, err := signature.NewCard(def, signature.CardInput{
+		Target: doc.Target, BoundSHA: doc.BoundSHA, Reason: doc.Reason, Params: doc.Params, Attachments: doc.Attachments,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.CardSHA256, err = card.SHA256(); err != nil {
+		t.Fatal(err)
+	}
+	out, err := signer.Sign(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// 정책으로 승인된 리뷰가 관문을 거쳐 온 승인 문서로 PR에 한 번 올라가고, 그 id가 기록과 온톨로지에 남는다.
+// 승인 문서는 워크플로 이력에 나타나지 않는다.
+func TestTask_PostsApprovedReview(t *testing.T) {
+	s := newSystemOf(t, "review-bot", "200", "[post_review_comment]")
+	s.ontology.answers = []string{`"status":"approved","expires_at":1`}
+	id := s.put(t, "review-1")
+	if err := s.wait(t, id); err != nil {
+		t.Fatal(err)
+	}
+	s.github.mu.Lock()
+	defer s.github.mu.Unlock()
+	if len(s.github.reviews) != 1 || s.github.reviews[0] != (review{reviewedSHA, "리뷰 요약"}) || s.ontology.executed != 1 || s.gateAsked.Load() != 1 {
+		t.Errorf("리뷰 %+v, 남긴 실행 %d개, 문서 읽기 %d번", s.github.reviews, s.ontology.executed, s.gateAsked.Load())
+	}
+	got := s.record(t, id)
+	if got[record.ExecutionStatus] != "success" || got[runrecord.ExternalRef] != "901" || got[record.ProposalID] != "p-1" || got[record.ApprovalStatus] != "approved" {
+		t.Errorf("기록 %v", got)
+	}
+	data, err := protojson.Marshal(history(t, s.temporal, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e struct{ Sig string }
+	if err := json.Unmarshal(s.envelope, &e); err != nil || e.Sig == "" {
+		t.Fatal("승인 문서의 서명을 읽지 못함", err)
+	}
+	for _, payload := range regexp.MustCompile(`"data":"([^"]+)"`).FindAllSubmatch(data, -1) {
+		plain, err := base64.StdEncoding.DecodeString(string(payload[1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(plain, []byte(e.Sig)) || bytes.Contains(plain, []byte(base64.StdEncoding.EncodeToString(s.envelope))) {
+			t.Error("워크플로 이력에 승인 문서가 있음")
+		}
 	}
 }
 

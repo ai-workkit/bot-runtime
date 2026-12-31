@@ -137,6 +137,7 @@ type harness struct {
 	schedule func() (task.Task, error)
 	propose  func(p handler.ProposedAction) (propose.Receipt, error)
 	card     func() error
+	review   func(a publish.Approved) (publish.Receipt, error)
 	decide   func(ctx context.Context, w publish.Waiting) (publish.Decision, error)
 }
 
@@ -216,6 +217,10 @@ func newHarness(t *testing.T, j task.Task) *harness {
 	register(publish.DecisionActivity, func(ctx context.Context, w publish.Waiting) (publish.Decision, error) {
 		note(ctx)
 		return h.decide(ctx, w)
+	})
+	register(publish.ApprovedActivity, func(ctx context.Context, a publish.Approved) (publish.Receipt, error) {
+		note(ctx)
+		return h.review(a)
 	})
 	register(publish.OutputActivity, func(ctx context.Context, _ task.Task, o task.Output) (publish.Receipt, error) {
 		note(ctx)

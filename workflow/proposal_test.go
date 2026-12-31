@@ -3,7 +3,9 @@ package workflow
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/propose"
 	"github.com/ai-workkit/bot-runtime/publish"
 	"github.com/ai-workkit/bot-runtime/runrecord"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // waits는 h의 처리기가 actions를 제안하고 온톨로지가 모두 접수하게 한다. 제안의 id는 액션 이름이고 기한은 한 시간 뒤다.
@@ -217,5 +220,168 @@ func TestRun_ContinuesWithProposals(t *testing.T) {
 	}
 	if got := h.record(t); got[record.ProposalID] != "create_issue" || got[record.ApprovalStatus] != "approved" || got[record.ExecutionStatus] != "success" {
 		t.Errorf("기록 %v", got)
+	}
+}
+
+// reviews는 h의 처리기가 리뷰를 제안하고 온톨로지가 정책으로 바로 승인하게 한다. 카드는 없다.
+func (h *harness) reviews(t *testing.T) {
+	h.waits(t, "post_review_comment")
+	h.bot = func(j task.Task) (task.Output, runrecord.Partial, []handler.ProposedAction, error) {
+		return output(t, j, "답"), part(record.Span{"bot.example.files": 3}), []handler.ProposedAction{{
+			Action: "post_review_comment", Reason: "이유", Attachments: []handler.Attachment{{Name: "comments.json", Content: []byte("[]")}},
+		}}, nil
+	}
+	h.propose = func(handler.ProposedAction) (propose.Receipt, error) {
+		return propose.Receipt{ProposalID: "p-1", Status: propose.StatusApproved, ExpiresAt: h.env.Now().Add(30 * time.Minute).UTC()}, nil
+	}
+	h.decide = func(context.Context, publish.Waiting) (publish.Decision, error) {
+		return publish.Decision{Status: propose.StatusApproved, Document: true}, nil
+	}
+}
+
+func posted(id string) runrecord.Partial {
+	return part(record.Span{record.ProposalID: "p-1", runrecord.ExternalRef: id})
+}
+
+// 승인 문서가 온 리뷰를 게시기로 올린다. 문서는 넘기지 않고 제안 id만 넘긴다.
+func TestRun_PostsApprovedReview(t *testing.T) {
+	j := job("deploy-verify")
+	h := newHarness(t, j)
+	h.reviews(t)
+	decide := h.decide
+	var asked publish.Waiting
+	h.decide = func(ctx context.Context, w publish.Waiting) (publish.Decision, error) {
+		asked = w
+		return decide(ctx, w)
+	}
+	var got publish.Approved
+	h.review = func(a publish.Approved) (publish.Receipt, error) {
+		got = a
+		return publish.Receipt{Ref: "901", Partial: posted("901")}, nil
+	}
+	if err := h.run(&j, State{}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(h.names(), []string{handler.ActivityName, propose.Activity, publish.OutputActivity, publish.DecisionActivity, publish.ApprovedActivity}) {
+		t.Fatalf("부른 활동 %v", h.names())
+	}
+	if call := h.calls[4]; call.queue != publish.TaskQueue || call.bound != time.Hour || !asked.Document {
+		t.Errorf("%+v %+v", call, asked)
+	}
+	if got.BotID != j.BotID || got.Task == nil || got.Task.TaskID != j.TaskID || got.ProposalID != "p-1" || len(got.Envelope) != 0 || string(got.Attachments["comments.json"]) != "[]" {
+		t.Errorf("넘긴 값 %+v", got)
+	}
+	for _, r := range append(h.steps(), h.record(t)) {
+		if r[record.ProposalID] != "p-1" || r[record.ApprovalStatus] != "approved" || r[runrecord.ExternalRef] != "901" {
+			t.Errorf("기록 %v", r)
+		}
+	}
+	if r := h.record(t); r[record.ExecutionStatus] != "success" || r[runrecord.PublishedRef] != "900" {
+		t.Errorf("기록 %v", r)
+	}
+}
+
+// 문서가 없거나 올리지 못한 리뷰는 성공이 아니다. 올라간 리뷰의 id는 실패해도 남는다.
+func TestRun_ReviewNotPosted(t *testing.T) {
+	for name, c := range map[string]struct {
+		decision publish.Decision
+		review   error
+		kind     string
+		calls    int
+		ref      any
+	}{
+		"기한까지 문서가 없음":  {publish.Decision{Status: propose.StatusApproved}, nil, ErrTypeNotApproved, 0, nil},
+		"거절됨":          {publish.Decision{Status: propose.StatusRejected}, nil, ErrTypeNotApproved, 0, nil},
+		"이미 실행됨":       {publish.Decision{Status: propose.StatusExecuted, Executed: true}, nil, "", 0, nil},
+		"검사에 걸림":       {publish.Decision{Status: propose.StatusApproved, Document: true}, temporal.NewNonRetryableApplicationError("x", publish.ErrTypeRejected, nil, runrecord.Partial{}), publish.ErrTypeRejected, 1, nil},
+		"올린 뒤 확인하지 못함": {publish.Decision{Status: propose.StatusApproved, Document: true}, temporal.NewNonRetryableApplicationError("x", publish.ErrTypeUnconfirmed, nil, posted("901")), publish.ErrTypeUnconfirmed, 1, "901"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			j := job("deploy-verify")
+			h := newHarness(t, j)
+			h.reviews(t)
+			h.decide = func(context.Context, publish.Waiting) (publish.Decision, error) { return c.decision, nil }
+			calls := 0
+			h.review = func(publish.Approved) (publish.Receipt, error) { calls++; return publish.Receipt{}, c.review }
+			err := h.run(&j, State{})
+			if errType(err) != c.kind || (err == nil) != (c.kind == "") || calls != c.calls {
+				t.Errorf("오류 %v, 게시 %d번", err, calls)
+			}
+			for _, r := range append(h.steps(), h.record(t)) {
+				if r[record.ProposalID] != "p-1" || r[runrecord.ExternalRef] != c.ref {
+					t.Errorf("기록 %v", r)
+				}
+			}
+		})
+	}
+}
+
+// 답 게시가 먼저 실패해도 리뷰가 올라갔는지 모른다는 사실이 그 제안의 단계에 남는다. 실행의 오류는 앞의 것이다.
+func TestRun_KeepsReviewFailure(t *testing.T) {
+	stop := temporal.NewNonRetryableApplicationError("실패", "stopped", nil)
+	for name, c := range map[string]struct {
+		review error
+		kind   any
+	}{
+		"올라갔는지 모름":   {temporal.NewNonRetryableApplicationError("비밀 본문", publish.ErrTypeUnknown, nil, runrecord.Partial{}), publish.ErrTypeUnknown},
+		"정해진 이름이 아님": {temporal.NewNonRetryableApplicationError("비밀 본문", "비밀 본문", nil), "unknown"},
+		"올림":         {nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			j := job("deploy-verify")
+			h := newHarness(t, j)
+			h.reviews(t)
+			h.publish = func(context.Context) (publish.Receipt, error) { return publish.Receipt{}, stop }
+			h.review = func(publish.Approved) (publish.Receipt, error) { return publish.Receipt{}, c.review }
+			if err := h.run(&j, State{}); errType(err) != "stopped" {
+				t.Errorf("오류 %v", err)
+			}
+			steps, run := h.steps(), h.record(t)
+			if len(steps) != 1 || steps[0][record.ProposalID] != "p-1" || steps[0][runrecord.ErrorType] != c.kind || run[runrecord.ErrorType] != "stopped" {
+				t.Errorf("단계 %v, 기록 %v", steps, run)
+			}
+			for _, attrs := range append(steps, run) {
+				if strings.Contains(fmt.Sprint(attrs), "비밀") {
+					t.Errorf("오류의 글이 기록에 있음: %v", attrs)
+				}
+			}
+		})
+	}
+}
+
+// 여러 제안의 리뷰 id는 그 제안의 단계에 남는다. 먼저 난 다른 오류로 끝나도 같다.
+func TestRun_ReviewAmongProposals(t *testing.T) {
+	j := job("deploy-verify")
+	h := newHarness(t, j)
+	h.reviews(t)
+	submit, decide := h.propose, h.decide
+	h.proposes(t, "create_issue", "post_review_comment")
+	h.propose = func(p handler.ProposedAction) (propose.Receipt, error) {
+		if p.Action == "create_issue" {
+			r := pending(j, p, "p-0")
+			r.ExpiresAt = h.env.Now().Add(time.Hour).UTC()
+			return r, nil
+		}
+		return submit(p)
+	}
+	h.decide = func(ctx context.Context, w publish.Waiting) (publish.Decision, error) {
+		if w.Document != (w.ProposalID == "p-1") {
+			t.Errorf("%+v", w)
+		}
+		if w.ProposalID == "p-0" {
+			return publish.Decision{Status: propose.StatusRejected}, nil
+		}
+		return decide(ctx, w)
+	}
+	h.review = func(publish.Approved) (publish.Receipt, error) {
+		return publish.Receipt{}, temporal.NewNonRetryableApplicationError("x", publish.ErrTypeUnconfirmed, nil, posted("901"))
+	}
+	if err := h.run(&j, State{}); errType(err) != ErrTypeNotApproved {
+		t.Errorf("오류 %v", err)
+	}
+	steps := h.steps()
+	if len(steps) != 2 || steps[0][runrecord.ExternalRef] != nil || steps[1][record.ProposalID] != "p-1" || steps[1][runrecord.ExternalRef] != "901" ||
+		steps[0][runrecord.ErrorType] != ErrTypeNotApproved || steps[1][runrecord.ErrorType] != publish.ErrTypeUnconfirmed {
+		t.Errorf("단계 %v", steps)
 	}
 }

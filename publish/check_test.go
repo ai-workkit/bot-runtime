@@ -145,12 +145,38 @@ type memory struct {
 	refs   map[string]string
 	nonces map[string]string // nonce → key
 	fail   error             // Sent가 돌려줄 오류
+
+	refused map[string]string // key → 올리지 않는 이유
+	lost    error             // Refuse가 돌려줄 오류
+}
+
+func (m *memory) Refuse(_ context.Context, c claim, reason string) (string, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.lost != nil {
+		return "", false, m.lost
+	}
+	_, taken := m.refs[c.key]
+	if _, used := m.nonces[c.nonce]; !taken && !used {
+		if m.nonces == nil {
+			m.nonces = map[string]string{}
+		}
+		if m.refused == nil {
+			m.refused = map[string]string{}
+		}
+		m.refs[c.key], m.nonces[c.nonce], m.refused[c.key] = "", c.key, reason
+	}
+	reason, held := m.refused[c.key]
+	return reason, held && m.nonces[c.nonce] == c.key, nil
 }
 
 func (m *memory) Claim(_ context.Context, c claim) (string, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ref, taken := m.refs[c.key]
+	if reason, refused := m.refused[c.key]; refused {
+		return "", false, reject(ruleApproval, "올리지 않기로 남긴 제안: %s", reason)
+	}
 	if !taken {
 		if c.nonce != "" {
 			if _, used := m.nonces[c.nonce]; used {

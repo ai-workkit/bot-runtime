@@ -5,6 +5,7 @@ package publish
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -90,6 +91,57 @@ func TestOnce_OneClaims(t *testing.T) {
 	for _, key := range []string{"output:a", "output:b"} {
 		if _, fresh, err := o.Claim(t.Context(), claim{key: key, botID: "answer-bot"}); !fresh || err != nil {
 			t.Errorf("%s: %v", key, err)
+		}
+	}
+}
+
+// 올리지 않기로 막은 게시는 차지하지 못하고, 이미 차지했거나 올린 게시와 다른 게시의 nonce는 막지 못한다.
+func TestOnce_Refuse(t *testing.T) {
+	db := testenv.As(t, testenv.Postgres(t, "../migrations"), "bot_publisher")
+	replicas := []*Once{openOnce(t, db), openOnce(t, db)}
+	o := replicas[0]
+	c := claim{key: "proposal:p1", nonce: "n1", botID: "review-bot"}
+	for i, reason := range []string{"publish_bot", "publish_revoked"} { // 다시 막아도 처음 이유가 남는다
+		if first, held, err := replicas[i].Refuse(t.Context(), c, reason); first != "publish_bot" || !held || err != nil {
+			t.Errorf("%q %v %v", first, held, err)
+		}
+	}
+	_, fresh, err := o.Claim(t.Context(), c)
+	wantRule(t, err, ruleApproval)
+	if fresh || o.Sent(t.Context(), c, "900") == nil {
+		t.Error("막은 게시를 올림")
+	}
+
+	unknown, sent := claim{"proposal:p2", "n2", "review-bot"}, claim{"proposal:p3", "n3", "review-bot"}
+	for _, taken := range []claim{unknown, sent} {
+		if _, fresh, err := o.Claim(t.Context(), taken); !fresh || err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := o.Sent(t.Context(), sent, "900"); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]claim{
+		"모르는 게시": unknown, "올린 게시": sent, "다른 게시의 nonce": {"proposal:p4", "n3", "review-bot"}, "다른 승인 문서": {"proposal:p1", "n4", "review-bot"},
+	} {
+		if first, held, err := o.Refuse(t.Context(), c, "publish_bot"); first != "" || held || err != nil {
+			t.Errorf("%s: %q %v %v", name, first, held, err)
+		}
+	}
+	if ref, _, err := o.Claim(t.Context(), sent); ref != "900" || err != nil {
+		t.Errorf("%q %v", ref, err)
+	}
+
+	// 동시에 차지하고 막아도 하나만 된다.
+	for i := range 20 {
+		c := claim{fmt.Sprintf("proposal:race%d", i), fmt.Sprintf("race%d", i), "review-bot"}
+		var claimed, held bool
+		var wait sync.WaitGroup
+		wait.Go(func() { _, claimed, _ = replicas[0].Claim(t.Context(), c) })
+		wait.Go(func() { _, held, _ = replicas[1].Refuse(t.Context(), c, "publish_bot") })
+		wait.Wait()
+		if claimed == held {
+			t.Fatalf("차지함 %v, 막음 %v", claimed, held)
 		}
 	}
 }

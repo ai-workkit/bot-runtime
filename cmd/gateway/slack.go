@@ -31,7 +31,7 @@ type slackApp struct {
 }
 
 // slackApps는 앱 수준 토큰 파일마다 앱 하나를 만든다. 목록이 비면 Slack을 받지 않는다.
-func slackApps() ([]slackApp, error) {
+func slackApps(approval *approvalgate.Config) ([]slackApp, error) {
 	files := splitList(os.Getenv(slackTokenFiles))
 	if len(files) == 0 {
 		return nil, nil
@@ -40,7 +40,7 @@ func slackApps() ([]slackApp, error) {
 	if err != nil {
 		return nil, err
 	}
-	interactive, err := slackInteractive()
+	interactive, err := slackInteractive(approval)
 	if err != nil {
 		return nil, err
 	}
@@ -60,25 +60,35 @@ func slackApps() ([]slackApp, error) {
 	return apps, nil
 }
 
-// slackInteractive는 버튼 설정을 읽는다. 승인 게이트 설정이 하나라도 있으면 주소와 키가 모두 있어야 한다.
-func slackInteractive() (slack.Interactive, error) {
-	var approval *approvalgate.Config
-	if address := os.Getenv(approvalURL); cmp.Or(address, os.Getenv(approvalKeyFile), os.Getenv(approvalCAFile)) != "" {
-		secret, err := secretFile(approvalKeyFile)
-		if err != nil {
-			return slack.Interactive{}, err
-		}
-		key, err := reqauth.ParseKey(string(secret))
-		if err != nil {
-			return slack.Interactive{}, fmt.Errorf("%s: %w", approvalKeyFile, err)
-		}
-		approval = &approvalgate.Config{URL: address, Key: key}
-		if path := os.Getenv(approvalCAFile); path != "" {
-			if approval.Roots, err = signedhttp.Roots(path); err != nil {
-				return slack.Interactive{}, fmt.Errorf("%s: %w", approvalCAFile, err)
-			}
+// approvalGate는 승인 게이트 설정을 읽는다. 하나라도 있으면 주소와 키가 모두 있어야 하고, 모두 비면 nil이다.
+func approvalGate() (*approvalgate.Config, *approvalgate.Documents, error) {
+	address := os.Getenv(approvalURL)
+	if cmp.Or(address, os.Getenv(approvalKeyFile), os.Getenv(approvalCAFile)) == "" {
+		return nil, nil, nil
+	}
+	secret, err := secretFile(approvalKeyFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	key, err := reqauth.ParseKey(string(secret))
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", approvalKeyFile, err)
+	}
+	config := &approvalgate.Config{URL: address, Key: key}
+	if path := os.Getenv(approvalCAFile); path != "" {
+		if config.Roots, err = signedhttp.Roots(path); err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", approvalCAFile, err)
 		}
 	}
+	documents, err := approvalgate.NewDocuments(*config)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", approvalURL, err)
+	}
+	return config, documents, nil
+}
+
+// slackInteractive는 버튼 설정을 읽는다. approval이 nil이면 승인 버튼을 받지 않는다.
+func slackInteractive(approval *approvalgate.Config) (slack.Interactive, error) {
 	interactive, err := slack.NewInteractive(approval, splitList(os.Getenv(slackRecordActions)))
 	if err != nil {
 		return slack.Interactive{}, fmt.Errorf("%s, %s: %w", approvalURL, slackRecordActions, err)

@@ -73,7 +73,7 @@ func Run(ctx workflow.Context, given *task.Task, state State) error {
 		if state.Output == nil {
 			var err error
 			if state, err = runBot(ctx, t); err != nil {
-				return settle(ctx, state.Proposals, state.Run, err)
+				return settle(ctx, t, state.Proposals, state.Run, err)
 			}
 		}
 		err := signals.Continue(ctx, t, func() any { return state })
@@ -84,7 +84,7 @@ func Run(ctx workflow.Context, given *task.Task, state State) error {
 		if err == nil {
 			part, err = post(ctx, t, state)
 		}
-		return settle(ctx, state.Proposals, part, err)
+		return settle(ctx, t, state.Proposals, part, err)
 	})
 }
 

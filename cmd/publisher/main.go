@@ -28,6 +28,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/internal/signedhttp"
 	"github.com/ai-workkit/bot-runtime/netout"
 	"github.com/ai-workkit/bot-runtime/publish"
+	"github.com/ai-workkit/bot-runtime/publish/document"
 	"github.com/ai-workkit/bot-runtime/publish/reply"
 )
 
@@ -114,6 +115,12 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 		return err
 	}
 	defer once.Close()
+	documents, err := document.Open(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer documents.Close()
+	p.Documents = documents
 	p.Inbox, p.Allow, p.Blocked, p.Once = events, blocks.CheckApproval, blocks.StartBlocked, once
 
 	payloads, err := codec.Load(env[codec.KeyringFileEnv])
@@ -147,6 +154,7 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 		stop := repeat(noticeEvery, log, "예산 알림", func(ctx context.Context) error { return daily.SendNotices(ctx, p.PostNotice) })
 		defer stop()
 	}
+	defer repeat(documentCleanEvery, log, "지난 승인 문서 정리", documents.Clean)()
 	replies, err := reply.Open(ctx, dsn)
 	if err != nil {
 		return err
@@ -161,7 +169,9 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 const (
 	noticeEvery = time.Minute
 	replyEvery  = time.Second // 누른 사람이 기다린다
-	stopTimeout = time.Minute // 멈추라는 신호를 받은 뒤 보내던 것을 끝낼 시간
+
+	documentCleanEvery = 10 * time.Minute
+	stopTimeout        = time.Minute // 멈추라는 신호를 받은 뒤 보내던 것을 끝낼 시간
 )
 
 // repeat는 work를 바로 한 번, 그 뒤 every마다 부른다. 돌려준 함수는 하던 work를 stopTimeout까지 기다리고 멈춘다.

@@ -32,7 +32,7 @@ const ErrType = "run_record"
 
 // bot-record의 스키마에 없는 속성 이름.
 const (
-	ErrorType    = "bot.error_type"     // 실패한 실행의 ApplicationError 종류
+	ErrorType    = "bot.error_type"     // 실패한 실행이나 단계의 ApplicationError 종류
 	EventTraceID = "bot.event_trace_id" // 실행을 부른 관문 span의 trace
 	ExternalRef  = "bot.external_ref"   // 승인된 액션이 바깥 시스템에 만든 결과의 id. bot-guard의 실행 기록과 같은 이름
 	PublishedRef = "bot.published_ref"  // 실행의 출력을 게시해 생긴 글의 id
@@ -57,7 +57,7 @@ func Execute(ctx workflow.Context, t task.Task, run func(workflow.Context) (json
 	var r record.Run
 	var err error
 	if runErr != nil { // 앞 활동의 기록과 실패한 활동이 오류에 담은 기록을 함께 남긴다
-		part, err = Merge(part, partOf(runErr))
+		part, err = Merge(part, PartOf(runErr))
 	}
 	if err == nil {
 		// 시작 시각은 Temporal의 실행 목록과 같은 값이라야 대사의 하루 경계가 맞는다.
@@ -92,8 +92,8 @@ func write(ctx workflow.Context, r record.Run) error {
 	return workflow.ExecuteActivity(ctx, activityName, Partial{Run: data}).Get(ctx, nil)
 }
 
-// partOf는 실패한 활동이 오류 details에 넣은 기록을 찾는다. 없으면 nil이다.
-func partOf(err error) jsontext.Value {
+// PartOf는 실패한 활동이 오류 details에 넣은 기록을 찾는다. 없으면 nil이다.
+func PartOf(err error) jsontext.Value {
 	var app *temporal.ApplicationError
 	if !errors.As(err, &app) || !app.HasDetails() {
 		return nil
@@ -160,7 +160,7 @@ func build(t task.Task, start, end time.Time, part jsontext.Value, runErr error)
 		}
 	}
 	if runErr != nil {
-		r.Attrs[record.ExecutionStatus], r.Attrs[ErrorType] = outcome(runErr)
+		r.Attrs[record.ExecutionStatus], r.Attrs[ErrorType] = Outcome(runErr)
 	}
 	r.Start, r.End = start, end
 	for i := range r.Steps { // 워커와 Temporal 서버의 시계 차이로 실행 밖에 놓인 단계를 안으로 옮긴다
@@ -180,8 +180,8 @@ func clamp(at, start, end time.Time) time.Time {
 	return at
 }
 
-// outcome은 실패한 실행의 bot.execution_status와 오류 종류다. 시간 초과인 종류는 모두 _timeout으로 끝난다.
-func outcome(err error) (status, kind string) {
+// Outcome은 실패한 실행의 bot.execution_status와 오류 종류다. 시간 초과인 종류는 모두 _timeout으로 끝난다.
+func Outcome(err error) (status, kind string) {
 	var app *temporal.ApplicationError
 	var timeout *temporal.TimeoutError
 	switch {
