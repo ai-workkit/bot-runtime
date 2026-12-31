@@ -16,6 +16,8 @@
 /cmd/boteval/ @dj258255
 /bench/ @dj258255
 /budget/ @dj258255
+/Dockerfile @dj258255
+/charts/ @dj258255
 /claim/ @dj258255
 /codec/ @dj258255
 /dispatch/ @dj258255
@@ -28,6 +30,7 @@
 /publish/ @dj258255
 /runrecord/ @dj258255
 /schedule/ @dj258255
+/scripts/ @dj258255
 /tests/ @dj258255
 /worker/ @dj258255
 /workflow/ @dj258255

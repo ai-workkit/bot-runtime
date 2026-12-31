@@ -1,0 +1,50 @@
+{{- with .Values.publisher }}
+{{- if .enabled }}
+{{- $files := concat (include "bot-runtime.databaseFiles" (list $ .databasePassword) | fromYamlArray)
+      (include "bot-runtime.temporalFiles" (list $ .temporalTLSSecret) | fromYamlArray)
+      (list (dict "path" "settings.json") (dict "path" "approval-keys.json")
+        (dict "secret" .githubToken.name "key" .githubToken.key "path" "github-token")) }}
+{{- $tokens := list }}
+{{- range $app, $token := .slackTokens }}
+{{- $files = append $files (dict "secret" $token.name "key" $token.key "path" (printf "slack-%s" $app)) }}
+{{- $tokens = append $tokens (printf "%s=/etc/bot-runtime/slack-%s" $app $app) }}
+{{- end }}
+{{- if .ontology.url }}
+{{- $files = append $files (dict "secret" .ontology.key.name "key" .ontology.key.key "path" "ontology-key") }}
+{{- $files = append $files (dict "secret" .ontology.caSecret.name "key" .ontology.caSecret.key "path" "ontology-ca.crt") }}
+{{- if .ontology.publisherKey.name }}
+{{- $files = append $files (dict "secret" .ontology.publisherKey.name "key" .ontology.publisherKey.key "path" "ontology-publisher-key") }}
+{{- end }}
+{{- end }}
+{{- include "bot-runtime.deployment" (dict
+      "root" $ "name" "publisher" "command" (list "/publisher") "metrics" true "grace" 130
+      "podLabels" (dict "bot-platform/egress" "outbox" "bot-platform/metrics" "temporal-sdk")
+      "env" (join "\n" (list (include "bot-runtime.databaseEnv" (dict "root" $ "user" "bot_publisher"))
+        (include "bot-runtime.temporalEnv" $) (include "bot-runtime.egressEnv" (dict "root" $ "egress" .egress))
+        (include "bot-runtime.publisherEnv" (dict "root" $ "publisher" . "tokens" $tokens))))
+      "files" $files "probe" (dict "httpGet" (dict "path" "/metrics" "port" "metrics")) "resources" .resources) }}
+{{- end }}
+{{- end }}
+
+{{- define "bot-runtime.publisherEnv" -}}
+{{- $tag := .root.Values.image.tag -}}
+{{- with .publisher -}}
+- {name: BOTS_DIR, value: /bots}
+- {name: PUBLISHER_BUILD_ID, value: {{ include "bot-runtime.build" $tag | quote }}}
+- {name: PUBLISHER_SETTINGS_FILE, value: /etc/bot-runtime/settings.json}
+- {name: PUBLISHER_DATABASE_PASSWORD_FILE, value: /etc/bot-runtime/database-password}
+- {name: PUBLISHER_SLACK_TOKEN_FILES, value: {{ join "," $.tokens | quote }}}
+- {name: PUBLISHER_GITHUB_TOKEN_FILE, value: /etc/bot-runtime/github-token}
+- {name: PUBLISHER_APPROVAL_KEYS_FILE, value: /etc/bot-runtime/approval-keys.json}
+- {name: PUBLISHER_APPROVAL_CHANNEL, value: {{ .approvalChannel | quote }}}
+- {name: PUBLISHER_NOTICE_CHANNEL, value: {{ .noticeChannel | quote }}}
+{{- if .ontology.url }}
+- {name: PUBLISHER_ONTOLOGY_URL, value: {{ .ontology.url | quote }}}
+- {name: PUBLISHER_ONTOLOGY_KEY_FILE, value: /etc/bot-runtime/ontology-key}
+- {name: PUBLISHER_ONTOLOGY_CA_FILE, value: /etc/bot-runtime/ontology-ca.crt}
+{{- if .ontology.publisherKey.name }}
+- {name: PUBLISHER_ONTOLOGY_PUBLISHER_KEY_FILE, value: /etc/bot-runtime/ontology-publisher-key}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end -}}

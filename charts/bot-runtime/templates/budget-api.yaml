@@ -1,0 +1,32 @@
+{{- with .Values.budgetApi }}
+{{- if .enabled }}
+{{- $files := append (include "bot-runtime.databaseFiles" (list $ .databasePassword) | fromYamlArray) (dict "path" "budget.yaml") }}
+{{- include "bot-runtime.deployment" (dict
+      "root" $ "name" "budget-api" "command" (list "/budget-api") "http" true
+      "podLabels" (dict "bot-platform/egress" "budget-api")
+      "env" (join "\n" (list (include "bot-runtime.databaseEnv" (dict "root" $ "user" "bot_budget_api"))
+        (include "bot-runtime.egressEnv" (dict "root" $ "egress" .egress)) (include "bot-runtime.budgetEnv" .)))
+      "files" $files "probe" (dict "httpGet" (dict "path" "/healthz" "port" "http")) "resources" .resources) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: budget-api
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "bot-runtime.labels" (dict "root" $ "name" "budget-api") | nindent 4 }}
+spec:
+  selector: {{- include "bot-runtime.labels" (dict "root" $ "name" "budget-api") | nindent 4 }}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+{{- end }}
+{{- end }}
+
+{{- define "bot-runtime.budgetEnv" -}}
+- {name: BUDGET_API_LISTEN_ADDRESS, value: "0.0.0.0:8080"}
+- {name: BUDGET_API_DATABASE_PASSWORD_FILE, value: /etc/bot-runtime/database-password}
+- {name: BUDGET_API_BUDGET_FILE, value: /etc/bot-runtime/budget.yaml}
+- {name: BOTS_DIR, value: /bots}
+- {name: BUDGET_API_OIDC_ISSUER_URL, value: {{ .oidc.issuerURL | quote }}}
+- {name: BUDGET_API_OIDC_AUDIENCE, value: {{ .oidc.audience | quote }}}
+- {name: BUDGET_API_REPOSITORIES, value: {{ join "," .repositories | quote }}}
+{{- end -}}

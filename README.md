@@ -83,6 +83,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `internal/signedhttp/` | 승인 게이트와 온톨로지에 요청을 보내는 클라이언트 | 있음. 관문, 게시기, 디스패처가 씀 |
 | `internal/oidcbearer/` | `Authorization`의 OIDC 토큰 확인 | 있음. codec-server와 예산 API가 씀 |
 | `internal/sdkmetrics/`, `internal/gcmetrics/`, `internal/metricsserver/` | 워커, 디스패처, 게시기의 Temporal SDK 지표, 관문의 지표([계약](docs/design/tasks/rt-gw-record.md#지표)), 모두의 GC 지표를 `/metrics`로 내기 | 있음 |
+| `Dockerfile`, `charts/bot-runtime/`, `scripts/`, `.github/workflows/image.yml` | 서비스 이미지와 차트를 만들고 검사([계약](docs/design/tasks/rt-image.md), [이미지와 차트](#이미지와-차트)) | 있음. 아직 발행하지 않음 |
 | `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
 
 ## 관문
@@ -427,6 +428,18 @@ go test -race ./...
 golangci-lint run --build-tags integration ./...
 make itest
 ```
+
+## 이미지와 차트
+
+```sh
+sh scripts/build-image.sh arm64 --load -t bot-runtime:dev # 이 기기의 아키텍처로
+tests/chart.sh # 렌더링 검사. helm과 yq가 필요함
+internal/testenv/run.sh "$PWD/tests/image.sh" # 이미지로 역할마다 프로세스를 띄움. Docker가 필요함
+```
+
+- 이미지 하나에 실행 파일, `bots/`, `migrations/`가 들어 있다. 역할은 차트가 정하고, 파드에는 그 역할의 비밀값만 붙는다([표](docs/design/tasks/rt-image.md#차트))
+- `image.yml`은 PR과 `main`에서 만들어 검사만 한다. 발행은 `main`에서 직접 실행할 때만 하고 다이제스트를 작업 요약에 적는다
+- 워커를 새 이미지로 올릴 때는 앞 태그를 `worker.previousTags`에 남긴다([순서](docs/design/tasks/rt-image.md#워커의-교체))
 
 ## 마이그레이션 번호
 

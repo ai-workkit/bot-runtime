@@ -1,0 +1,49 @@
+# 역할을 모두 켠 값. tests/image.sh는 이 값으로 렌더링한 명령, 환경 변수, 파일로 이미지를 띄움
+image:
+  tag: git-0123456789ab@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+settings:
+  values: {pr_size_repositories: [example-org/example-repo]}
+budget:
+  max_steps_per_run: 50
+  spike: {days: 7, multiplier: 5, min_tokens: 200000}
+  prices:
+    - {provider: example-provider, name: example-model, input: 1, cache_read: 0.1, cache_write: 2, output: 5}
+otlp:
+  tracesURL: https://collector.test:4318/v1/traces
+  caSecret: {name: otlp-tls}
+  environment: test
+gateway:
+  enabled: true
+  github: {secret: {name: gateway-github, key: secret}, repositories: [example-org/example-repo]}
+  jira: {secret: {name: gateway-jira, key: secret}, site: example.atlassian.net, projects: [EX]}
+  approval: {url: "https://approval.test", key: {name: gateway-approval, key: key}, caSecret: {name: approval-tls}}
+dispatcher:
+  enabled: true
+  ontology: {url: "https://ontology.test", caSecret: {name: ontology-tls}}
+publisher:
+  enabled: true
+  temporalTLSSecret: bot-publisher-tls
+  slackTokens: {chat: {name: publisher-slack, key: chat}, notify: {name: publisher-slack, key: notify}}
+  githubToken: {name: publisher-github, key: token}
+  approvalKeys: {test: 11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo}
+  noticeChannel: C0EXAMPLE
+  ontology:
+    url: https://ontology.test
+    key: {name: publisher-ontology, key: runtime}
+    caSecret: {name: ontology-tls}
+    publisherKey: {name: publisher-ontology, key: publisher}
+codecServer:
+  enabled: true
+  webOrigin: https://temporal.test
+  oidc: {issuerURL: "https://oidc.test", audience: temporal, groups: [admins], caSecret: {name: oidc-tls}}
+budgetApi:
+  enabled: true
+  oidc: {audience: bot-budget}
+  repositories: [example-org/example-repo]
+recordWorker:
+  enabled: true
+worker:
+  anthropicKey: {name: worker-anthropic, key: key}
+  queues:
+    - {name: domain-platform-team, workflow: 1, activity: 1, declarative: false}
+    - {name: core, workflow: 1, activity: 2, declarative: true}

@@ -1,0 +1,39 @@
+{{- with .Values.codecServer }}
+{{- if .enabled }}
+{{- $files := list (dict "secret" $.Values.codecKeyring.name "key" $.Values.codecKeyring.key "path" "keyring.json") }}
+{{- if .oidc.caSecret.name }}
+{{- $files = append $files (dict "secret" .oidc.caSecret.name "key" .oidc.caSecret.key "path" "oidc-ca.crt") }}
+{{- end }}
+{{- include "bot-runtime.deployment" (dict
+      "root" $ "name" "codec-server" "command" (list "/codec-server") "http" true
+      "env" (include "bot-runtime.codecEnv" (dict "root" $ "codec" .)) "files" $files
+      "probe" (dict "httpGet" (dict "path" "/healthz" "port" "http")) "resources" .resources) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: codec-server
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "bot-runtime.labels" (dict "root" $ "name" "codec-server") | nindent 4 }}
+spec:
+  selector: {{- include "bot-runtime.labels" (dict "root" $ "name" "codec-server") | nindent 4 }}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+{{- end }}
+{{- end }}
+
+{{- define "bot-runtime.codecEnv" -}}
+{{- $namespace := .root.Values.temporal.namespace -}}
+{{- with .codec -}}
+- {name: TEMPORAL_CODEC_KEYRING_FILE, value: /etc/bot-runtime/keyring.json}
+- {name: CODEC_LISTEN_ADDRESS, value: "0.0.0.0:8080"}
+- {name: CODEC_NAMESPACE, value: {{ $namespace | quote }}}
+- {name: CODEC_WEB_ORIGIN, value: {{ .webOrigin | quote }}}
+- {name: OIDC_ISSUER_URL, value: {{ .oidc.issuerURL | quote }}}
+- {name: CODEC_OIDC_AUDIENCE, value: {{ .oidc.audience | quote }}}
+- {name: CODEC_OIDC_GROUPS, value: {{ join "," .oidc.groups | quote }}}
+{{- if .oidc.caSecret.name }}
+- {name: SSL_CERT_FILE, value: /etc/bot-runtime/oidc-ca.crt}
+{{- end }}
+{{- end }}
+{{- end -}}

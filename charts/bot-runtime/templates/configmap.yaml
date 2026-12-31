@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bot-runtime
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "bot-runtime.labels" (dict "root" . "name" "bot-runtime") | nindent 4 }}
+data:
+  settings.json: {{ toJson .Values.settings | quote }}
+  budget.yaml: {{ toJson .Values.budget | quote }}
+  approval-keys.json: {{ toJson .Values.publisher.approvalKeys | quote }}
