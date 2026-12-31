@@ -173,7 +173,7 @@ GitHub Actions의 [OIDC 토큰](https://docs.github.com/en/actions/reference/sec
 
 | 역할 | 권한 |
 |---|---|
-| 워커, API | `budget_day`, `budget_run`, `budget_call`의 `SELECT`, `INSERT`, `UPDATE`. `budget_notice`의 `SELECT`, `INSERT` |
+| 워커(`bot_worker`), API(`bot_budget_api`) | `budget_day`, `budget_run`, `budget_call`의 `SELECT`, `INSERT`, `UPDATE`. `budget_notice`의 `SELECT`, `INSERT` |
 | `SendNotices`를 부르는 게시기 | `budget_notice`의 `SELECT`, `UPDATE (sent_at)` |
 | `Clean`을 부르는 역할 | `budget_run`의 `SELECT`, `DELETE` |
 

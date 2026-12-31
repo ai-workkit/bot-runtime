@@ -20,7 +20,7 @@ import (
 
 // 프로세스가 GitHub 토큰의 워크플로로 봇을 정하고 그 봇의 정의로 상한을 지킨다. 멈추라는 신호를 받으면 0으로 끝난다.
 func TestRun(t *testing.T) {
-	db, err := pgx.ParseConfig(testenv.As(t, testenv.Postgres(t, "../../migrations"), "bot_worker"))
+	db, err := pgx.ParseConfig(testenv.As(t, testenv.Postgres(t, "../../migrations"), "bot_budget_api"))
 	if err != nil {
 		t.Fatal(err)
 	}
