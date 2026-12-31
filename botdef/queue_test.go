@@ -94,6 +94,19 @@ func TestQueue_RejectsUnknownRule(t *testing.T) {
 	}
 }
 
+// 에이전트에 일을 맡기는 처리기는 자기 큐에서 돌고 agent 큐의 자리도 쓴다.
+func TestQueueConcurrency_Delegates(t *testing.T) {
+	def := bot("work-bot", "platform-team", "domain", "handler", 3)
+	def.Agent = &Agent{CLI: "codex", SandboxPolicy: "strict"}
+	got, err := QueueConcurrency([]*Definition{def, bot("code-research", "docs-team", "domain", "agent", 2)})
+	if want := (map[string]int{"domain-platform-team": 3, "agent": 5}); err != nil || !maps.Equal(got, want) {
+		t.Errorf("%v, %v. 기대값 %v", got, err, want)
+	}
+	if queue, err := def.Queue(); err != nil || queue != "domain-platform-team" {
+		t.Errorf("큐 %q, %v", queue, err)
+	}
+}
+
 func TestQueueConcurrency(t *testing.T) {
 	enabled := bot("doc-answer", "docs-team", "domain", "declarative", 4)
 	enabled.Enabled = true

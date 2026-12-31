@@ -16,9 +16,23 @@ err := workflow.ExecuteActivity(ctx, agent.ActivityName, t).Get(ctx, &out) // t�
 - 출력의 `body_origins`에는 항상 `agent_sandbox`가 들어감
 - 도구가 있는 정의의 Slack 답은 방에 올라가지 않고 요청자에게만 감. 샌드박스 안에서 무엇을 읽었는지 워커가 알 수 없음([근거](rt-publish.md#근거를-빠뜨린-답))
 
+### 처리기가 맡긴 일
+
+`agent.delegate`(`agent.DelegateName`)는 [처리기가 맡긴 일](rt-handler.md#에이전트에-맡기기) 하나를 실행함. 인자는 작업과 `handler.AgentJob`, 결과는 `handler.AgentAnswer`. 옵션과 아래의 규칙은 `agent.run`과 같고 다른 것은 셋뿐
+
+| | `agent.run` | `agent.delegate` |
+|---|---|---|
+| 받는 정의 | `kind: agent` | `agent`가 있는 `kind: handler`. 서로의 정의는 `agent_version` |
+| 표준 입력 | 정의의 프롬프트 + 이벤트 본문 | 처리기가 만든 글 그대로 |
+| 답 | 글. `output.v1`로 만듦 | 처리기가 정한 JSON Schema에 맞는 JSON |
+
+- 답의 형식을 CLI에 넘기고, 받은 답은 활동이 같은 스키마로 다시 검사함. CLI의 말을 믿지 않음
+- 맞지 않는 답은 `agent_answer`. 토큰을 썼으므로 정산하고 다시 시도하지 않음
+- 스키마의 `$ref`는 다른 문서를 읽지 않음. 검사기의 기본값은 `file` 주소의 파일을 읽어서 막음. 쓸 수 없는 스키마는 예산을 예약하기 전에 `agent_task`
+
 ## 실행 순서
 
-1. 시작할 때 `botdef.Lint`로 정의를 읽고 켜진 `kind: agent`만 남김. 런처, 정책 파일, 넘길 환경 변수, 예산 DB와 단가 가운데 하나라도 없으면 워커가 시작하지 않음. 도구와 정책이 어긋나도 같음(아래 「도구」)
+1. 시작할 때 `botdef.Lint`로 정의를 읽고 켜진 정의 가운데 `agent`가 있는 것만 남김. 런처, 정책 파일, 넘길 환경 변수, 예산 DB와 단가 가운데 하나라도 없으면 워커가 시작하지 않음. 도구와 정책이 어긋나도 같음(아래 「도구」)
 2. 작업의 `bot_id`와 `bot_version`이 읽은 정의와 같은지 확인
 3. 정의에 도구가 있으면 도구 프록시의 목록이 정의와 같은지 확인
 4. `max_tokens_per_run` 전부를 호출 하나로 예약(아래 「예산」)
@@ -95,6 +109,15 @@ CLI ── stdio ──▶ bot-guard mcp ── srt 프록시 ──▶ bot-guar
 | `codex` | `codex exec --json --ephemeral --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox --model <이름> [--config model_reasoning_effort="<강도>"] -` | 마지막 turn 이벤트가 `turn.completed`이고 `agent_message`가 있음 |
 | `codex`, 도구가 있을 때 | 위의 `-` 앞에 `--ignore-user-config`와 `--config mcp_servers.bot-guard.<키>=<값>`(`command`, `args`, `enabled_tools`, `env_vars=["HTTP_PROXY"]`, `required=true`) | 위와 같음 |
 
+답의 형식을 넘길 때([처리기가 맡긴 일](#처리기가-맡긴-일)) 더하는 것
+
+| `agent.cli` | 인자 | 답 |
+|---|---|---|
+| `claude-code` | `--json-schema <스키마>` | `result` 이벤트의 `structured_output`. 없으면 `agent_output`([문서](https://code.claude.com/docs/en/headless)) |
+| `codex` | `--output-schema <실행 디렉터리의 파일>` | 마지막 `agent_message`의 글([문서](https://developers.openai.com/codex/noninteractive)) |
+
+- 실제 CLI로 확인하지 못한 것: Claude Code 문서는 `--json-schema`를 `--output-format json`과 쓰는 예만 있음. 도구가 있는 정의는 `stream-json`을 쓰므로 거기에도 `structured_output`이 나오는지 켜기 전에 확인해야 함. Codex 문서에는 `--json`과 함께 쓸 때 답이 나오는 자리가 없음. 다르게 나오면 답을 쓰지 않고 실패함
+
 - CLI의 권한 확인을 끔. 답할 사람이 없고, 파일·네트워크 권한은 bot-guard 정책이 정함. Codex는 자체 샌드박스도 끔. 이 옵션의 도움말이 정한 용도가 바깥에서 격리한 환경
 - `--bare`는 작업 디렉터리와 홈의 훅, MCP 서버, `CLAUDE.md`를 읽지 않음. 명령줄의 `--mcp-config`로 넘긴 서버만 붙음. 인증은 `ANTHROPIC_API_KEY`([문서](https://code.claude.com/docs/en/headless))
 - 이벤트 본문은 줄바꿈을 없앤 JSON 한 줄로 프롬프트 뒤에 붙이고 자료라고 적음. 모델에게 주는 안내이고 강제는 샌드박스와 승인이 함
@@ -108,7 +131,8 @@ CLI ── stdio ──▶ bot-guard mcp ── srt 프록시 ──▶ bot-guar
 | `agent_memory` | 메모리 상한을 넘김 | 안 함 |
 | `agent_exit` | CLI의 종료 코드가 0이 아님 | 안 함 |
 | `agent_output` | 성공 조건에 맞지 않는 출력, `output.v1` 위반 | 안 함 |
-| `agent_task` | `body_ref` 본문인데 워커에 `CLAIM_S3_*` 설정이 없음 | 안 함 |
+| `agent_answer` | 처리기가 맡긴 일의 답이 정한 형식에 맞지 않음, 64KiB를 넘음 | 안 함 |
+| `agent_task` | `body_ref` 본문인데 워커에 `CLAIM_S3_*` 설정이 없음, 처리기가 정한 답의 형식이 JSON Schema가 아님 | 안 함 |
 | `claim_read`, `claim_mismatch`, `claim_uri` | [본문을 읽지 못함](rt-claim.md#읽을-때-확인하는-것). CLI를 띄우지 않음 | `claim_read`만 30초 뒤 |
 | `agent_tool` | 도구 프록시의 목록이 정의와 다름, CLI에 도구 서버가 붙지 않음 | 안 함. 프록시에 닿지 못한 때만 함 |
 | `agent_budget` | 토큰 상한을 넘긴 답, 앞 시도가 토큰을 쓴 실행 | 안 함 |
@@ -152,9 +176,34 @@ CLI ── stdio ──▶ bot-guard mcp ── srt 프록시 ──▶ bot-guar
 | `AGENT_MAX_CONCURRENT` | 아니요 | 기본 1. 워커 메모리는 이 값 × 메모리 상한보다 커야 함. `agent` 큐 정의의 `budget.max_concurrency` 합보다 크면 그 합을 씀 |
 
 - 런처에는 `HOME`과 `AGENT_PASS_ENV`에 적은 변수만 넘김. macOS의 런처는 정책에 없는 비밀 이름이 있으면 거부함
-- `kind: agent` 정의가 하나도 없으면 시작하지 않음. 꺼진 정의도 셈
+- `kind: agent`이거나 `agent`가 있는 처리기 정의가 하나도 없으면 시작하지 않음. 꺼진 정의도 셈
 - 정의는 시작할 때 한 번 읽음. 디스패처는 바뀐 정의를 30초 안에 다시 읽으므로([계약](rt-route.md)) 정의를 배포하면 워커도 다시 띄워야 함. 그 전의 새 버전 작업은 `agent_version`으로 실패
 - 같은 정책을 쓰는 실행은 `write` 디렉터리를 함께 봄. 실행 사이의 파일 격리는 정책이 실행별 경로를 받을 수 있을 때 가능
+
+## 도구가 돌려준 객체 (제안)
+
+에이전트의 답을 방에 올리거나 근거로 적으려면 도구가 이 실행에 돌려준 객체를 알아야 함. 아래는 bot-guard에 제안하는 계약이고 정해지지 않았음. 코드는 없음
+
+샌드박스 밖에서만 알 수 있음. CLI의 표준 출력과 요청에 적은 실행 ID는 에이전트가 고칠 수 있음. 지금 프록시는 배포가 하나 띄워 여러 실행이 함께 쓰므로 호출이 어느 실행의 것인지도 모름([bot-guard 「호출자별 상한」](https://github.com/ai-workkit/bot-guard/blob/main/docs/design/v0.3-proxy.md#호출자별-상한))
+
+| 항목 | 제안 | 이유 |
+|---|---|---|
+| 실행의 구분 | 실행마다 프록시 하나. 포트와 정책도 실행마다 | bot-guard가 호출자별 상한에서 정한 방법과 같음. 요청 형식이 바뀌지 않음 |
+| 띄우는 쪽 | 에이전트와 다른 OS 사용자로 도는 띄우기 전용 프로세스. 워커는 시작과 끝만 부탁 | 워커가 띄우면 프록시의 토큰 파일을 에이전트와 같은 사용자가 읽을 수 있음 |
+| 객체를 뽑는 곳 | 프록시. 도구마다 응답에서 id를 읽는 법을 허용 표 옆의 코드에 둠 | 본문을 다 보는 샌드박스 밖의 코드는 프록시뿐. 규칙은 [선언형](rt-publish.md#근거를-빠뜨린-답)과 같게 `issue:<node_id>`, `pr:<저장소 node_id>#<번호>`, `objects[].id` |
+| 알리는 길 | 프록시의 표준 오류가 아니라 샌드박스가 닿지 않는 파일이나 유닉스 소켓. 실행이 끝난 뒤 한 번 읽음 | HTTP로 내주면 에이전트도 읽고, 끝나기 전에 읽으면 빠진 호출이 생김 |
+
+```json
+{"v": 1, "calls": 3, "complete": true, "objects": [{"id": "issue:I_example", "tool": "read_issue"}]}
+```
+
+- `complete`는 본문을 돌려준 호출 모두에서 객체를 읽었을 때만 `true`. 잘린 본문, id를 읽는 법이 없는 도구, 100개(`evidence_refs`의 상한)를 넘은 객체가 하나라도 있으면 `false`
+- 본문을 돌려주지 않은 호출은 세기만 함
+- 파일이 없거나 읽지 못하거나 모르는 `v`면 `complete: false`와 같음. 지금처럼 요청자에게만 보냄
+- 이름과 주소는 넣지 않음. 카드에 적을 이름은 받는 쪽이 id로 온톨로지에서 읽음. work-bot의 `Result.Objects`는 이름과 주소를 함께 받으므로 id만으로 채울 수 있는지 work-bot과 정해야 함
+- 받는 쪽: `agent.run`은 `evidence_refs`와 `evidence_complete`로, `agent.delegate`는 `AgentAnswer`에 필드를 더해 처리기로 넘김. 처리기가 적은 `evidence_complete`를 게시기가 믿지 않는 규칙은 그대로라, 워크플로가 목록을 따로 넘기는 길도 함께 정해야 함
+
+먼저 정할 것: 실행마다 프록시를 띄우는 프로세스를 어느 저장소가 갖는지, 그 프로세스가 갖는 토큰. 「권한 경계」 표에 줄이 하나 늘어 사람의 승인이 필요함
 
 ## 남은 연결
 

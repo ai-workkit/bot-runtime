@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"time"
 
 	"go.temporal.io/sdk/activity"
@@ -25,6 +26,7 @@ import (
 //
 // 출력은 t.NewOutput으로 만들고, 실행 중에 읽은 도구의 결과는 Result.ReadOrigins에 task.ToolOrigin으로 적는다.
 // 실행 기록에 더할 봇 고유 속성은 runrecord.Set(ctx, ...)으로 남긴다.
+// 에이전트에 일을 맡기려면 Delegate를 부른다.
 // ctx가 끝나면 돌아와야 한다. 워커가 죽으면 같은 작업으로 다시 불릴 수 있다.
 type Handler interface {
 	Handle(ctx context.Context, t task.Task) (task.Output, []ProposedAction, error)
@@ -47,13 +49,17 @@ type Attachment struct {
 
 // Result는 활동의 결과다. 제안은 아직 정의의 actions와 대조하지 않은 값이다.
 type Result struct {
-	Output            task.Output      `json:"output"`
+	Output            task.Output      `json:"output,omitzero"`
 	Proposals         []ProposedAction `json:"proposals,omitempty"`
+	Job               *AgentJob        `json:"job,omitempty"` // 있으면 출력이 없다. 답을 받아 ResumeName으로 다시 부른다
 	runrecord.Partial                  // 처리기가 남긴 기록. 실패하면 오류 details에 들어간다
 }
 
-// ActivityName은 워크플로가 부르는 활동 이름이다.
-const ActivityName = "handler.run"
+// 워크플로가 부르는 활동 이름. ResumeName은 에이전트의 답을 들고 처리기를 처음부터 다시 부른다.
+const (
+	ActivityName = "handler.run"
+	ResumeName   = "handler.resume"
+)
 
 // 활동이 돌려주는 ApplicationError의 종류. ErrTypeVersion과 ErrTypeHandler만 다시 시도한다.
 const (
@@ -63,6 +69,8 @@ const (
 	ErrTypePanic   = "handler_panic"
 	ErrTypeHandler = "handler_error"  // 처리기가 돌려준 오류
 	ErrTypeOutput  = "handler_output" // 출력이 작업이나 output.v1에 맞지 않음
+	// ErrTypeDelegate는 일을 맡기고 ErrDelegated로 끝나지 않았거나 다시 불렸을 때 같은 일을 맡기지 않은 처리기의 실패다.
+	ErrTypeDelegate = "handler_delegate"
 )
 
 // 측정값이 아닌 설계 값이다.
@@ -75,6 +83,7 @@ const (
 type bot struct {
 	version string
 	handler Handler
+	agent   bool // 정의에 agent가 있어 일을 맡길 수 있다
 }
 
 // Runner는 처리기 활동이다.
@@ -109,7 +118,7 @@ func New(botsDir string, handlers map[string]Handler) (*Runner, error) {
 		if err != nil {
 			return nil, err
 		}
-		bots[def.ID] = bot{version, h}
+		bots[def.ID] = bot{version, h, def.Agent != nil}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
@@ -120,6 +129,7 @@ func New(botsDir string, handlers map[string]Handler) (*Runner, error) {
 // Register는 활동을 워커에 등록한다.
 func (r *Runner) Register(w worker.ActivityRegistry) {
 	w.RegisterActivityWithOptions(r.Run, activity.RegisterOptions{Name: ActivityName})
+	w.RegisterActivityWithOptions(r.Resume, activity.RegisterOptions{Name: ResumeName})
 }
 
 // Options는 워크플로가 이 활동을 부를 때 쓰는 설정이다. 큐는 정하지 않아 워크플로의 큐를 그대로 쓴다.
@@ -133,8 +143,15 @@ func Options(t task.Task) workflow.ActivityOptions {
 	}
 }
 
-// Run은 작업 하나를 처리기로 실행한다.
-func (r *Runner) Run(ctx context.Context, t task.Task) (Result, error) {
+// Run은 작업 하나를 처리기로 실행한다. 처리기가 에이전트에 일을 맡겼으면 Result.Job만 돌려준다.
+func (r *Runner) Run(ctx context.Context, t task.Task) (Result, error) { return r.run(ctx, t, nil) }
+
+// Resume은 에이전트의 답을 들고 처리기를 처음부터 다시 부른다.
+func (r *Runner) Resume(ctx context.Context, t task.Task, a AgentAnswer) (Result, error) {
+	return r.run(ctx, t, &a)
+}
+
+func (r *Runner) run(ctx context.Context, t task.Task, answer *AgentAnswer) (Result, error) {
 	b, ok := r.bots[t.BotID]
 	if !ok || b.version != t.BotVersion {
 		return Result{}, temporal.NewApplicationErrorWithOptions(
@@ -165,7 +182,8 @@ func (r *Runner) Run(ctx context.Context, t task.Task) (Result, error) {
 		given.ReplyTo = new(*t.ReplyTo)
 	}
 	noted, notes := runrecord.Begin(limited)
-	out, proposals, err := call(noted, b.handler, given)
+	d := &delegation{allowed: b.agent, answer: answer}
+	out, proposals, err := call(context.WithValue(noted, delegationKey{}, d), b.handler, given)
 	part, partErr := notes.Partial()
 	err = errors.Join(err, partErr)
 
@@ -185,13 +203,26 @@ func (r *Runner) Run(ctx context.Context, t task.Task) (Result, error) {
 		return Result{}, failureWith(part, ErrTypeTimeout, "실행 시간이 %s를 넘음", limit.Round(time.Millisecond))
 	case err != nil && ctx.Err() != nil: // 워크플로가 취소했거나 워커가 멈추는 중
 		return Result{}, ctx.Err()
+	case errors.Is(err, errOneJob):
+		return Result{}, failureWith(part, ErrTypeDelegate, "%v", errOneJob)
+	case d.asked != nil && partErr == nil:
+		if !errors.Is(err, ErrDelegated) { // 맡긴 답을 보지 않고 만든 결과를 쓰지 않는다
+			return Result{}, failureWith(part, ErrTypeDelegate, "일을 맡긴 처리기가 ErrDelegated로 끝나지 않음")
+		}
+		return Result{Job: d.asked, Partial: part}, nil
 	case err != nil:
 		return Result{}, temporal.NewApplicationError(detail(err), ErrTypeHandler, part)
+	case answer != nil && !d.read:
+		return Result{}, failureWith(part, ErrTypeDelegate, "다시 불린 처리기가 맡긴 일의 답을 읽지 않음")
 	}
-	if err := checkOutput(t, out); err != nil {
+	err = checkOutput(t, out)
+	if err == nil && d.read && !slices.Contains(out.BodyOrigins, task.OriginAgentSandbox) {
+		err = &task.MismatchError{Field: "body_origins"}
+	}
+	if err != nil {
 		return Result{}, failureWith(part, ErrTypeOutput, "처리기의 출력을 쓸 수 없음: %s", detail(err))
 	}
-	return Result{out, proposals, part}, nil
+	return Result{Output: out, Proposals: proposals, Partial: part}, nil
 }
 
 func failure(kind, format string, args ...any) error {

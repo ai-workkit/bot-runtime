@@ -110,13 +110,14 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 
 | `kind` | 활동 | 큐 | 부르는 방법 | 받는 값 |
 |---|---|---|---|---|
-| `handler` | `handler.run` | 워크플로와 같은 큐 | `handler.Options(t)` | `Output`, `Run`, `Proposals` |
+| `handler` | `handler.run` | 워크플로와 같은 큐 | `handler.Options(t)` | `Output`, `Run`, `Proposals`. `Job`이 있으면 아래 |
 | `declarative` | `declarative.run` | 워크플로와 같은 큐 | `declarative.Execute(ctx, t)` | `Output`, `Run` |
 | `agent` | `agent.run` | `agent` | `agent.Options(t)` | `Output`. 기록 없음 |
 | `external`(`runs_on: temporal`) | `external.run` | 워크플로와 같은 큐 | `budget.WithSlot` 안에서 [전용 워커 계약](rt-uiqa.md)의 옵션 | `output`, `run`(`jsontext.Value`) |
 | 그 밖, `runs_on: github_actions` | 없음 | | | `task_unsupported` |
 
-- 네 활동 모두 `ScheduleToCloseTimeout`을 `deadline`까지 남은 시간 + 2분으로 둠. 활동 워커가 없는 큐에서 실행이 끝없이 기다리지 않고 `temporal_timeout`으로 기록됨. 2분은 활동이 스스로 멈추고 정리하는 시간이고 측정값이 아님
+- 처리기의 결과에 `Job`이 있으면 `agent` 큐의 `agent.delegate`를 `agent.Options(t)`로, 이어서 `handler.resume`을 `handler.Options(t)`로 부름([에이전트에 맡기기](rt-handler.md#에이전트에-맡기기)). 부르기 전마다 `deadline`을 봄. 앞선 이력에는 `Job`이 없어 버전 표시 없이도 그대로 재생됨
+- 위 활동 모두 `ScheduleToCloseTimeout`을 `deadline`까지 남은 시간 + 2분으로 둠. 활동 워커가 없는 큐에서 실행이 끝없이 기다리지 않고 `temporal_timeout`으로 기록됨. 2분은 활동이 스스로 멈추고 정리하는 시간이고 측정값이 아님
 - 선언형은 옵션이 `declarative.Execute` 안에 있어 그 함수에 넣음. 외부와 선언형은 자리를 얻은 뒤의 남은 시간으로 계산함
 - `external.run`의 기록은 `Execute`가 작업의 값과 비교하고 기록 활동이 `Validate`로 검사함. 워크플로에서 같은 검사를 다시 하지 않음
 

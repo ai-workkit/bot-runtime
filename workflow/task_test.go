@@ -129,6 +129,8 @@ type harness struct {
 	calls    []invoked
 	posted   []task.Output
 	cards    []publish.ApprovalCard
+	job      *handler.AgentJob // 처리기가 에이전트에 맡길 일
+	real     *handler.Runner   // 있으면 가짜 대신 부른다
 	// 아래를 바꿔 활동의 결과를 정한다. 비어 있으면 성공한다.
 	bot      func(j task.Task) (task.Output, runrecord.Partial, []handler.ProposedAction, error)
 	publish  func(ctx context.Context) (publish.Receipt, error)
@@ -184,7 +186,13 @@ func newHarness(t *testing.T, j task.Task) *harness {
 	register(schedule.Activity, func(context.Context) (task.Task, error) { return h.schedule() })
 	register(handler.ActivityName, func(ctx context.Context, j task.Task) (handler.Result, error) {
 		note(ctx)
+		if h.real != nil {
+			return h.real.Run(ctx, j)
+		}
 		out, p, proposals, err := h.bot(j)
+		if h.job != nil && err == nil {
+			return handler.Result{Job: h.job, Partial: p}, nil
+		}
 		return handler.Result{Output: out, Proposals: proposals, Partial: p}, err
 	})
 	register(declarative.ActivityName, func(ctx context.Context, _ string, j task.Task) (declarative.Result, error) {

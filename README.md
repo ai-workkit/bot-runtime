@@ -69,7 +69,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. `dispatcher run`이 1분마다 맞춤 |
 | `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)), 하루 비용 상한에 닿은 봇의 자동 멈춤 | 있음. 선언형 활동이 자리의 임대를 갱신함. 워크플로가 실행마다 하루 실행 수를 셈. 선언형 활동이 모델 요청마다 비용을 예약하고 정산함. 에이전트 활동은 실행 전체를 예약하고 CLI가 알려 준 사용량으로 정산함. API를 띄우는 프로세스는 `cmd/budget-api` |
 | `cmd/budget-api/` | GitHub Actions에서 도는 봇의 예산 예약과 정산을 받는 서버. OIDC 토큰의 워크플로로 봇을 정함([계약](docs/design/tasks/rt-budget.md#cmdbudget-api)) | 있음. 부르는 봇과 배포는 계획 |
-| `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)) | 있음 |
+| `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 에이전트에 일을 맡기는 `Delegate`, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)) | 있음 |
 | `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하고 정의의 도구를 `bot-guard mcp`로 연결하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음 |
 | `model/` | 모델 제공자 인터페이스와 Anthropic 구현([계약](docs/design/tasks/rt-decl.md#모델-제공자)) | 있음 |
 | `worker/declarative/` | 선언형 정의의 모델 호출과 도구 루프를 실행하는 활동, bot-guard 도구 프록시 클라이언트([계약](docs/design/tasks/rt-decl.md)) | 있음. 온톨로지 질의는 토큰을 주는 곳이 없어 아직 켜지 못함 |
@@ -183,7 +183,7 @@ max_total_concurrency: 64        # 모든 정의의 budget.max_concurrency 합 �
 internal_providers: [in-house]   # data_scope: customer가 쓸 수 있는 모델 제공자. 없으면 모두 외부로 본다
 ```
 
-- 의미 검사: 디렉터리 이름과 `id` 일치, `id` 중복, 프롬프트 파일, `customer`의 외부 모델, `kind: agent`의 30분 상한, schedule `name` 중복·cron·시간대, 전체 동시 실행 합(꺼진 봇 포함), 작업 큐 규칙, 심볼릭 링크
+- 의미 검사: 디렉터리 이름과 `id` 일치, `id` 중복, 프롬프트 파일, `customer`의 외부 모델, 에이전트를 쓰는 정의의 30분 상한, schedule `name` 중복·cron·시간대, 전체 동시 실행 합(꺼진 봇 포함), 작업 큐 규칙, 심볼릭 링크
 - `version`은 정의 디렉터리 내용의 SHA-256 앞 16자다. 점으로 시작하는 이름은 빼고 경로(NFC)와 줄바꿈(LF)을 맞춰 운영체제가 달라도 같다
 
 ## 정의 변경 PR
@@ -257,7 +257,7 @@ go run ./cmd/dispatcher blocks
 
 | `WORKER_TASK_QUEUE` | 받는 활동 | 띄우는 곳 |
 |---|---|---|
-| `agent` | 에이전트(`agent.run`) | bot-guard 런처와 정책이 있는 샌드박스 호스트 |
+| `agent` | 에이전트(`agent.run`), 처리기가 맡긴 일(`agent.delegate`) | bot-guard 런처와 정책이 있는 샌드박스 호스트 |
 | `record` | 모든 큐의 실행 기록(`runrecord.write`) | 그 밖의 호스트. 모델 키와 DB가 필요 없다 |
 | `core`, `domain-<팀>` | Go 처리기(`handler.run`), 선언형(`declarative.run`) | 그 밖의 호스트. 런처가 필요 없다 |
 
@@ -298,7 +298,7 @@ go run ./cmd/worker
 | `WORKER_ANTHROPIC_KEY_FILE`, `EGRESS_ALLOW`, `WORKER_TOOL_PROXY` | 켜진 선언형 정의가 있는 큐만 | [선언형 워커 설정](docs/design/tasks/rt-decl.md#워커-설정) |
 
 - `kind`가 `handler`나 `declarative`인 정의가 쓰지 않는 큐면 시작하지 않는다. 오타가 난 이름과 `external-<id>` 큐가 여기서 걸린다
-- `agent` 큐는 `kind: agent` 정의가 하나도 없으면 시작하지 않는다
+- `agent` 큐는 `kind: agent`나 에이전트에 일을 맡기는 처리기 정의가 하나도 없으면 시작하지 않는다
 - 워커를 띄운 뒤 배포가 그 빌드 id를 큐의 현재 버전으로 정해야 작업이 온다. 정하는 명령은 [배포 순서](docs/design/tasks/rt-queues.md#배포-중-실행-보호)에 있다
 - 켜진 `kind: handler` 정의의 `entry`가 [`cmd/worker/handlers.go`](cmd/worker/handlers.go)에 없으면 시작하지 않는다
 - 처리기를 더하는 순서는 [처리기 계약](docs/design/tasks/rt-handler.md#처리기를-더하는-순서)에 있다
@@ -544,6 +544,8 @@ make itest
 - 못 함: `netout.proxy.failures` 수집. bot-deploy의 Collector가 trace만 받고, 관문은 지표를 내보내지 않음
 - 확인: 가짜 CLI로 에이전트 활동의 정상, 시간 초과, 비정상 종료. 런처 확인, 시간 초과 뒤 프로세스 그룹 종료, 메모리 상한을 하나씩 빼면 테스트가 실패
 - 확인: 가짜 CLI와 도구 프록시로 에이전트에 `bot-guard mcp`를 넘기고, 프록시의 도구가 정의와 다르거나 도구 서버가 붙지 않은 실행을 거부함. 실행 전체를 예약하고 CLI의 사용량으로 정산하는 것은 실제 Postgres와 Temporal에서도 실행. 비교, 거부, 예약, 정산을 하나씩 빼면 테스트가 실패
+- 확인: 가짜 CLI로 처리기가 에이전트에 일을 맡기고 형식을 갖춘 답을 받음. 정의에 `agent`가 없는 처리기, 형식에 어긋난 답, 다시 불려 다른 일을 맡긴 처리기는 실패. 실제 Temporal 개발 서버에서 두 큐를 오가는 실행, 취소, 이력 재생도 실행
+- 못 함: 실제 CLI의 답 형식 옵션(`--json-schema`, `--output-schema`). 문서로만 확인했고 도구와 함께 쓸 때의 출력은 문서에도 없음
 - 확인: 워커의 환경 변수와 토큰 파일에 둔 워크로드 토큰이 에이전트 CLI의 환경 변수, 인자, 표준 입력에 없음
 - 확인: macOS에서 bot-guard 866be85, srt 0.0.84, Claude Code 2.1.357을 가짜 모델 API에 붙여 활동이 답을 받음. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 못 함: 실제 모델 계정으로 에이전트 실행, 실제 CLI가 샌드박스 안에서 도구를 부르는 것과 알려 주는 사용량, Codex의 정상 응답, Linux의 실제 샌드박스 안 실행

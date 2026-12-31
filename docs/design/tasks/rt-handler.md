@@ -10,7 +10,7 @@
 |---|---|
 | 활동을 부르는 워크플로 | [task.v1 워크플로](rt-task-workflow.md) |
 | 동시 실행·하루 상한 | #22, #23 |
-| 처리기가 쓸 모델·도구 클라이언트 | 정해지지 않음. 선언형(#25)의 `model/`과 `guardproxy/`를 쓸 수 있음 |
+| 처리기가 쓸 모델·도구 클라이언트. 에이전트는 [아래](#에이전트에-맡기기) | 정해지지 않음. 선언형(#25)의 `model/`과 `guardproxy/`를 쓸 수 있음 |
 | 출력 게시 | #28 |
 | 제안을 정의의 `actions`와 대조하고 제출 | [제안 제출](rt-propose.md) |
 | `record.Run` 기록 | [실행 기록](rt-record.md) |
@@ -40,6 +40,65 @@ type ProposedAction struct {
 - 처리기가 따로 띄운 고루틴의 패닉은 활동이 잡지 못하고 워커 프로세스가 끝남
 - `ProposedAction`의 필드는 온톨로지 제안 API의 본문과 같음([제안 제출](rt-propose.md)). bot-record의 `record.ProposedAction`은 `params`가 없어 액션을 실행할 값을 담지 못함
 
+## 에이전트에 맡기기
+
+- 작업: `fu.bot-runtime.194`(#194)
+- 코드: `handler/delegate.go`, `worker/agent/agent.go`의 `Delegate`, `workflow/task.go`의 `callHandler`
+
+```go
+value, err := handler.Delegate(ctx, handler.AgentJob{Prompt: prompt, AnswerSchema: schema})
+if err != nil {
+	return task.Output{}, nil, err // 처음에는 ErrDelegated. 감싸도 되지만 반드시 이 오류로 끝남
+}
+out, err := t.NewOutput(task.Result{Body: render(value), ReadOrigins: []string{task.OriginAgentSandbox}})
+```
+
+```text
+워크플로 ── handler.run ──▶ 처리기: Delegate가 ErrDelegated       결과는 AgentJob
+        ── agent.delegate ─▶ agent 큐의 샌드박스 호스트에서 CLI     결과는 형식을 확인한 답
+        ── handler.resume ─▶ 처리기를 처음부터: Delegate가 답을 줌  결과는 출력과 제안
+```
+
+| 정한 것 | 이유 |
+|---|---|
+| 처리기를 두 번 부름 | 처리기는 활동 안에서 돌아 다른 활동을 부를 수 없음. 처리기에 Temporal 클라이언트를 주면 워크플로를 시작할 권한이 생기고, 에이전트가 도는 30분 동안 처리기의 자리를 잡고 있음 |
+| 처음부터 다시 부름. 중간 상태를 넘기지 않음 | 처리기는 원래 같은 작업으로 여러 번 불릴 수 있어야 함. 처리기의 코드는 `Delegate`가 답을 돌려주는 함수인 것처럼 적으면 됨 |
+| 실행 하나에 일 하나 | 이슈가 정한 범위. 여럿이면 실행당 토큰 상한을 나누는 규칙이 필요함 |
+| 처리기가 정하는 것은 글과 답의 형식뿐 | CLI, 모델, 도구, 샌드박스 정책은 정의에서만 나옴. 처리기가 정의보다 넓은 권한을 부탁할 자리가 없음 |
+| 에이전트가 실패하면 실행이 실패 | `agent.run`과 같음. 처리기에 실패를 넘기면 답이 없는데 있는 것처럼 끝낼 수 있음 |
+
+정의
+
+- `kind: handler`에 `agent`(`cli`, `sandbox_policy`)를 적고 `models`를 정확히 하나 적음. 모델이 없거나 둘 이상인 처리기에는 `agent`를 적을 수 없음
+- `tools`는 모두 에이전트에 넘어감. 처리기만 쓸 도구를 따로 적을 자리는 없음
+- 모델을 적으면 `max_tokens_per_run`과 `max_cost_per_day`가 1 이상이나 0보다 큰 값이어야 해서, 모델이 없던 정의에 에이전트를 더하면 예산 상향으로 런타임 담당의 승인이 필요함
+
+정의에 `agent`가 없으면 부를 수 없음
+
+1. `Delegate`가 `ErrNoAgent`를 돌려주고 맡긴 일을 남기지 않음. 처리기가 오류를 삼켜도 워크플로는 에이전트를 부르지 않음
+2. 에이전트 워커는 `agent`가 있는 정의만 읽음. 맡긴 일을 받아도 `agent_version`
+
+`agent.run`과 같은 규칙
+
+| 규칙 | 같은 이유 |
+|---|---|
+| 예산 | 실행은 `budget.Begin`으로 한 번만 셈. 에이전트는 `max_tokens_per_run` 전부를 같은 실행 ID로 예약하고 정산 |
+| 실행 자리 | 큐 `agent`와 호스트의 `AGENT_MAX_CONCURRENT`. 정의의 `max_concurrency`는 자기 큐와 `agent` 큐의 합에 모두 들어감. `agent.run`처럼 [자리](rt-slots.md)는 아직 받지 않음 |
+| 시간 | `agent.Options`와 정의의 `timeout`. 활동마다 따로 재므로 세 번을 더하면 `timeout`보다 길 수 있고, 전체는 `deadline`이 막음. `timeout`은 30분 이하 |
+| 기록 | `agent <CLI>` span. 실행 기록에는 처음부터 다시 돈 처리기의 것만 남김. 에이전트가 실패하면 첫 호출이 남긴 것 |
+| 취소 | 에이전트 활동에 닿고 CLI가 끝나기를 기다림 |
+
+어긋난 처리기
+
+- 일을 맡기고 `ErrDelegated`로 끝나지 않음, 둘을 맡김, 다시 불렸을 때 다른 일을 맡기거나 맡기지 않음: `handler_delegate`. `Prompt`에 시각이나 난수를 넣은 처리기가 여기 걸림
+- 답을 받고 `body_origins`에 `agent_sandbox`가 없음: `handler_output`. 빠지면 [쓰기 제안의 정책 승인](rt-task.md)과 방 게시의 판정이 에이전트가 쓴 글인 줄 모름
+- 글 64KiB, 형식 16KiB, 답 64KiB 이하. 모두 이력에 남는 값이고 측정값이 아님
+
+남은 한계
+
+- 에이전트를 쓴 처리기의 Slack 답은 방에 올라가지 않고 요청자에게만 감. 도구가 돌려준 객체를 모르기 때문이고, 계약은 [제안](rt-agent.md#도구가-돌려준-객체-제안)만 있음
+- 다시 부를 때 처리기가 앞에서 한 조회를 한 번 더 함. 그 사이에 바뀐 값이 `Prompt`에 들어가면 `handler_delegate`로 끝나고 에이전트가 쓴 토큰은 돌아오지 않음
+
 ## 처리기를 더하는 순서
 
 1. `Handler`를 구현한 패키지를 만듦. 본보기는 `handler/example`
@@ -59,6 +118,7 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 
 - 큐를 정하지 않아 워크플로의 큐에서 실행됨
 - `StartToCloseTimeout`은 `budget.timeout_seconds` + 1분, heartbeat 상한 30초, 최대 3회 시도
+- `Result.Job`이 있으면 출력이 없음. [에이전트](#에이전트에-맡기기)를 부르고 `handler.ResumeName`으로 다시 부름. 옵션은 같음
 - `Result.Proposals`는 정의의 `actions`와 대조하지 않은 값. 디스패처가 대조한 뒤에 [제출](rt-propose.md)
 - 처리기가 도는 동안 활동이 10초마다 heartbeat를 보냄. 워커가 죽으면 30초 뒤 다른 워커가 받고, 워크플로의 취소가 처리기의 `ctx`에 닿음
 
@@ -97,6 +157,7 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 | `handler_panic` | 처리기의 패닉. 위치는 워커 로그에 남음 | 안 함 |
 | `handler_error` | 처리기가 돌려준 오류 | 함 |
 | `handler_output` | 다른 대상, 지워진 표시, `output.v1` 위반 | 안 함 |
+| `handler_delegate` | [에이전트에 맡기는 순서](#에이전트에-맡기기)를 어긴 처리기 | 안 함 |
 
 - 패닉을 SDK에 맡기면 재시도 정책에 따라 같은 버그를 다시 실행함
 - 오류 문구는 Temporal 이력에 남음. `data_scope: customer`인 실행은 패닉 값과 오류 문구 대신 종류만 이력과 로그에 남김
@@ -122,6 +183,9 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 | 취소한 워크플로가 처리기가 끝나기를 기다림 | `TestOptions` |
 | 큐로 워커 고르기, 고른 워커의 설정만 요구 | `TestRun_MissingSettings`, `TestRun_PicksWorkerByQueue`(통합) |
 | 처리기나 선언형 정의가 쓰지 않는 큐 거부, 동시 활동 상한 | `TestHandlerWorker_Queue`, `TestRegisterDeclarative_Settings` |
+| 정의에 `agent`가 없으면 맡길 수 없음 | `TestDelegate_NeedsAgentInDefinition`, `TestDelegate_Kind`(에이전트 워커), `TestConditionalFields` |
+| 맡긴 일과 답의 대조, 출처 표시 | `TestDelegate_Misuse` |
+| 처리기 → 에이전트 → 형식을 갖춘 답, 취소 | `TestRun_HandlerAsksAgentCLI`, `TestTask_HandlerDelegates`(통합), `TestTask_CancelReachesDelegatedAgent`(통합) |
 | 관문 이벤트로 예제 봇 실행 | `TestExampleBot_FromGatewayEvent`(통합) |
 
 ## 남은 것

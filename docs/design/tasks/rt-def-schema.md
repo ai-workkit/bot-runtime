@@ -14,7 +14,7 @@
 
 | 항목 | 맡는 이슈 |
 |---|---|
-| `id` 중복, `id`와 디렉터리 이름 일치, 프롬프트 파일 존재, 예약 `name` 중복, cron·시간대 값 해석, `customer`와 외부 모델 조합, `kind: agent`의 30분 상한, 전체 동시 실행 합 | #2 |
+| `id` 중복, `id`와 디렉터리 이름 일치, 프롬프트 파일 존재, 예약 `name` 중복, cron·시간대 값 해석, `customer`와 외부 모델 조합, 에이전트를 쓰는 정의의 30분 상한, 전체 동시 실행 합 | #2 |
 | 정의 버전 해시 | #2 |
 | 도구·액션이 등록부에 있는지, 제안 권한 | #3 |
 | `config.*` 값 풀기, 이벤트를 트리거에 맞추기 | #16 |
@@ -39,11 +39,11 @@
 | `triggers` | 항상 | 1~20개. `external.runs_on: github_actions`일 때만 `[]` |
 | `prompt.file` | `declarative`, `agent` | 정의 디렉터리 기준 상대 경로. `..`, 절대 경로, 점으로 시작하는 이름 거부 |
 | `entry` | `handler` | 등록된 Go 처리기 이름 |
-| `agent.cli` | `agent` | `claude-code`, `codex` |
-| `agent.sandbox_policy` | `agent` | 워커에 등록된 샌드박스 정책 이름 |
+| `agent.cli` | `agent`. `handler`는 선택(#194) | `claude-code`, `codex` |
+| `agent.sandbox_policy` | `agent.cli`와 같음 | 워커에 등록된 샌드박스 정책 이름 |
 | `external.runs_on` | `external` | 실행 출처. `temporal`(전용 task queue 워커), `github_actions` |
 | `external.workflow` | `github_actions` | `<소유자>/<저장소>/.github/workflows/<파일>.yml`(`.yaml`도 가능). ref는 적지 않음 |
-| `models` | 항상 | `{provider, name, reasoning_effort}` 목록, 최대 5개. `declarative`·`agent`는 정확히 1개. 모델을 부르지 않으면 `[]` |
+| `models` | 항상 | `{provider, name, reasoning_effort}` 목록, 최대 5개. `declarative`·`agent`와 `agent`를 적은 `handler`는 정확히 1개. 모델을 부르지 않으면 `[]` |
 | `models[].reasoning_effort` | `declarative` | 모델에 넘기는 추론 강도(#79). 도구 이름과 같은 형식이고 허용 값은 제공자가 정함. 스키마에서는 선택이고 `declarative` 정의에 없으면 `botdef.Lint`가 거부(#110) |
 | `tools` | 항상 | 읽기 도구 이름 목록. 없으면 `[]` |
 | `actions` | 항상 | 제안할 수 있는 액션 유형 id 목록. 없으면 `[]` |
@@ -53,7 +53,7 @@
 | `data_scope` | 항상 | `internal`, `customer`. bot-record `bot.data_scope` 값과 같음 |
 | `budget` | 항상 | 아래 일곱 필드. 마지막 둘만 선택 |
 
-- 표의 「필수」 조건에 해당하지 않는 `kind`에 `prompt`, `entry`, `agent`, `external`을 적으면 거부. 적어도 무시되는 필드를 남기지 않기 위함
+- 표에 없는 `kind`에 `prompt`, `entry`, `agent`, `external`을 적으면 거부. 모델이 정확히 1개가 아닌 `handler`의 `agent`도 같음. 적어도 무시되는 필드를 남기지 않기 위함
 - 도구와 액션 이름은 `^[a-z][a-z0-9_]{0,63}$`. ontology `action_type.v1`의 `id` 규칙과 같음
 - `version`은 필드가 아님. 적으면 모르는 필드로 거부
 
@@ -460,7 +460,14 @@ go test -race ./...
     },
     {
       "if": {"required": ["kind"], "properties": {"kind": {"const": "handler"}}},
-      "then": {"required": ["entry"], "properties": {"prompt": false, "agent": false, "external": false}}
+      "then": {"required": ["entry"], "properties": {"prompt": false, "external": false}}
+    },
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": {"kind": {"const": "handler"}, "models": {"not": {"type": "array", "minItems": 1, "maxItems": 1}}}
+      },
+      "then": {"properties": {"agent": false}}
     },
     {
       "if": {"required": ["kind"], "properties": {"kind": {"const": "agent"}}},

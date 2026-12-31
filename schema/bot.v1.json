@@ -114,7 +114,14 @@
     },
     {
       "if": {"required": ["kind"], "properties": {"kind": {"const": "handler"}}},
-      "then": {"required": ["entry"], "properties": {"prompt": false, "agent": false, "external": false}}
+      "then": {"required": ["entry"], "properties": {"prompt": false, "external": false}}
+    },
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": {"kind": {"const": "handler"}, "models": {"not": {"type": "array", "minItems": 1, "maxItems": 1}}}
+      },
+      "then": {"properties": {"agent": false}}
     },
     {
       "if": {"required": ["kind"], "properties": {"kind": {"const": "agent"}}},

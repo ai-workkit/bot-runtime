@@ -26,7 +26,9 @@ import (
 	"github.com/ai-workkit/bot-record/record"
 	"github.com/ai-workkit/bot-runtime/botdef"
 	"github.com/ai-workkit/bot-runtime/budget"
+	"github.com/ai-workkit/bot-runtime/handler"
 	"github.com/ai-workkit/bot-runtime/registry"
+	"github.com/ai-workkit/bot-runtime/schema"
 	"github.com/ai-workkit/bot-runtime/task"
 	"github.com/ai-workkit/bot-runtime/worker/declarative/guardproxy"
 )
@@ -36,6 +38,8 @@ const (
 	TaskQueue = "agent"
 	// ActivityName은 워크플로가 부르는 활동 이름이다.
 	ActivityName = "agent.run"
+	// DelegateName은 처리기가 맡긴 일을 실행하는 활동 이름이다. 큐와 옵션은 ActivityName과 같다.
+	DelegateName = "agent.delegate"
 	// DefaultMemoryLimit은 실행 하나의 프로세스 전체가 쓰는 RSS 합의 기본 상한이다.
 	DefaultMemoryLimit = 2 << 30
 	// StopTimeout은 워커가 멈출 때 실행 중인 에이전트를 끝내는 데 주는 시간이다. worker.Options.WorkerStopTimeout에 넣는다.
@@ -58,6 +62,7 @@ const (
 	ErrTypeMemory      = "agent_memory"       // 메모리 상한을 넘김
 	ErrTypeExit        = "agent_exit"         // CLI의 비정상 종료
 	ErrTypeOutput      = "agent_output"       // CLI 출력을 읽지 못하거나 output.v1에 맞지 않음
+	ErrTypeAnswer      = "agent_answer"       // 답이 처리기가 정한 형식에 맞지 않음
 	ErrTypeBudget      = "agent_budget"       // 실행당 토큰 상한을 넘겼거나 앞 시도가 이미 토큰을 씀
 	ErrTypeBudgetStore = "agent_budget_store" // 예산을 예약하지 못해 CLI를 띄우지 않음
 	ErrTypeStopping    = "agent_stopping"     // 워커가 멈추는 중
@@ -148,7 +153,7 @@ func New(c Config) (*Runner, error) {
 	}, nil
 }
 
-// loadBots는 켜져 있는 에이전트형 정의를 읽는다. 정의 하나라도 검사에 걸리면 전부 쓰지 않는다.
+// loadBots는 켜져 있는 정의 가운데 agent가 있는 것을 읽는다. 정의 하나라도 검사에 걸리면 전부 쓰지 않는다.
 func loadBots(dir, policyDir, launcher string) (map[string]bot, error) {
 	defs, invalid, err := botdef.Lint(dir)
 	if err != nil {
@@ -171,7 +176,7 @@ func loadBots(dir, policyDir, launcher string) (map[string]bot, error) {
 	}
 	bots := map[string]bot{}
 	for _, def := range defs {
-		if def.Kind != "agent" || !def.Enabled {
+		if def.Agent == nil || !def.Enabled {
 			continue
 		}
 		for _, name := range def.Tools {
@@ -183,9 +188,11 @@ func loadBots(dir, policyDir, launcher string) (map[string]bot, error) {
 		if err != nil {
 			return nil, err
 		}
-		prompt, err := os.ReadFile(filepath.Join(dir, def.ID, filepath.FromSlash(def.Prompt.File)))
-		if err != nil {
-			return nil, fmt.Errorf("agent: %w", err)
+		var prompt []byte
+		if def.Prompt != nil { // 처리기는 맡길 때마다 글을 넘긴다
+			if prompt, err = os.ReadFile(filepath.Join(dir, def.ID, filepath.FromSlash(def.Prompt.File))); err != nil {
+				return nil, fmt.Errorf("agent: %w", err)
+			}
 		}
 		b := bot{def: def, version: version, prompt: string(prompt), policy: filepath.Join(policyDir, def.Agent.SandboxPolicy+".toml")}
 		address, err := toolProxy(b.policy)
@@ -230,6 +237,7 @@ func toolProxy(policy string) (string, error) {
 // Register는 활동을 워커에 등록한다.
 func (r *Runner) Register(w worker.ActivityRegistry) {
 	w.RegisterActivityWithOptions(r.Run, activity.RegisterOptions{Name: ActivityName})
+	w.RegisterActivityWithOptions(r.Delegate, activity.RegisterOptions{Name: DelegateName})
 }
 
 // Options는 워크플로가 이 활동을 부를 때 쓰는 설정이다.
@@ -254,12 +262,28 @@ func failure(kind string, cause error, format string, args ...any) error {
 	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), kind, cause)
 }
 
-// Run은 작업 하나를 실행한다. 오류 문구는 워크플로 이력에 남으므로 CLI가 쓴 글을 넣지 않는다.
-func (r *Runner) Run(ctx context.Context, t task.Task) (task.Output, error) {
+// request는 CLI에 넘길 글과 답을 받는 방법이다.
+type request struct {
+	prompt string
+	schema string // 답의 JSON Schema. 비면 답이 글이다
+	accept func(answer string) error
+}
+
+// find는 t의 정의를 찾는다. kind가 다른 정의의 작업은 받지 않는다.
+func (r *Runner) find(t task.Task, kind string) (bot, error) {
 	b, ok := r.bots[t.BotID]
-	if !ok || b.version != t.BotVersion {
-		return task.Output{}, temporal.NewApplicationError(
+	if !ok || b.version != t.BotVersion || b.def.Kind != kind {
+		return bot{}, temporal.NewApplicationError(
 			fmt.Sprintf("이 워커에 없는 정의: %s@%s", t.BotID, t.BotVersion), ErrTypeVersion)
+	}
+	return b, nil
+}
+
+// Run은 kind: agent 정의의 작업 하나를 실행한다. 오류 문구는 워크플로 이력에 남으므로 CLI가 쓴 글을 넣지 않는다.
+func (r *Runner) Run(ctx context.Context, t task.Task) (task.Output, error) {
+	b, err := r.find(t, "agent")
+	if err != nil {
+		return task.Output{}, err
 	}
 	input, err := t.Input.Load(ctx, r.bodies)
 	if errors.Is(err, task.ErrNoBodies) {
@@ -272,13 +296,63 @@ func (r *Runner) Run(ctx context.Context, t task.Task) (task.Output, error) {
 	if err != nil {
 		return task.Output{}, failure(ErrTypeTask, nil, "%v", err)
 	}
+	var out task.Output
+	err = r.execute(ctx, t, b, request{prompt: prompt, accept: func(answer string) (err error) {
+		out, err = t.NewOutput(task.Result{
+			Body: answer, ReadOrigins: []string{task.OriginAgentSandbox},
+			// 샌드박스 안의 도구 호출은 볼 수 없고 표준 출력의 기록은 에이전트가 고칠 수 있다. 도구가 없는 정의만 모두 안다
+			EvidenceComplete: b.proxy == nil,
+		})
+		if err != nil {
+			return failure(ErrTypeOutput, nil, "답이 output.v1에 맞지 않음")
+		}
+		return nil
+	}})
+	if err != nil {
+		return task.Output{}, err
+	}
+	return out, nil
+}
+
+// Delegate는 agent가 있는 kind: handler 정의의 처리기가 맡긴 일 하나를 Run과 같은 규칙으로 실행한다.
+func (r *Runner) Delegate(ctx context.Context, t task.Task, j handler.AgentJob) (handler.AgentAnswer, error) {
+	b, err := r.find(t, "handler")
+	if err != nil {
+		return handler.AgentAnswer{}, err
+	}
+	form, err := schema.Compile(j.AnswerSchema)
+	if err != nil { // 스키마는 처리기의 코드에 있는 글이다
+		return handler.AgentAnswer{}, failure(ErrTypeTask, nil, "답의 형식을 쓸 수 없음: %v", err)
+	}
+	var value jsontext.Value
+	err = r.execute(ctx, t, b, request{prompt: j.Prompt, schema: j.AnswerSchema, accept: func(answer string) error {
+		value = jsontext.Value(answer)
+		if len(value) > handler.MaxAnswerBytes {
+			return failure(ErrTypeAnswer, nil, "답이 %d바이트를 넘음", handler.MaxAnswerBytes)
+		}
+		if !value.IsValid() {
+			return failure(ErrTypeAnswer, nil, "답이 JSON이 아님")
+		}
+		if err := schema.Validate(form, value); err != nil { // 오류에는 답의 값과 에이전트가 지은 키가 있다
+			return failure(ErrTypeAnswer, nil, "답이 처리기가 정한 형식에 맞지 않음")
+		}
+		return nil
+	}})
+	if err != nil {
+		return handler.AgentAnswer{}, err
+	}
+	return handler.AgentAnswer{Job: j.Digest(), Value: value}, nil
+}
+
+// execute는 시간 상한을 정하고 span을 남기며 일 하나를 실행한다.
+func (r *Runner) execute(ctx context.Context, t task.Task, b bot, q request) error {
 	limit := min(time.Duration(t.Budget.TimeoutSeconds)*time.Second, time.Until(t.Deadline))
 	if limit <= 0 {
-		return task.Output{}, failure(ErrTypeTimeout, nil, "deadline이 지난 작업")
+		return failure(ErrTypeTimeout, nil, "deadline이 지난 작업")
 	}
 	parent, err := otelrecord.ContextWithTraceParent(ctx, t.TraceParent)
 	if err != nil {
-		return task.Output{}, failure(ErrTypeTask, err, "traceparent를 읽지 못함")
+		return failure(ErrTypeTask, err, "traceparent를 읽지 못함")
 	}
 	// record.Span은 이름과 값 타입만 정하므로 여기서 더한 이름도 bot. 접두사를 따른다
 	_, span := r.tracer.Start(parent, "agent "+b.def.Agent.CLI, trace.WithAttributes(
@@ -287,7 +361,7 @@ func (r *Runner) Run(ctx context.Context, t task.Task) (task.Output, error) {
 	))
 	defer span.End()
 
-	out, err := r.spend(ctx, t, b, prompt, limit, span)
+	err = r.spend(ctx, t, b, q, limit, span)
 	if err != nil {
 		kind := "canceled"
 		if app := (*temporal.ApplicationError)(nil); errors.As(err, &app) {
@@ -295,19 +369,19 @@ func (r *Runner) Run(ctx context.Context, t task.Task) (task.Output, error) {
 		}
 		span.SetStatus(codes.Error, kind)
 	}
-	return out, err
+	return err
 }
 
 // spend는 실행 전체를 호출 하나로 예약하고 CLI를 띄운 뒤 CLI가 알려 준 사용량으로 정산한다. CLI 안의 모델 호출은 볼 수 없다.
-func (r *Runner) spend(ctx context.Context, t task.Task, b bot, prompt string, limit time.Duration, span trace.Span) (out task.Output, err error) {
+func (r *Runner) spend(ctx context.Context, t task.Task, b bot, q request, limit time.Duration, span trace.Span) error {
 	if err := b.checkTools(ctx); err != nil {
-		return task.Output{}, err
+		return err
 	}
 	reserved := false
 	m := b.def.Models[0]
 	// 입력의 크기를 몰라 입력까지 합친 상한을 출력으로 예약한다(rt-budget.md 「예약과 정산」)
 	call := budget.Call{Provider: m.Provider, Model: m.Name, MaxOutputTokens: t.Budget.MaxTokens}
-	err = r.daily.Call(ctx, t.BotID, t.TaskID, call, func(ctx context.Context, granted int64) (*budget.Usage, error) {
+	err := r.daily.Call(ctx, t.BotID, t.TaskID, call, func(ctx context.Context, granted int64) (*budget.Usage, error) {
 		reserved = true
 		if granted < t.Budget.MaxTokens { // 남은 만큼만 쓰게 하는 옵션이 CLI에 없다
 			return new(budget.Usage), failure(ErrTypeBudget, nil, "앞 시도가 토큰을 써서 실행당 상한 %d 가운데 %d만 남음", t.Budget.MaxTokens, granted)
@@ -316,18 +390,12 @@ func (r *Runner) spend(ctx context.Context, t task.Task, b bot, prompt string, l
 		if limit <= 0 {
 			return new(budget.Usage), failure(ErrTypeTimeout, nil, "deadline이 지난 작업")
 		}
-		var usage *budget.Usage
-		var err error
-		out, usage, err = r.run(ctx, t, b, prompt, limit, span)
-		return usage, err
+		return r.run(ctx, t, b, q, limit, span)
 	})
 	if app := (*temporal.ApplicationError)(nil); err != nil && !reserved && ctx.Err() == nil && !errors.As(err, &app) {
 		err = temporal.NewApplicationErrorWithCause("CLI를 띄우기 전에 예산을 예약하지 못함", ErrTypeBudgetStore, err)
 	}
-	if err != nil {
-		return task.Output{}, err
-	}
-	return out, nil
+	return err
 }
 
 // checkTools는 도구 프록시가 정의의 도구만 갖는지 본다. 샌드박스 안의 에이전트는 MCP를 거치지 않고 프록시를 바로 부를 수 있어
@@ -360,22 +428,30 @@ func (b bot) checkTools(ctx context.Context) error {
 }
 
 // run은 CLI를 한 번 띄운다. 사용량이 nil이면 모르는 것이고 0이면 CLI가 실행되지 않은 것이다.
-func (r *Runner) run(ctx context.Context, t task.Task, b bot, prompt string, limit time.Duration, span trace.Span) (task.Output, *budget.Usage, error) {
+func (r *Runner) run(ctx context.Context, t task.Task, b bot, q request, limit time.Duration, span trace.Span) (*budget.Usage, error) {
 	log := activity.GetLogger(ctx)
 	cli := clis[b.def.Agent.CLI]
-	args, err := cli.args(b.def.Models[0], b.mcp)
-	if err != nil {
-		return task.Output{}, new(budget.Usage), failure(ErrTypeInternal, err, "CLI의 인자를 만들지 못함")
-	}
 	dir, err := os.MkdirTemp(r.workDir, "run-")
 	if err != nil {
-		return task.Output{}, new(budget.Usage), failure(ErrTypeInternal, err, "실행 디렉터리를 만들지 못함")
+		return new(budget.Usage), failure(ErrTypeInternal, err, "실행 디렉터리를 만들지 못함")
 	}
 	defer func() {
 		if err := os.RemoveAll(dir); err != nil {
 			log.Error("실행 디렉터리를 지우지 못함", "error", err)
 		}
 	}()
+	var form *answerForm
+	parse := cli.parse
+	if q.schema != "" {
+		form, parse = &answerForm{q.schema, filepath.Join(dir, "answer-schema.json")}, cli.structured
+		if err := os.WriteFile(form.file, []byte(q.schema), 0o600); err != nil {
+			return new(budget.Usage), failure(ErrTypeInternal, err, "답의 형식을 실행 디렉터리에 쓰지 못함")
+		}
+	}
+	args, err := cli.args(b.def.Models[0], b.mcp, form)
+	if err != nil {
+		return new(budget.Usage), failure(ErrTypeInternal, err, "CLI의 인자를 만들지 못함")
+	}
 
 	limited, stopTimer := context.WithTimeoutCause(ctx, limit, errTimeout)
 	defer stopTimer()
@@ -395,7 +471,7 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot, prompt string, lim
 		args:  append([]string{"run", "--policy", b.policy, "--"}, args...),
 		env:   r.env,
 		dir:   dir,
-		stdin: prompt,
+		stdin: q.prompt,
 		limit: r.limit,
 		grace: r.grace,
 	}.run(runCtx, func() { activity.RecordHeartbeat(ctx) })
@@ -414,7 +490,7 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot, prompt string, lim
 	}
 	switch {
 	case err == nil && res.exit == 0:
-		if text, err = cli.parse(res.stdout); err != nil {
+		if text, err = parse(res.stdout); err != nil {
 			err = failure(ErrTypeOutput, nil, "%s의 출력이 정상 결과가 아님", b.def.Agent.CLI)
 		} else if b.mcp != nil && cli.connected != nil && !cli.connected(res.stdout) {
 			err = failure(ErrTypeTool, nil, "%s에 도구 서버가 붙지 않은 채 답함", b.def.Agent.CLI)
@@ -436,27 +512,21 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot, prompt string, lim
 	case errors.Is(err, errMemory):
 		err = failure(ErrTypeMemory, nil, "메모리가 %d바이트를 넘음", r.limit)
 	case errors.Is(err, errStopping):
-		return task.Output{}, nil, temporal.NewApplicationError(errStopping.Error(), ErrTypeStopping)
+		return nil, temporal.NewApplicationError(errStopping.Error(), ErrTypeStopping)
 	case ctx.Err() != nil:
-		return task.Output{}, nil, ctx.Err()
+		return nil, ctx.Err()
 	default:
 		err = failure(ErrTypeInternal, err, "에이전트 프로세스를 관리하지 못함")
+	}
+	if err == nil {
+		err = q.accept(text)
 	}
 	if err != nil {
 		if t.DataScope == "internal" { // 고객 데이터를 다루는 실행의 글은 로그에 남기지 않는다
 			log.Error("에이전트 실행 실패", "error", err, "stdout", tail(res.stdout), "stderr", tail(res.stderr))
 		}
-		return task.Output{}, usage, err
 	}
-	out, err := t.NewOutput(task.Result{
-		Body: text, ReadOrigins: []string{task.OriginAgentSandbox},
-		// 샌드박스 안의 도구 호출은 볼 수 없고 표준 출력의 기록은 에이전트가 고칠 수 있다. 도구가 없는 정의만 모두 안다
-		EvidenceComplete: b.proxy == nil,
-	})
-	if err != nil {
-		return task.Output{}, usage, failure(ErrTypeOutput, nil, "답이 output.v1에 맞지 않음")
-	}
-	return out, usage, nil
+	return usage, err
 }
 
 // total은 입력과 출력의 합이다. 모르면 0이다.

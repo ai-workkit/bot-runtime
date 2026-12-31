@@ -360,6 +360,8 @@ func TestConditionalFields(t *testing.T) {
 		testCase{"temporal+workflow", "temporal", map[string]any{"external/workflow": "o/r/.github/workflows/w.yml"}, []string{"/external/workflow false"}},
 		testCase{"declarative 모델 0개", "declarative", map[string]any{"models": []any{}}, []string{"/models minItems"}},
 		testCase{"agent 모델 2개", "agent", map[string]any{"models": []any{model("a"), model("b")}}, []string{"/models maxItems"}},
+		testCase{"에이전트에 맡기는 처리기", "handler", map[string]any{"agent": agent, "models": []any{model("a")}, "budget/max_tokens_per_run": 1, "budget/max_cost_per_day": 1}, nil},
+		testCase{"모델이 둘인 처리기의 에이전트", "handler", map[string]any{"agent": agent, "models": []any{model("a"), model("b")}, "budget/max_tokens_per_run": 1, "budget/max_cost_per_day": 1}, []string{"/agent false"}},
 		testCase{"모델 없이 토큰", "handler", map[string]any{"budget/max_tokens_per_run": 1}, []string{"/budget/max_tokens_per_run const"}},
 		testCase{"모델 없이 비용", "handler", map[string]any{"budget/max_cost_per_day": 1}, []string{"/budget/max_cost_per_day const"}},
 		testCase{"모델 있는데 토큰 0", "declarative", map[string]any{"budget/max_tokens_per_run": 0}, []string{"/budget/max_tokens_per_run minimum"}},

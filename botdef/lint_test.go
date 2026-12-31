@@ -102,6 +102,12 @@ func TestLint(t *testing.T) {
 		{"agent timeout 30분 통과", func(t *testing.T, dir string) { edit(t, dir, agent, "timeout: 20m", "timeout: 30m") }, nil},
 		{"agent timeout 30분 초과", func(t *testing.T, dir string) { edit(t, dir, agent, "timeout: 20m", "timeout: 1801s") },
 			[]string{agent + " /budget/timeout agent_timeout"}},
+		{"에이전트에 맡기는 처리기의 timeout 30분 초과", func(t *testing.T, dir string) {
+			edit(t, dir, "deploy-verify/bot.yaml", "models: []", "models: [{provider: example-provider, name: m}]\nagent: {cli: codex, sandbox_policy: strict}")
+			edit(t, dir, "deploy-verify/bot.yaml", "max_tokens_per_run: 0", "max_tokens_per_run: 1")
+			edit(t, dir, "deploy-verify/bot.yaml", "max_cost_per_day: 0", "max_cost_per_day: 1")
+			edit(t, dir, "deploy-verify/bot.yaml", "timeout: 15m", "timeout: 31m")
+		}, []string{"deploy-verify/bot.yaml /budget/timeout agent_timeout"}},
 		{"agent가 아니면 30분 넘게 통과", func(t *testing.T, dir string) { edit(t, dir, doc, "timeout: 2m", "timeout: 2h") }, nil},
 		// 예시 합은 7이고 상한도 7이라 통과 쪽은 첫 사례가 확인한다.
 		{"동시 실행 합 초과", func(t *testing.T, dir string) { edit(t, dir, doc, "max_concurrency: 4", "max_concurrency: 5") },
