@@ -70,7 +70,7 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 | 그 밖의 `ApplicationError` | `failure` | 오류 종류 |
 | 그 밖 | `failure` | `unknown` |
 
-- `bot.error_type`도 스키마에 없는 이름
+- `bot.error_type`도 스키마에 없는 이름. 제안의 [단계](rt-task-workflow.md#결정을-기다림)에도 씀
 - 시작 시각은 Temporal의 `WorkflowStartTime`. 대사가 양쪽을 같은 날로 셈
 - 단계의 시각이 실행 밖이면 경계로 옮김. 워커와 Temporal 서버의 시계가 다를 수 있음
 

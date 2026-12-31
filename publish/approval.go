@@ -14,6 +14,7 @@ import (
 
 	"github.com/ai-workkit/bot-approval/signature"
 	"github.com/ai-workkit/bot-record/record"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ai-workkit/bot-runtime/publish/document"
@@ -62,7 +63,7 @@ type Approved struct {
 }
 
 // PublishApproved는 서명된 승인 문서의 리뷰를 PR에 올리고 리뷰 id를 돌려준다.
-// 오류와 함께 돌려준 id의 리뷰는 올라가 있다.
+// 오류와 함께 돌려준 id의 리뷰는 올라가 있다. 올리지 않기로 확정한 거부는 온톨로지에 실패로 남긴다.
 func (p *Publisher) PublishApproved(ctx context.Context, a Approved) (string, error) {
 	now := time.Now
 	if p.now != nil {
@@ -84,44 +85,55 @@ func (p *Publisher) PublishApproved(ctx context.Context, a Approved) (string, er
 	if doc.Action != reviewAction {
 		return "", reject(ruleApproval, "게시기가 실행하지 않는 액션 %s", doc.Action)
 	}
-	def := p.Index.Bot(a.BotID)
-	if def == nil || !slices.Contains(def.Actions, doc.Action) {
-		return "", reject(ruleBot, "봇 %s의 켜진 정의에 %s가 없음", a.BotID, doc.Action)
+	c := claim{key: "proposal:" + doc.ProposalID, nonce: doc.Nonce, botID: a.BotID}
+	target, r, err := p.approvedReview(ctx, a, doc)
+	var id string
+	if err == nil {
+		id, err = p.once(ctx, c, func(ctx context.Context) (string, error) {
+			return p.GitHub.postReview(ctx, target.Repository, target.Number, r)
+		})
 	}
-	// 리뷰는 언제나 PR의 외부 글을 읽은 실행이 낸다.
-	if err := task.CheckApprovers([]string{task.OriginExternalWorker}, doc.Action, doc.ActionTypeVersion, doc.Approvers); err != nil {
-		return "", reject(ruleApproval, "%v", err)
-	}
-	r, err := reviewOf(doc, a.Attachments)
 	if err != nil {
-		return "", err
-	}
-	target, err := p.pullRequest(ctx, a, doc.Target, def.Kind == "external" && def.External.RunsOn == "github_actions")
-	if err != nil {
-		return "", err
-	}
-	text := rules{target: target, maxChars: serviceMax["github"], linkHosts: []string{"github.com"}}
-	if r.Body, err = text.check(r.Body); err != nil {
-		return "", err
-	}
-	for i := range r.Comments {
-		if r.Comments[i].Body, err = text.check(r.Comments[i].Body); err != nil {
-			return "", err
-		}
-	}
-	if err := p.allow(ctx, a.BotID, doc.Approvers); err != nil {
-		return "", err
-	}
-	id, err := p.once(ctx, claim{key: "proposal:" + doc.ProposalID, nonce: doc.Nonce, botID: a.BotID}, func(ctx context.Context) (string, error) {
-		return p.GitHub.postReview(ctx, target.Repository, target.Number, r)
-	})
-	if err != nil {
-		return "", err
+		return "", p.refuse(ctx, verified, c, started, now(), err)
 	}
 	// 다시 읽기에 실패해도 리뷰는 올라가 있다. id가 기록에 없으면 dismiss_review_comment로 철회할 수 없다.
 	runrecord.Set(ctx, record.Span{record.ProposalID: doc.ProposalID, runrecord.ExternalRef: id})
 	readback := p.GitHub.readback(ctx, target.Repository, target.Number, id, r)
 	return id, p.settle(ctx, verified, id, started, now(), readback)
+}
+
+// approvedReview는 서명을 확인한 문서로 올릴 PR과 리뷰를 정한다.
+func (p *Publisher) approvedReview(ctx context.Context, a Approved, doc signature.Payload) (task.Target, review, error) {
+	refused := func(err error) (task.Target, review, error) { return task.Target{}, review{}, err }
+	def := p.Index.Bot(a.BotID)
+	if def == nil || !slices.Contains(def.Actions, doc.Action) {
+		return refused(reject(ruleBot, "봇 %s의 켜진 정의에 %s가 없음", a.BotID, doc.Action))
+	}
+	// 리뷰는 언제나 PR의 외부 글을 읽은 실행이 낸다.
+	if err := task.CheckApprovers([]string{task.OriginExternalWorker}, doc.Action, doc.ActionTypeVersion, doc.Approvers); err != nil {
+		return refused(reject(ruleApproval, "%v", err))
+	}
+	r, err := reviewOf(doc, a.Attachments)
+	if err != nil {
+		return refused(err)
+	}
+	target, err := p.pullRequest(ctx, a, doc.Target, def.Kind == "external" && def.External.RunsOn == "github_actions")
+	if err != nil {
+		return refused(err)
+	}
+	text := rules{target: target, maxChars: serviceMax["github"], linkHosts: []string{"github.com"}}
+	if r.Body, err = text.check(r.Body); err != nil {
+		return refused(err)
+	}
+	for i := range r.Comments {
+		if r.Comments[i].Body, err = text.check(r.Comments[i].Body); err != nil {
+			return refused(err)
+		}
+	}
+	if err := p.allow(ctx, a.BotID, doc.Approvers); err != nil {
+		return refused(err)
+	}
+	return target, r, nil
 }
 
 // envelope는 서명을 확인하기 전의 승인 문서다.
@@ -213,6 +225,9 @@ type ledger interface {
 	Claim(ctx context.Context, c claim) (ref string, fresh bool, err error)
 	Sent(ctx context.Context, c claim, ref string) error
 	Release(ctx context.Context, c claim) error
+	// Refuse는 아무도 차지하지 않은 c를 앞으로도 올리지 않게 막는다. 전에 막았으면 그때의 이유를 준다.
+	// 올렸거나 올렸는지 모르는 게시, 다른 게시가 쓴 nonce면 held가 false다.
+	Refuse(ctx context.Context, c claim, reason string) (first string, held bool, err error)
 }
 
 // once는 c를 먼저 차지한 때만 post를 부른다. 올라가지 않은 것이 확실한 실패일 때만 자리를 돌려놓는다.
@@ -256,7 +271,7 @@ func OpenOnce(ctx context.Context, connString string) (*Once, error) {
 	if err != nil {
 		return nil, fmt.Errorf("publish: 연결 설정: %w", err)
 	}
-	if _, err := pool.Exec(ctx, "SELECT key, nonce, bot_id, external_ref, sent_at FROM publication LIMIT 0"); err != nil {
+	if _, err := pool.Exec(ctx, "SELECT key, nonce, bot_id, external_ref, sent_at, refused FROM publication LIMIT 0"); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("publish: 게시 기록 표: %w", err)
 	}
@@ -276,17 +291,36 @@ func (o *Once) Claim(ctx context.Context, c claim) (ref string, fresh bool, err 
 	if tag.RowsAffected() == 1 {
 		return "", true, nil
 	}
-	var key string
+	var key, refused string
 	err = o.pool.QueryRow(ctx, `
-SELECT key, coalesce(external_ref, '') FROM publication
- WHERE key = $1 OR nonce = nullif($2, '') ORDER BY key = $1 DESC LIMIT 1`, c.key, c.nonce).Scan(&key, &ref)
+SELECT key, coalesce(external_ref, ''), coalesce(refused, '') FROM publication
+ WHERE key = $1 OR nonce = nullif($2, '') ORDER BY key = $1 DESC LIMIT 1`, c.key, c.nonce).Scan(&key, &ref, &refused)
 	if err != nil { // 그 사이 다른 시도가 행을 지웠어도 여기로 온다. 다시 시도하면 차지한다
 		return "", false, fmt.Errorf("publish: 게시 기록 읽기: %w", err)
 	}
-	if key != c.key {
+	switch {
+	case key != c.key:
 		return "", false, reject(ruleApproval, "이미 쓴 nonce")
+	case refused != "":
+		return "", false, reject(ruleApproval, "올리지 않기로 남긴 제안: %s", refused)
 	}
 	return ref, false, nil
+}
+
+// Refuse는 올리지 않는다는 행을 넣는다. 승인된 게시에만 쓴다.
+func (o *Once) Refuse(ctx context.Context, c claim, reason string) (first string, held bool, err error) {
+	if _, err := o.pool.Exec(ctx, "INSERT INTO publication (key, nonce, bot_id, refused) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+		c.key, c.nonce, c.botID, reason); err != nil {
+		return "", false, fmt.Errorf("publish: 게시 막기: %w", err)
+	}
+	err = o.pool.QueryRow(ctx, "SELECT refused FROM publication WHERE key = $1 AND nonce = $2 AND refused IS NOT NULL", c.key, c.nonce).Scan(&first)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", false, nil
+	case err != nil:
+		return "", false, fmt.Errorf("publish: 게시 기록 읽기: %w", err)
+	}
+	return first, true, nil
 }
 
 // Sent는 올린 글의 id를 남긴다.

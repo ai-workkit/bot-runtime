@@ -162,6 +162,8 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 | 읽지 못함, 차단, 취소 | `decision_*`, `bot_blocked`, `canceled` | 제안을 냈을 때의 값 |
 
 - 앞에서 실패한 실행(다른 제안의 거부, 제출이나 답 게시 실패)도 접수된 제안은 끝까지 기다려 결과를 기록함. 오류는 앞의 것
+- 제안마다 실패한 종류를 그 제안의 단계에 `bot.error_type`으로 남김. 답 게시가 먼저 실패해도 리뷰가 올라갔는지 모른다는 사실(`publish_unknown`)이 남음. 오류의 글은 넣지 않고, 이름의 형식이 아니면 `unknown`
+- 승인 카드가 확실히 거부돼 아무도 승인할 수 없는 제안도 기한까지 기다림. 그동안 실패가 기록되지 않고 예약 봇은 다음 예약을 건너뜀
 - 실행 기록은 기다림이 끝난 뒤에 남음. `bot.latency_ms`에 기다린 시간이 들어감
 - 예약 봇이 승인을 기다리는 동안에는 [겹침 규칙](rt-schedule.md)이 다음 예약을 건너뜀. 길어도 제안의 기한에 15분을 더한 시간
 - 5초, 1.2배, 1분, 5분, 10분은 설계 값이고 측정값이 아님
@@ -176,6 +178,7 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 
 - 기한까지 문서가 없으면 올리지 않고 `proposal_closed`. 이미 `executed`면 올리지 않고 성공
 - 상태를 `approved`로 읽은 것만으로 올리지 않음. 게시기가 문서의 서명, 기한, 대상, 첨부를 다시 확인하고 제안마다 한 번만 올림
+- 올리지 않기로 확정하면 게시기가 온톨로지에 실패로 남김. 남기지 못하는 때는 [게시 계약](rt-publish.md#온톨로지의-execution)에 있음
 - 첨부는 이어진 실행에도 넘김. 넘기는 상태가 128KiB를 넘으면 `continue_state`로 실패함
 - 액션 목록(`registry/actions.json`)이 이 액션의 제안을 `review-bot`에만 허용함. 지금 그 봇은 GitHub Actions에서 돌아 이 길을 지나지 않음
 
@@ -349,6 +352,7 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 | 앞에서 실패해도 접수된 제안을 기다림, 여럿을 함께 기다림 | `TestRun_WaitsAfterFailure`, `TestRun_WaitsTogether` |
 | 넘긴 뒤 제안을 다시 내지 않고 결정을 기다림 | `TestRun_ContinuesWithProposals` |
 | 다시 읽는 횟수가 이력에 남지 않음 | `TestTask_RecordsHistory`(통합) |
+| 앞의 오류로 끝난 실행에도 제안마다의 실패 종류가 남음 | `TestRun_KeepsReviewFailure`, `TestRun_ReviewAmongProposals` |
 | 승인된 리뷰를 문서 없이 넘기고 올림, 올린 리뷰의 id를 실패해도 남김 | `TestRun_PostsApprovedReview`, `TestRun_ReviewNotPosted`, `TestRun_ReviewAmongProposals`, `TestTask_PostsApprovedReview`(통합) |
 | 기다리지 않던 실행의 이력을 재생함 | `TestRun_ReplaysHistory` |
 | 전용 워커의 `slot_lost` 뒤 자리를 다시 얻어 부름 | `TestRun_ExternalSlotLost` |

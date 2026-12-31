@@ -3,7 +3,9 @@ package workflow
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -314,6 +316,39 @@ func TestRun_ReviewNotPosted(t *testing.T) {
 	}
 }
 
+// 답 게시가 먼저 실패해도 리뷰가 올라갔는지 모른다는 사실이 그 제안의 단계에 남는다. 실행의 오류는 앞의 것이다.
+func TestRun_KeepsReviewFailure(t *testing.T) {
+	stop := temporal.NewNonRetryableApplicationError("실패", "stopped", nil)
+	for name, c := range map[string]struct {
+		review error
+		kind   any
+	}{
+		"올라갔는지 모름":   {temporal.NewNonRetryableApplicationError("비밀 본문", publish.ErrTypeUnknown, nil, runrecord.Partial{}), publish.ErrTypeUnknown},
+		"정해진 이름이 아님": {temporal.NewNonRetryableApplicationError("비밀 본문", "비밀 본문", nil), "unknown"},
+		"올림":         {nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			j := job("deploy-verify")
+			h := newHarness(t, j)
+			h.reviews(t)
+			h.publish = func(context.Context) (publish.Receipt, error) { return publish.Receipt{}, stop }
+			h.review = func(publish.Approved) (publish.Receipt, error) { return publish.Receipt{}, c.review }
+			if err := h.run(&j, State{}); errType(err) != "stopped" {
+				t.Errorf("오류 %v", err)
+			}
+			steps, run := h.steps(), h.record(t)
+			if len(steps) != 1 || steps[0][record.ProposalID] != "p-1" || steps[0][runrecord.ErrorType] != c.kind || run[runrecord.ErrorType] != "stopped" {
+				t.Errorf("단계 %v, 기록 %v", steps, run)
+			}
+			for _, attrs := range append(steps, run) {
+				if strings.Contains(fmt.Sprint(attrs), "비밀") {
+					t.Errorf("오류의 글이 기록에 있음: %v", attrs)
+				}
+			}
+		})
+	}
+}
+
 // 여러 제안의 리뷰 id는 그 제안의 단계에 남는다. 먼저 난 다른 오류로 끝나도 같다.
 func TestRun_ReviewAmongProposals(t *testing.T) {
 	j := job("deploy-verify")
@@ -345,7 +380,8 @@ func TestRun_ReviewAmongProposals(t *testing.T) {
 		t.Errorf("오류 %v", err)
 	}
 	steps := h.steps()
-	if len(steps) != 2 || steps[0][runrecord.ExternalRef] != nil || steps[1][record.ProposalID] != "p-1" || steps[1][runrecord.ExternalRef] != "901" {
+	if len(steps) != 2 || steps[0][runrecord.ExternalRef] != nil || steps[1][record.ProposalID] != "p-1" || steps[1][runrecord.ExternalRef] != "901" ||
+		steps[0][runrecord.ErrorType] != ErrTypeNotApproved || steps[1][runrecord.ErrorType] != publish.ErrTypeUnconfirmed {
 		t.Errorf("단계 %v", steps)
 	}
 }

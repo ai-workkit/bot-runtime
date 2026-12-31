@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 	"strings"
 	"time"
 
@@ -106,13 +107,16 @@ func settle(ctx workflow.Context, t task.Task, made []proposal, part jsontext.Va
 	waiting.Wait(ctx)
 	var run record.Run
 	for i, p := range made {
+		if failed[i] != nil { // 실행의 오류는 앞의 것 하나라, 올라갔는지 모르는 리뷰가 가려지지 않게 단계에도 남긴다
+			p.Step.Attrs[runrecord.ErrorType] = failureKind(failed[i])
+		}
 		run.Steps = append(run.Steps, p.Step)
 		if err == nil {
 			err = failed[i]
 		}
 	}
 	if len(made) == 1 { // 여럿이면 실행의 속성 하나가 어느 제안의 것인지 알 수 없다
-		run.Attrs = made[0].Step.Attrs
+		run.Attrs = made[0].Step.Attrs // 오류 종류는 runrecord.Execute가 실행의 것으로 바꾼다
 	}
 	data, merge := json.Marshal(run)
 	if merge == nil {
@@ -184,6 +188,16 @@ func (p *proposal) publish(ctx workflow.Context, t task.Task) error {
 		return failure(runrecord.ErrType, "제안 %s의 리뷰를 올린 기록을 읽지 못함: %v", p.Waiting.ProposalID, unread)
 	}
 	return err
+}
+
+var failureKindRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
+// failureKind는 단계에 남기는 오류 종류다. 이름의 형식이 아니면 옮기지 않는다.
+func failureKind(err error) string {
+	if _, kind := runrecord.Outcome(err); failureKindRE.MatchString(kind) {
+		return kind
+	}
+	return "unknown"
 }
 
 // approvalStatus는 온톨로지의 제안 상태를 bot.approval_status로 바꾼다. 없는 상태는 승인됐는지 알 수 없어 적지 않는다.

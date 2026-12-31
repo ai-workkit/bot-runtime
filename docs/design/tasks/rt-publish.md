@@ -2,7 +2,7 @@
 
 - 작업: `rt.publish.impl`(#28), 방의 공개 범위 확인(#34, #178), 리뷰 id의 기록(#78)
 - 앞 계약: [작업 메시지 task.v1과 output.v1](rt-task.md), [트리거 라우팅](rt-route.md), [무승인 동작 권한 회수](rt-killswitch.md#무승인-동작-권한-회수), [외부로 나가는 HTTP](rt-egress.md), [페이로드 암호화](rt-codec.md), [승인 문서 v2](https://github.com/ai-workkit/bot-approval)
-- 코드: `publish/`, `cmd/publisher/main.go`, `migrations/0009_publication.sql`, `migrations/0012_notice_grants.sql`
+- 코드: `publish/`, `cmd/publisher/main.go`, `migrations/0009_publication.sql`, `migrations/0015_publication_refused.sql`, `migrations/0012_notice_grants.sql`
 - 승인 카드의 화면과 버튼 값: bot-approval의 [게이트 API](https://github.com/ai-workkit/bot-approval/blob/main/docs/gate-api.md)와 `card` 패키지
 
 ## 범위 밖
@@ -233,19 +233,38 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 
 ### 온톨로지의 Execution
 
-다시 읽기까지 끝난 리뷰는 게시기가 온톨로지의 `POST /v1/proposals/{id}/executions`(ontology `docs/design/proposals.md`)에 보냄. 온톨로지가 `Execution` 객체를 만들고, `review_of_pr` 규칙이 그 `external_ref`로 되돌릴 리뷰를 찾음
+다시 읽기까지 끝난 리뷰와 올리지 않기로 확정한 리뷰는 게시기가 온톨로지의 `POST /v1/proposals/{id}/executions`(ontology `docs/design/proposals.md`)에 보냄. 온톨로지가 `Execution` 객체를 만들고, `review_of_pr` 규칙이 그 `external_ref`로 되돌릴 리뷰를 찾음
 
-| 다시 읽은 결과 | 보내는 값 |
+| 게시의 결과 | 보내는 값 |
 |---|---|
-| 보낸 것과 같음 | `succeeded`, `readback_ok` |
-| 다름 | `failed`, `readback_mismatch`. 활동은 그대로 `publish_readback`으로 끝남 |
-| 읽지 못함, 올리지 못함, 올렸는지 모름 | 보내지 않음. 확정하지 못한 실행임 |
+| 다시 읽은 것이 보낸 것과 같음 | `succeeded`, `readback_ok` |
+| 다시 읽은 것이 다름 | `failed`, `readback_mismatch`. 활동은 그대로 `publish_readback`으로 끝남 |
+| 서명을 확인한 뒤의 거부(`publish_rejected`) | `failed`, `publish_<규칙>`. 활동은 그대로 `publish_rejected`로 끝남 |
+| GitHub이 거부해 올라가지 않음(`publish_refused`) | `failed`, `publish_refused` |
+| 올렸는지 모름, 다시 읽지 못함, 다시 시도할 실패 | 보내지 않음. 확정하지 못한 실행임 |
 
-- `external_ref`는 리뷰 id, `nonce`와 `key_id`는 검증한 승인 문서의 값, `executor_version`은 `PUBLISHER_BUILD_ID`
+- `<규칙>`은 `bot`, `place`, `revoked`, `approval`, `attachment`, `secret`, `encoded`, `length`, `residue`. 온톨로지는 이유의 형식만 봄. `readback_`으로 시작하는 이유는 온콜을 부르므로 쓰지 않음
+- `external_ref`는 리뷰 id. 올리지 않았으면 빈 값. `nonce`와 `key_id`는 검증한 승인 문서의 값, `executor_version`은 `PUBLISHER_BUILD_ID`
 - 정의의 실행기인 `publisher` 이름으로 서명함. 방의 공개 범위를 묻는 `bot-runtime` 키로는 온톨로지가 받지 않음
 - 연결 실패, 5xx, 429는 다시 시도함. 리뷰는 다시 올리지 않고 다시 읽은 뒤 결과만 보냄. 온톨로지는 같은 `nonce`, 결과, id를 한 번만 기록함
 - 끝내 남기지 못하면 `publish_unrecorded`. 문구에 리뷰 id, 다시 읽은 결과, 온톨로지의 오류 코드가 있음. 기다리는 사이 승인이 만료되면 `publish_unconfirmed`로 끝남
 - 키가 없는 게시기는 보내지 않고 시작할 때 경고를 남김
+
+올리지 않은 것을 남기는 이유와 순서
+
+- 온톨로지는 `approved`인 제안을 기한 없이 세고 PR 하나에 끝나지 않은 제안을 하나만 받음. 남기지 않으면 그 PR의 다음 리뷰 제안이 계속 거부됨
+- 남기기 전에 `publication`에 `refused` 행을 넣어 게시를 막음. 결과를 보내다 실패해 다시 시도하는 사이 차단이 풀려도 올리지 않고 같은 결과만 다시 보냄. 온톨로지가 `failed`로 끝낸 제안의 리뷰가 올라가는 것을 막음
+- 이미 올렸거나 올렸는지 모르는 제안은 행이 있어 막지 못하고, 실패로 남기지도 않음
+- 남기지 못하면 종류는 거부의 것 그대로이고 연결 실패, 5xx, 429만 다시 시도함. 문구에 온톨로지의 오류 코드가 붙음
+- 한 번 막은 제안은 까닭을 고쳐도 올릴 수 없음. 새로 제안해야 함
+
+그래도 `approved`로 남는 제안
+
+- 승인 문서를 받지 못했거나 서명이나 기한이 틀림. `nonce`를 믿을 수 없어 보낼 수 없음
+- 게시기에 온톨로지의 `publisher` 키가 없음. 올린 리뷰도 같음
+- 올렸는지 모르거나 다시 읽지 못함, 여섯 번을 다시 시도해도 보내지 못함(속도 제한, DB나 온톨로지 장애)
+- 문서를 기다리는 동안 봇이 차단되거나 실행이 취소됨. `publish.approved`를 부르지 않음
+- 이런 제안이 있는 PR의 다음 리뷰 제안은 온톨로지가 `limit:per_target_open_proposals`로 거부함. 온톨로지에 만료를 기록하는 쪽이 생길 때까지 사람이 정리해야 함
 
 ## 한 번만 올리기
 
@@ -257,20 +276,21 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 | 올림 | `external_ref`와 `sent_at`을 채움 | 보내지 않고 같은 `Ref`를 돌려줌. 리뷰는 다시 읽기만 함 |
 | 리뷰를 올렸지만 다시 읽지 못함(4xx, 5xx, 연결 실패) | 위와 같음 | 위와 같음. 다시 시도하는 실패는 아래 「다시 읽기의 실패」 |
 | 보내지 않은 것이 확실함(보내기의 연결 실패, 속도 제한, 4xx, `audience` 거부) | 지움 | 다시 보낼 수 있음 |
+| 승인된 리뷰를 올리지 않기로 확정함(서명을 확인한 뒤의 거부, 다시 시도하지 않는 4xx) | `refused`에 이유를 채움 | 올리지 않음. `publish_rejected` |
 | 모름(보내기의 5xx, 응답 끊김, 도중에 죽음, 기록 실패) | `external_ref`가 빈 채로 남김 | `publish_unknown` |
 
 - 결과를 모르는 행은 방이나 PR을 보고 정리함. 올라가 있으면 `external_ref`와 `sent_at`을 채우고, 없으면 행을 지운 뒤 활동을 다시 부름
 
 ```sql
-SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND claimed_at < now() - interval '10 minutes';
+SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND refused IS NULL AND claimed_at < now() - interval '10 minutes';
 ```
 
 ## 오류
 
 | 종류 | 뜻 | 재시도 |
 |---|---|---|
-| `publish_rejected` | 검사에 걸림. 문구에 규칙 이름이 있음 | 안 함 |
-| `publish_refused` | Slack이나 GitHub이 보내기를 거부함(권한 없음, 없는 방, diff 밖의 줄). 올라간 것이 없음 | 안 함 |
+| `publish_rejected` | 검사에 걸림. 문구에 규칙 이름이 있음 | 안 함. 승인된 리뷰는 결과를 온톨로지에 남길 때까지 함 |
+| `publish_refused` | Slack이나 GitHub이 보내기를 거부함(권한 없음, 없는 방, diff 밖의 줄). 올라간 것이 없음 | 위와 같음 |
 | `publish_not_sent` | 보내지 못함. 속도 제한 포함 | 함 |
 | `publish_unknown` | 올라갔는지 모름 | 안 함 |
 | `publish_readback` | 올린 리뷰가 보낸 것과 다름 | 안 함 |
@@ -350,6 +370,8 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | 올린 리뷰의 id를 실행 기록에 남김. 다시 읽기에 실패한 실행도 같음 | `TestPublishApproved_RecordsReviewID` |
 | 온톨로지에 남긴 id가 올린 리뷰의 id와 같음. 확정한 결과만 보냄, 남기지 못하면 성공으로 끝내지 않음 | `TestExecutions_ReviewID`, `TestExecutions_OnlySettled`, `TestExecutions_Failures`, `TestExecutions_MismatchRetried`, `TestNewExecutions`, `TestExecutions`(`cmd/publisher`) |
 | 다시 읽기 | `TestGitHub_Readback`, `TestPublishApproved_ReadbackMismatch` |
+| 올리지 않은 것을 실패로 남기고, 남긴 뒤에는 까닭이 없어져도 올리지 않음 | `TestExecutions_Refused`, `TestExecutions_RefusedRetried`, `TestOnce_Refuse`(통합) |
+| 올라갔는지 모르거나 다시 시도할 실패를 실패로 남기지 않음 | `TestExecutions_NotRefused`, `TestExecutions_OnlySettled`, `TestRefusalOf_Unknown` |
 | 다시 읽기의 실패를 보내기의 거부와 나눔 | `TestPublishApproved_ReadbackFailure`, `TestPublishApproved_ReadbackRecovers`, `TestPublishApproved_PostRefused` |
 | 올린 뒤의 시도가 막혀도 리뷰 id를 남김 | `TestPublishApproved_BlockedAfterPost`, `TestPublishApproved_HeartbeatTemporal`(통합) |
 | 속도 제한 | `TestSlack_Failures`, `TestGitHub_Failures`, `TestActivities_ErrorTypes` |
