@@ -328,6 +328,7 @@ func TestRun_WorkflowModeRejects(t *testing.T) {
 	for _, name := range []string{
 		modelKeyFile, toolProxy, "AGENT_LAUNCHER", "AGENT_POLICY_DIR", "AGENT_WORK_DIR", "AGENT_PASS_ENV",
 		"AGENT_MEMORY_LIMIT_BYTES", "AGENT_MAX_CONCURRENT", "PUBLISHER_SLACK_TOKEN_FILES", "PUBLISHER_GITHUB_TOKEN_FILE",
+		"DISPATCHER_WLTOKEN_KEY_FILE",
 	} {
 		cases[name] = struct{ key, value, want string }{name, "x", name}
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 	_ "time/tzdata" // 시간대 DB가 없는 이미지에서도 schedule의 timezone을 확인한다
 
+	"github.com/ai-workkit/bot-runtime/codec"
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/inbox"
 )
@@ -32,6 +33,7 @@ block은 새 실행(start)이나 사람 승인이 없는 게시와 쓰기(unappr
 cancel은 진행 중인 실행을 취소한다. 새 실행은 막지 않는다.
 run과 cancel은 환경 변수 TEMPORAL_ADDRESS, TEMPORAL_NAMESPACE, TEMPORAL_CODEC_KEYRING_FILE이 필요하다.
 봇 id 자리에 '*'를 적으면 모든 봇이다.
+run은 DISPATCHER_ONTOLOGY_URL과 DISPATCHER_WLTOKEN_KEY_FILE이 있으면 봇의 제안을 온톨로지에 낸다. 인증서의 CA는 DISPATCHER_ONTOLOGY_CA_FILE로 준다.
 run은 SDK 지표를 DISPATCHER_METRICS_ADDRESS(기본 0.0.0.0:9090)의 /metrics에 낸다.
 DB 접속 문자열은 환경 변수 DATABASE_URL로 받는다.
 `
@@ -149,7 +151,11 @@ func operate(ctx context.Context, command string, v map[string]string, databaseU
 }
 
 func cancelRuns(ctx context.Context, blocks *dispatch.Blocks, v map[string]string, log *slog.Logger) error {
-	c, err := dial(ctx, log, nil) // 한 번 하고 끝나는 명령은 지표 주소를 열지 않는다. run과 같은 컨테이너에서 돌면 주소가 겹친다
+	payloads, err := codec.Load(os.Getenv(codec.KeyringFileEnv))
+	if err != nil {
+		return err
+	}
+	c, err := dial(ctx, payloads, log, nil) // 한 번 하고 끝나는 명령은 지표 주소를 열지 않는다. run과 같은 컨테이너에서 돌면 주소가 겹친다
 	if err != nil {
 		return err
 	}

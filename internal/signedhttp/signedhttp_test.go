@@ -17,7 +17,7 @@ func TestNew_WithoutProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.client.Transport.(*http.Transport).Proxy != nil {
+	if c.endpoint.client.Transport.(*http.Transport).Proxy != nil {
 		t.Error("사내 서비스를 아웃바운드 프록시로 부름")
 	}
 }

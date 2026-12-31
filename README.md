@@ -60,7 +60,8 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `claim/` | 128KiB를 넘는 값을 암호화해 객체 저장소에 쓰고 참조로 바꾸기, 해시를 확인하는 읽기, 보관 기간이 지난 객체 정리([계약](docs/design/tasks/rt-claim.md)) | 있음. 부르는 활동과 정리를 주기적으로 부르는 프로세스는 계획 |
 | `testdata/codec/` | 다른 언어 구현이 받아 가는 페이로드 암호화 테스트 벡터 | 있음 |
 | `testdata/external/` | 전용 작업 큐 워커(ui-qa)의 활동 인자·결과·오류 골든 벡터와 옮길 정의([계약](docs/design/tasks/rt-uiqa.md)) | 있음. 워커 코드는 ui-qa 저장소에 두며 계획 |
-| `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 토큰을 발급하는 프로세스는 계획 |
+| `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 디스패처가 제안을 낼 때 발급. 질의 토큰을 발급하는 프로세스는 계획 |
+| `propose/` | 처리기의 제안을 디스패처가 봇의 토큰으로 온톨로지 제안 API에 내는 활동([계약](docs/design/tasks/rt-propose.md)) | 있음. 워크플로가 부르는 일과 승인 대기는 계획 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 관문이 정리를 6시간마다 부름 |
 | `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에, 워커와 평가가 모델에, 게시기가 Slack과 GitHub에 씀 |
 | `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)), 봇 차단과 실행 취소([계약](docs/design/tasks/rt-killswitch.md)) | 있음. 시작한 실행은 `workflow/`의 `task.v1`이 받음 |
@@ -77,7 +78,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `publish/`, `cmd/publisher/` | 출력 검사, Slack 글·GitHub 댓글, 승인 카드와 승인된 리뷰의 게시, 예산 알림과 버튼 결과([계약](docs/design/tasks/rt-publish.md), [게시기](#게시기)) | 있음. 승인 카드와 승인된 리뷰를 부르는 흐름은 계획 |
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
-| `internal/signedhttp/` | 승인 게이트와 온톨로지에 서명한 요청을 보내는 클라이언트 | 있음. 관문과 게시기가 씀 |
+| `internal/signedhttp/` | 승인 게이트와 온톨로지에 요청을 보내는 클라이언트 | 있음. 관문, 게시기, 디스패처가 씀 |
 | `internal/sdkmetrics/` | 워커, 디스패처, 게시기의 Temporal SDK 지표를 `/metrics`로 내기 | 있음 |
 | `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
 
@@ -215,6 +216,7 @@ DATABASE_URL=<접속 문자열> TEMPORAL_ADDRESS=<호스트:포트> TEMPORAL_NAM
 - `run`은 [SDK 지표](docs/design/tasks/rt-queues.md#큐-대기-시간)를 `DISPATCHER_METRICS_ADDRESS`(기본 `0.0.0.0:9090`)의 `/metrics`로 낸다. 주소를 열지 못하면 시작하지 않는다. 같은 호스트에서 워커나 게시기를 함께 띄우면 주소를 다르게 준다. `cancel`은 지표 주소를 열지 않는다
 - `SIGTERM`을 받으면 새 작업을 받지 않고, 받은 예약 작업을 10초까지 끝낸 뒤 종료 코드 0으로 끝난다. 예약 실행에 작업을 주는 워커가 되살아날 수 없는 오류로 멈추면 종료 코드 1로 끝난다
 - 네임스페이스에 정의가 다른 디스패처를 함께 띄우지 않는다. 서로의 예약을 지운다
+- `DISPATCHER_ONTOLOGY_URL`과 `DISPATCHER_WLTOKEN_KEY_FILE`이 있으면 봇의 제안을 온톨로지에 낸다. 비면 제안을 낸 실행만 실패한다. 값은 [제안 제출 계약](docs/design/tasks/rt-propose.md#디스패처-설정)에 있다
 - 규칙은 [시작 계약](docs/design/tasks/rt-wfid.md#dispatcher-run)과 [예약 계약](docs/design/tasks/rt-schedule.md)에 있다
 
 ## 라우팅 미리 보기
@@ -379,8 +381,8 @@ go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontol
 | 관문 → 디스패처 | Postgres `inbox` 행, `event.v1` | 관문 언어(ADR-0001 다시 볼 조건 1) |
 | 디스패처 → 워커 | Temporal 작업 큐, `task.v1` JSON | 워커 언어(ui-qa는 TypeScript) |
 | 워커 → 게시기 | `output.v1` JSON | 게시기 구현 |
-| 워커 → 온톨로지 API | `wltoken.v1` JWT | 검증 구현. `testdata/wltoken/vectors.json`과 같은 판정을 냄. 정규형이 아닌 base64url 조각과 중복 claim은 거부([지킬 것](docs/design/tasks/rt-wltoken.md#ontology가-지킬-것)) |
-| 워커 → 승인·실행 | `ProposedAction` → 온톨로지 제안 API, 승인 문서 v2, bot-guard CLI·stdio | 없음(ontology `action_type.v1`과 승인 문서 v2를 따름) |
+| 워커, 디스패처 → 온톨로지 API | `wltoken.v1` JWT | 검증 구현. `testdata/wltoken/vectors.json`과 같은 판정을 냄. 정규형이 아닌 base64url 조각과 중복 claim은 거부([지킬 것](docs/design/tasks/rt-wltoken.md#ontology가-지킬-것)) |
+| 워커 → 승인·실행 | `ProposedAction` → 디스패처 → 온톨로지 제안 API, 승인 문서 v2, bot-guard CLI·stdio | 없음(ontology `action_type.v1`과 승인 문서 v2를 따름) |
 
 - 필드 추가만 하위 호환이다. 삭제·의미 변경은 스키마 버전을 올린다
 - Go 타입을 경계 너머로 공유하지 않는다. 다른 언어 구현은 JSON Schema만 보고 짠다
@@ -508,7 +510,8 @@ make itest
 - 확인: 워크로드 토큰의 만료, 대상, `alg` 고정, 다른 봇 거부, 사슬 확인을 하나씩 빼면 테스트가 실패. 봇이 부른 실행의 토큰과 `record.Run`의 사슬이 같음
 - 확인: `testdata/wltoken/vectors.json` 75개를 Node 22의 jose 6.3.1과 Ajv 8.20.0으로 실행한 판정이 Go와 같음. jose만으로는 다름. 세 조각의 base64url 정규형 확인을 빼면 6개, 중복 claim 확인을 빼면 3개가 `ok`로 바뀜. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 확인: OpenSSL 3.6.5와 LibreSSL 3.3.6으로 [키 만들기](docs/design/tasks/rt-wltoken.md#키) 명령을 실행한 키를 읽음
-- 못 함: 토큰을 발급하는 Temporal 활동(ai-workkit/bot-runtime#29), 온톨로지 API의 검증(ai-workkit/ontology#25)
+- 확인: 디스패처가 Temporal 실행 기록에서 이벤트, 이어진 실행, 예약 실행의 작업을 읽어 토큰을 만들고 가짜 제안 API에 냄. 암호화한 실제 Temporal 이력에서 실행. 정의에 없는 액션, 거부, 응답 없음, 카드 대조의 안전장치를 하나씩 빼면 테스트가 실패
+- 못 함: 실제 온톨로지 API와 승인 게이트로 제안 제출, 질의 토큰의 발급
 - 확인: Go와 TypeScript SDK가 쓴 `testdata/external` 벡터를 Go가 읽음. 코덱의 추가 인증 데이터를 바꾸거나 벡터의 게시 대상, 출처, 기록 속성을 고치면 테스트가 실패
 - 확인: 저장소 밖 시제품으로 TypeScript 워커가 Temporal 개발 서버에서 `task.v1`을 받아 `output.v1`과 `record.Run`을 돌려줌. 임대 갱신, 자리 상실, 재시도, 시간 상한 포함
 - 못 함: ui-qa 저장소의 실제 TypeScript 워커와 대사(ai-workkit/bot-runtime#40)

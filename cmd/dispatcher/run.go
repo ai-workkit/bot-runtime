@@ -26,10 +26,10 @@ import (
 const (
 	syncEvery   = time.Minute      // 정의를 고친 뒤 예약에 반영될 때까지는 여기에 reloadEvery를 더한 시간이다
 	syncTimeout = 5 * time.Minute  // 응답 없는 서버를 끝없이 기다리지 않는다
-	stopTimeout = 10 * time.Second // 예약 실행의 작업을 만드는 활동 하나의 상한과 같다
+	stopTimeout = 10 * time.Second // 예약 실행의 작업을 만드는 활동 하나의 상한과 같다. 끊긴 제안은 다른 디스패처가 다시 낸다
 )
 
-// dispatchEvents는 ctx가 끝날 때까지 이벤트로 워크플로를 시작하고, 예약을 정의에 맞추고, 예약 실행에 작업을 준다.
+// dispatchEvents는 ctx가 끝날 때까지 이벤트로 워크플로를 시작하고, 예약을 정의에 맞추고, 예약 실행에 작업을 주고, 실행의 제안을 낸다.
 // 셋 중 하나라도 끝나면 나머지를 멈추고 오류를 돌려준다. 일부만 도는 프로세스는 밖에서 살아 있는 것으로 보인다.
 func dispatchEvents(ctx context.Context, bots, settings, databaseURL string, log *slog.Logger) error {
 	files, err := dispatch.OpenDefinitions(bots, settings)
@@ -42,7 +42,11 @@ func dispatchEvents(ctx context.Context, bots, settings, databaseURL string, log
 		return fmt.Errorf("%s: %w", metricsAddress, err)
 	}
 	defer stopMetrics()
-	c, err := dial(ctx, log, metrics)
+	payloads, err := codec.Load(os.Getenv(codec.KeyringFileEnv))
+	if err != nil {
+		return err
+	}
+	c, err := dial(ctx, payloads, log, metrics)
 	if err != nil {
 		return err
 	}
@@ -57,6 +61,10 @@ func dispatchEvents(ctx context.Context, bots, settings, databaseURL string, log
 		return err
 	}
 	defer blocks.Close()
+	proposals, err := submitter(os.Getenv, c, payloads, defs, blocks)
+	if err != nil {
+		return err
+	}
 
 	var index *dispatch.Index // 큐는 페이지를 나눈 색인에서 찾는다
 	events := &dispatch.Dispatcher{
@@ -72,6 +80,7 @@ func dispatchEvents(ctx context.Context, bots, settings, databaseURL string, log
 	})
 	tasks := worker.New(c, schedule.TaskQueue, worker.Options{DisableWorkflowWorker: true, WorkerStopTimeout: stopTimeout})
 	schedules.Register(tasks)
+	proposals.Register(tasks)
 
 	running, ctx := errgroup.WithContext(ctx)
 	running.Go(func() error { return events.Run(ctx) })
@@ -90,11 +99,7 @@ func dispatchEvents(ctx context.Context, bots, settings, databaseURL string, log
 
 // dial은 환경 변수로 받은 네임스페이스에 Payload Codec을 켜고 연결한다.
 // metrics가 nil이면 지표를 모으지 않는다.
-func dial(ctx context.Context, log *slog.Logger, metrics client.MetricsHandler) (client.Client, error) {
-	payloads, err := codec.Load(os.Getenv(codec.KeyringFileEnv))
-	if err != nil {
-		return nil, err
-	}
+func dial(ctx context.Context, payloads *codec.Codec, log *slog.Logger, metrics client.MetricsHandler) (client.Client, error) {
 	address, namespace := os.Getenv("TEMPORAL_ADDRESS"), os.Getenv("TEMPORAL_NAMESPACE")
 	if address == "" || namespace == "" { // 비면 SDK가 기본 주소의 default 네임스페이스에 연결한다
 		return nil, errors.New("환경 변수 TEMPORAL_ADDRESS와 TEMPORAL_NAMESPACE가 모두 있어야 함")

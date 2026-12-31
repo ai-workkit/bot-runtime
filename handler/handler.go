@@ -36,6 +36,13 @@ type ProposedAction struct {
 	Params       map[string]any `json:"params"`
 	Reason       string         `json:"reason"`
 	EvidenceRefs []string       `json:"evidence_refs"`
+	Attachments  []Attachment   `json:"attachments,omitempty"`
+}
+
+// Attachment는 제안에 딸린 파일이다. 타입이 attachment인 파라미터가 Name으로 가리킨다.
+type Attachment struct {
+	Name    string `json:"name"`
+	Content []byte `json:"content"`
 }
 
 // Result는 활동의 결과다. 제안은 아직 정의의 actions와 대조하지 않은 값이다.

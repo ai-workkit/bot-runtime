@@ -23,28 +23,53 @@ import (
 // approvalApp은 승인 카드를 올리는 앱이다. 게이트는 다른 앱의 버튼을 거부한다.
 const approvalApp = "approval"
 
-// cardDefinitions는 승인 게이트가 카드를 만드는 것과 같은 액션 정의다.
-var cardDefinitions = sync.OnceValues(func() (signature.ActionDefs, error) {
+// actionDefinition은 카드에 쓰는 액션 정의의 값이다.
+type actionDefinition struct {
+	signature.ActionDef
+	target string // 대상을 적은 파라미터의 이름
+	policy bool   // 필요한 승인이 0건이라 정책이 승인함
+}
+
+// actionDefinitions는 승인 게이트가 카드를 만드는 것과 같은 액션 정의다. 한 액션의 버전이 둘일 수 있다.
+var actionDefinitions = sync.OnceValues(func() ([]actionDefinition, error) {
 	var files []struct {
 		ID          string               `json:"id"`
 		Version     string               `json:"version"`
 		Description string               `json:"description"`
 		Risk        string               `json:"risk"`
 		Parameters  []signature.ParamDef `json:"parameters"`
-		Revert      struct {
+		Target      struct {
+			Param string `json:"param"`
+		} `json:"target"`
+		Submission struct {
+			Approvals int `json:"approvals"`
+		} `json:"submission"`
+		Revert struct {
 			Kind   string `json:"kind"`
 			Action string `json:"action"`
 		} `json:"revert"`
 	}
 	if err := json.Unmarshal(actiondefs.ActionsJSON, &files, json.MatchCaseInsensitiveNames(true)); err != nil {
-		return signature.ActionDefs{}, fmt.Errorf("publish: 액션 정의: %w", err)
+		return nil, fmt.Errorf("publish: 액션 정의: %w", err)
+	}
+	defs := make([]actionDefinition, len(files))
+	for i, f := range files {
+		defs[i] = actionDefinition{signature.ActionDef{
+			Action: f.ID, Version: f.Version, Description: f.Description, Risk: f.Risk,
+			RevertKind: f.Revert.Kind, RevertAction: f.Revert.Action, Params: f.Parameters,
+		}, f.Target.Param, f.Submission.Approvals == 0}
+	}
+	return defs, nil
+})
+
+var cardDefinitions = sync.OnceValues(func() (signature.ActionDefs, error) {
+	files, err := actionDefinitions()
+	if err != nil {
+		return signature.ActionDefs{}, err
 	}
 	defs := make([]signature.ActionDef, len(files))
 	for i, f := range files {
-		defs[i] = signature.ActionDef{
-			Action: f.ID, Version: f.Version, Description: f.Description, Risk: f.Risk,
-			RevertKind: f.Revert.Kind, RevertAction: f.Revert.Action, Params: f.Parameters,
-		}
+		defs[i] = f.ActionDef
 	}
 	return signature.NewActionDefs(defs...)
 })
@@ -61,6 +86,52 @@ type ApprovalCard struct {
 	Params      jsontext.Value         `json:"params"`
 	Attachments []signature.Attachment `json:"attachments"`
 	Message     card.Message           `json:"message"` // 접수 응답의 message 그대로
+}
+
+// PolicyActions는 사람 승인 없이 실행되는 액션이다.
+func PolicyActions() (map[string]bool, error) {
+	defs, err := actionDefinitions()
+	if err != nil {
+		return nil, err
+	}
+	actions := map[string]bool{}
+	for _, def := range defs {
+		if def.policy {
+			actions[def.Action] = true
+		}
+	}
+	return actions, nil
+}
+
+// Identify는 카드의 해시가 cardSHA256인 정의에서 TypeVersion과 Target을 채운다. 접수 응답에는 이 둘이 없다.
+// 접수된 카드가 보낸 제안의 내용과 다르면 맞는 정의가 없어 오류다.
+func (c ApprovalCard) Identify(cardSHA256 string) (ApprovalCard, error) {
+	defs, err := actionDefinitions()
+	if err != nil {
+		return ApprovalCard{}, err
+	}
+	var params signature.Params
+	if err := json.Unmarshal(c.Params, &params); err != nil {
+		return ApprovalCard{}, errors.New("publish: 제안의 params를 읽을 수 없음") // err에는 값이 들어 있을 수 있다
+	}
+	for _, def := range defs {
+		at := slices.IndexFunc(params, func(p signature.Param) bool { return p.Name() == def.target })
+		if def.Action != c.ActionType || at < 0 {
+			continue
+		}
+		target, _ := params[at].StringValue()
+		content, err := signature.NewCard(def.ActionDef, signature.CardInput{
+			Target: target, BoundSHA: c.BoundSHA, Reason: c.Reason, Params: params, Attachments: c.Attachments,
+		})
+		if err != nil {
+			continue // 다른 버전의 파라미터일 수 있다
+		}
+		if sum, err := content.SHA256(); err == nil && sum == cardSHA256 {
+			c.TypeVersion, c.Target = def.Version, target
+			return c, nil
+		}
+	}
+	return ApprovalCard{}, errors.New("publish: 접수된 카드의 해시가 보낸 제안과 다름")
 }
 
 // PublishCard는 승인 카드를 승인 방에 한 번 올린다. 카드가 제안의 내용과 글자 하나라도 다르면 올리지 않는다.
