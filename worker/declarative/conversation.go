@@ -12,11 +12,17 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go.temporal.io/sdk/temporal"
+
+	"github.com/ai-workkit/bot-runtime/budget"
 	"github.com/ai-workkit/bot-runtime/eval"
 	"github.com/ai-workkit/bot-runtime/model"
 	"github.com/ai-workkit/bot-runtime/runrecord"
 	"github.com/ai-workkit/bot-runtime/task"
 )
+
+// ResendWaits는 일시 오류로 실패한 모델 요청을 다시 보내기 전에 기다리는 시간이다. 측정값이 아닌 설계 값이다.
+var ResendWaits = []time.Duration{time.Second, 5 * time.Second}
 
 // 측정값이 아닌 설계 값이다.
 const (
@@ -58,9 +64,10 @@ func (r rules) allows(tool string) bool { return slices.Contains(r.tools, tool) 
 
 // failure는 실행의 실패다. msg는 Temporal 이력에 남으므로 이벤트 본문, 도구 결과, 모델이 쓴 글을 넣지 않는다.
 type failure struct {
-	kind  string
-	msg   string
-	retry bool // 토큰을 쓰지 않았을 때만 뜻이 있다
+	kind   string
+	msg    string
+	retry  bool          // 토큰을 쓰지 않았을 때만 뜻이 있다
+	reason budget.Reason // kind가 budget.Exceeded일 때 넘은 상한
 }
 
 func (f *failure) Error() string { return f.msg }
@@ -78,9 +85,14 @@ type record struct {
 	Note   string         `json:"note,omitzero"`
 }
 
+// charge는 모델 요청 하나를 예약한 뒤 send를 부르고 사용량으로 정산한다. budget.Daily.Call에 봇과 실행을 채운 것이다.
+type charge func(ctx context.Context, c budget.Call, send func(ctx context.Context, maxOutput int64) (*budget.Usage, error)) error
+
 // conversation은 실행 하나의 모델 호출과 도구 루프다. 정의에 없는 도구는 부르지 않는다.
 type conversation struct {
 	client    model.Client
+	charge    charge
+	waits     []time.Duration
 	settings  eval.Settings
 	tools     toolbox // settings.Tools가 비면 쓰지 않는다
 	maxTokens int64   // 입력과 출력을 합친 상한
@@ -106,7 +118,7 @@ func (c *conversation) run(ctx context.Context) (string, error) {
 	if len(rules.tools) > 0 {
 		var err error
 		if req.Tools, err = c.tools.Tools(ctx, rules.tools); err != nil {
-			return "", &failure{ErrTypeTool, err.Error(), true}
+			return "", &failure{kind: ErrTypeTool, msg: err.Error(), retry: true}
 		}
 		for _, t := range req.Tools {
 			fixed += len(t.Name) + len(t.Description) + len(t.InputSchema)
@@ -126,13 +138,9 @@ func (c *conversation) run(ctx context.Context) (string, error) {
 			return "", fail(ErrTypeBudget, "토큰 상한 %d 가운데 %d을 써서 약 %d토큰의 다음 입력을 보낼 수 없음", c.maxTokens, c.usage.Total(), next)
 		}
 		req.MaxOutputTokens = min(maxReply, room+minReply-next)
-		start := time.Now()
-		reply, err := c.client.Generate(ctx, req)
-		runrecord.Model(ctx, start, c.settings.Provider, c.settings.Model, reply.Usage.InputTokens, reply.Usage.OutputTokens)
-		c.usage.InputTokens += reply.Usage.InputTokens
-		c.usage.OutputTokens += reply.Usage.OutputTokens
+		reply, err := c.send(ctx, req, next)
 		if err != nil {
-			return "", modelFailure(err)
+			return "", err
 		}
 		if reply.Usage.InputTokens <= 0 || reply.Usage.OutputTokens <= 0 {
 			return "", fail(ErrTypeModel, "모델이 토큰 사용량을 알려 주지 않아 상한을 지킬 수 없음")
@@ -158,6 +166,76 @@ func (c *conversation) run(ctx context.Context) (string, error) {
 		req.Messages = append(req.Messages, model.Message{Reply: &reply}, model.Message{Results: results})
 		next = reply.Usage.Total() + estimate(added)
 	}
+}
+
+// send는 요청을 보내고, 토큰을 쓰지 않은 일시 오류면 다시 보낸다. 보낼 때마다 새로 예약하므로 다시 보낸 요청도 상한에 든다.
+func (c *conversation) send(ctx context.Context, req model.Request, input int64) (model.Response, error) {
+	for i := 0; ; i++ {
+		reply, err := c.sendOnce(ctx, req, input)
+		var f *failure
+		if err == nil || i == len(c.waits) || !errors.As(err, &f) || !f.retry || reply.Usage.Total() > 0 {
+			return reply, err
+		}
+		select {
+		case <-ctx.Done():
+			return reply, err
+		case <-time.After(c.waits[i]):
+		}
+	}
+}
+
+// sendOnce는 요청 하나를 예약하고 보낸다. input은 입력 토큰의 어림값이고 틀린 만큼은 정산에서 고친다.
+func (c *conversation) sendOnce(ctx context.Context, req model.Request, input int64) (reply model.Response, err error) {
+	call := budget.Call{Provider: c.settings.Provider, Model: c.settings.Model, InputTokens: input, MaxOutputTokens: req.MaxOutputTokens}
+	err = c.charge(ctx, call, func(ctx context.Context, maxOutput int64) (*budget.Usage, error) {
+		if maxOutput < minReply { // 앞 시도가 쓴 토큰까지 세면 남은 양이 모자란다. 부르면 잘린 답에 토큰만 쓴다
+			return new(budget.Usage), fail(ErrTypeBudget, "앞 시도까지 센 토큰 상한에 남은 출력이 %d토큰이라 부르지 않음", maxOutput)
+		}
+		req.MaxOutputTokens = maxOutput
+		start := time.Now()
+		var err error
+		reply, err = c.client.Generate(ctx, req)
+		runrecord.Model(ctx, start, c.settings.Provider, c.settings.Model, reply.Usage.InputTokens, reply.Usage.OutputTokens)
+		c.usage.InputTokens += reply.Usage.InputTokens
+		c.usage.OutputTokens += reply.Usage.OutputTokens
+		if err != nil {
+			return failedUsage(err), modelFailure(err)
+		}
+		return &budget.Usage{
+			InputTokens:     reply.Usage.InputTokens - reply.CacheReadTokens - reply.CacheWriteTokens,
+			CacheReadTokens: reply.CacheReadTokens, CacheWriteTokens: reply.CacheWriteTokens, OutputTokens: reply.Usage.OutputTokens,
+		}, nil
+	})
+	var f *failure
+	if err != nil && !errors.As(err, &f) {
+		err = budgetFailure(err)
+	}
+	return reply, err
+}
+
+// failedUsage는 실패한 요청의 사용량이다. 처리되지 않은 것이 분명할 때만 0이고, 아니면 nil이라 예약한 만큼 쓴 것으로 남는다.
+// 끊긴 스트림이 앞에서 알린 사용량은 출력을 덜 센 값이라 쓰지 않는다.
+func failedUsage(err error) *budget.Usage {
+	var m *model.Error
+	if errors.As(err, &m) && m.Unprocessed() {
+		return new(budget.Usage)
+	}
+	return nil
+}
+
+// budgetFailure는 예산이 요청을 막은 이유를 종류 그대로 옮긴다. 그 밖은 DB 오류라 요청을 보내지 않은 것이다.
+func budgetFailure(err error) error {
+	var app *temporal.ApplicationError
+	if !errors.As(err, &app) {
+		return &failure{kind: ErrTypeBudgetStore, msg: fmt.Sprintf("모델을 부르기 전에 예산을 예약하지 못함: %v", err), retry: true}
+	}
+	f := &failure{kind: app.Type(), msg: app.Message(), retry: !app.NonRetryable()}
+	if app.Type() == budget.Exceeded {
+		if err := app.Details(&f.reason); err != nil {
+			f.msg += fmt.Sprintf(" (넘은 상한을 읽지 못함: %v)", err)
+		}
+	}
+	return f
 }
 
 // call은 도구 호출 하나를 검사하고 부른다. 정의에 없는 도구는 프록시에 보내지 않고 거부를 결과로 돌려준다.
@@ -260,7 +338,7 @@ func eventMessage(origin string, body jsontext.Value) (string, error) {
 func modelFailure(err error) error {
 	var m *model.Error
 	if errors.As(err, &m) {
-		return &failure{ErrTypeModel, m.Error(), m.Retryable}
+		return &failure{kind: ErrTypeModel, msg: m.Error(), retry: m.Retryable}
 	}
 	return fail(ErrTypeModel, "모델 호출 실패")
 }

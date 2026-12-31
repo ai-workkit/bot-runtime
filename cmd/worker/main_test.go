@@ -181,14 +181,14 @@ func TestRegisterDeclarative_Settings(t *testing.T) {
 	}
 	const queue = "domain-platform-team"
 	_, err := registerDeclarative(t.Context(), nil, getenv(nil), queue, dir)
-	if err == nil || !strings.Contains(err.Error(), modelKeyFile) || !strings.Contains(err.Error(), databasePasswordFile) {
+	if err == nil || !strings.Contains(err.Error(), modelKeyFile) || !strings.Contains(err.Error(), databasePasswordFile) || !strings.Contains(err.Error(), budgetFile) {
 		t.Errorf("설정 없음: 오류 %v", err)
 	}
 	empty := filepath.Join(t.TempDir(), "empty")
 	if err := os.WriteFile(empty, []byte("\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = registerDeclarative(t.Context(), nil, getenv(map[string]string{modelKeyFile: empty, databasePasswordFile: "none"}), queue, dir)
+	_, err = registerDeclarative(t.Context(), nil, getenv(map[string]string{modelKeyFile: empty, databasePasswordFile: "none", budgetFile: "none"}), queue, dir)
 	if err == nil || !strings.Contains(err.Error(), "비어 있음") || !strings.Contains(err.Error(), "none") {
 		t.Errorf("빈 키 파일과 없는 비밀번호 파일: 오류 %v", err)
 	}

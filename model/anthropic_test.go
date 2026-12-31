@@ -235,6 +235,33 @@ func TestAnthropic_Errors(t *testing.T) {
 	}
 }
 
+// 캐시 몫은 단가가 달라 나눠 알리고, 실패한 요청은 SDK가 다시 보내지 않는다. 다시 보낸 요청은 예산이 세지 못한다.
+func TestAnthropic_CacheUsageAndNoRetry(t *testing.T) {
+	res, err := connect(&wire{replies: []func() (*http.Response, error){text("답")}}).Generate(t.Context(), request)
+	if err != nil || res.CacheReadTokens != 3000 || res.CacheWriteTokens != 200 {
+		t.Errorf("캐시에서 읽은 토큰 %d, 쓴 토큰 %d, %v", res.CacheReadTokens, res.CacheWriteTokens, err)
+	}
+	overloaded := reply(529, "application/json", `{"type":"error","error":{"type":"overloaded_error","message":"x"}}`)
+	w := &wire{replies: []func() (*http.Response, error){overloaded, text("답")}}
+	if _, err := connect(w).Generate(t.Context(), request); err == nil || len(w.requests) != 1 {
+		t.Errorf("오류 %v, 요청 %d번", err, len(w.requests))
+	}
+}
+
+func TestError_Unprocessed(t *testing.T) {
+	for want, list := range map[bool][]Error{
+		true: {{Status: 400}, {Status: 401}, {Status: 429}, {Status: 529}, {Kind: "egress_not_allowed"}, {Status: 502, Kind: "egress_proxy"}},
+		// 요청이 닿아 처리하다 끊겼을 수 있다
+		false: {{Kind: "connection"}, {Kind: "stream"}, {Status: 200, Kind: "overloaded_error"}, {Status: 408}, {Status: 500}, {Status: 504}},
+	} {
+		for _, e := range list {
+			if e.Unprocessed() != want {
+				t.Errorf("%+v: %t, 기대값 %t", e, !want, want)
+			}
+		}
+	}
+}
+
 // 받은 원문이 없는 답을 넣으면 추론 블록이 빠진 대화를 보내게 된다.
 func TestAnthropic_RejectsForeignReply(t *testing.T) {
 	w := &wire{replies: []func() (*http.Response, error){text("답")}}

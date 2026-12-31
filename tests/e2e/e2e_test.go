@@ -270,6 +270,7 @@ func (s toServer) RoundTrip(r *http.Request) (*http.Response, error) {
 // stack은 실제 관문·기록 워커·워크플로 워커 프로세스와, 이 프로세스에서 도는 디스패처·활동 워커·게시기다.
 type stack struct {
 	bin, bots, settings, policies string
+	budget                        string // 예산 설정 파일
 	langfuse                      *langfuse
 	env                           []string // 프로세스들이 쓰는 환경 변수
 	db                            string
@@ -285,7 +286,7 @@ type stack struct {
 func newStack(t *testing.T) *stack {
 	t.Helper()
 	root := t.TempDir()
-	s := &stack{bin: filepath.Join(root, "bin"), bots: filepath.Join(root, "repo", "bots"), policies: filepath.Join(root, "policies"),
+	s := &stack{bin: filepath.Join(root, "bin"), bots: filepath.Join(root, "repo", "bots"), policies: filepath.Join(root, "policies"), budget: filepath.Join(root, "budget.yaml"),
 		settings: write(t, filepath.Join(root, "settings.json"), settings)}
 	build := exec.CommandContext(t.Context(), "go", "build", "-race", "-o", s.bin+"/", "./cmd/gateway", "./cmd/worker", "./cmd/reconcile-expect", "./cmd/botdef", "./tests/e2e/probe")
 	build.Dir = "../.."
@@ -333,7 +334,8 @@ func newStack(t *testing.T) *stack {
 		"LANGFUSE_BASE_URL=" + base, "LANGFUSE_PUBLIC_KEY=public", "LANGFUSE_SECRET_KEY=secret",
 		"PROBE_GITHUB_SECRET_FILE=" + filepath.Join(root, "secrets", "github"), "PROBE_REPOSITORY=" + repository, "PROBE_BOT=pr-size",
 		"WORKER_DATABASE_PASSWORD_FILE=" + filepath.Join(root, "secrets", "db"),
-		"WORKER_BUDGET_FILE=" + write(t, filepath.Join(root, "budget.yaml"), "max_steps_per_run: 10\nspike: {days: 7, multiplier: 3, min_tokens: 1000}\n"),
+		"WORKER_BUDGET_FILE=" + write(t, s.budget, "max_steps_per_run: 10\nspike: {days: 7, multiplier: 3, min_tokens: 1000}\n"+
+			"prices: [{provider: example-provider, name: example-model, input: 1, cache_read: 0.1, cache_write: 2, output: 5}]\n"),
 		"WORKER_METRICS_ADDRESS=127.0.0.1:0",
 	}
 	s.chat = new(chat)
@@ -449,7 +451,22 @@ func (s *stack) start(t *testing.T) (stop func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	docs, err := declarative.New(declarative.Config{BotsDir: s.bots, Queue: queues["doc-answer"], Slots: slots,
+	prices, err := budget.ReadConfig(s.budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	daily, err := budget.OpenDaily(t.Context(), testenv.As(t, s.db, "bot_worker"), prices, func(id string) (botdef.Budget, error) {
+		at := slices.IndexFunc(list, func(d *botdef.Definition) bool { return d.ID == id })
+		if at < 0 {
+			return botdef.Budget{}, fmt.Errorf("정의에 없는 봇: %s", id)
+		}
+		return list[at].Budget, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(daily.Close)
+	docs, err := declarative.New(declarative.Config{BotsDir: s.bots, Queue: queues["doc-answer"], Slots: slots, Daily: daily,
 		Models: map[string]model.Client{"example-provider": answer{}}})
 	if err != nil {
 		t.Fatal(err)

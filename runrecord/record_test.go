@@ -136,6 +136,7 @@ func TestExecute_RecordsFailedRun(t *testing.T) {
 		"실패":         {temporal.NewNonRetryableApplicationError("실패", "handler_panic", nil), "failure", "handler_panic", nil},
 		"시간 초과":      {temporal.NewNonRetryableApplicationError("초과", "handler_timeout", nil, part), "timeout", "handler_timeout", "0123456789abcdef"},
 		"사용량 뒤의 기록":  {temporal.NewNonRetryableApplicationError("실패", "declarative_model", nil, map[string]int{"tool_calls": 1}, part), "failure", "declarative_model", "0123456789abcdef"},
+		"이유 뒤의 기록":   {temporal.NewNonRetryableApplicationError("상한", "budget_exceeded", nil, "run_steps", part), "failure", "budget_exceeded", "0123456789abcdef"},
 		"다른 details": {temporal.NewNonRetryableApplicationError("실패", "blocked", nil, "이유"), "failure", "blocked", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
