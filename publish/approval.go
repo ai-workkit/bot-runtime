@@ -223,6 +223,8 @@ type claim struct{ key, nonce, botID string }
 type ledger interface {
 	// Claim은 처음 부른 쪽에만 fresh를 준다. 이미 올렸으면 그 ref를 준다.
 	Claim(ctx context.Context, c claim) (ref string, fresh bool, err error)
+	// Interject는 Claim과 같지만 room의 하루 상한에 닿았으면 차지하지 않고 *limitError를 준다.
+	Interject(ctx context.Context, c claim, room string, limit int) (ref string, fresh bool, err error)
 	Sent(ctx context.Context, c claim, ref string) error
 	Release(ctx context.Context, c claim) error
 	// Refuse는 아무도 차지하지 않은 c를 앞으로도 올리지 않게 막는다. 전에 막았으면 그때의 이유를 준다.
@@ -232,7 +234,12 @@ type ledger interface {
 
 // once는 c를 먼저 차지한 때만 post를 부른다. 올라가지 않은 것이 확실한 실패일 때만 자리를 돌려놓는다.
 func (p *Publisher) once(ctx context.Context, c claim, post func(context.Context) (string, error)) (string, error) {
-	ref, fresh, err := p.Once.Claim(ctx, c)
+	return p.onceBy(ctx, p.Once.Claim, c, post)
+}
+
+// onceBy는 take로 자리를 차지하는 once다.
+func (p *Publisher) onceBy(ctx context.Context, take func(context.Context, claim) (string, bool, error), c claim, post func(context.Context) (string, error)) (string, error) {
+	ref, fresh, err := take(ctx, c)
 	switch {
 	case err != nil:
 		return "", err
@@ -271,7 +278,7 @@ func OpenOnce(ctx context.Context, connString string) (*Once, error) {
 	if err != nil {
 		return nil, fmt.Errorf("publish: 연결 설정: %w", err)
 	}
-	if _, err := pool.Exec(ctx, "SELECT key, nonce, bot_id, external_ref, sent_at, refused FROM publication LIMIT 0"); err != nil {
+	if _, err := pool.Exec(ctx, "SELECT key, nonce, bot_id, external_ref, sent_at, refused, interject_room, interject_day FROM publication LIMIT 0"); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("publish: 게시 기록 표: %w", err)
 	}
@@ -291,20 +298,30 @@ func (o *Once) Claim(ctx context.Context, c claim) (ref string, fresh bool, err 
 	if tag.RowsAffected() == 1 {
 		return "", true, nil
 	}
+	ref, found, err := o.taken(ctx, c)
+	if err == nil && !found { // 그 사이 다른 시도가 행을 지웠다. 다시 시도하면 차지한다
+		err = errors.New("publish: 게시 기록 읽기: 차지한 행이 없어짐")
+	}
+	return ref, false, err
+}
+
+// taken은 c나 그 nonce를 이미 차지한 행을 읽는다. 다른 제안이 쓴 nonce와 올리지 않기로 막은 제안이면 거부다.
+func (o *Once) taken(ctx context.Context, c claim) (ref string, found bool, err error) {
 	var key, refused string
 	err = o.pool.QueryRow(ctx, `
 SELECT key, coalesce(external_ref, ''), coalesce(refused, '') FROM publication
  WHERE key = $1 OR nonce = nullif($2, '') ORDER BY key = $1 DESC LIMIT 1`, c.key, c.nonce).Scan(&key, &ref, &refused)
-	if err != nil { // 그 사이 다른 시도가 행을 지웠어도 여기로 온다. 다시 시도하면 차지한다
-		return "", false, fmt.Errorf("publish: 게시 기록 읽기: %w", err)
-	}
 	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", false, nil
+	case err != nil:
+		return "", false, fmt.Errorf("publish: 게시 기록 읽기: %w", err)
 	case key != c.key:
 		return "", false, reject(ruleApproval, "이미 쓴 nonce")
 	case refused != "":
 		return "", false, reject(ruleApproval, "올리지 않기로 남긴 제안: %s", refused)
 	}
-	return ref, false, nil
+	return ref, true, nil
 }
 
 // Refuse는 올리지 않는다는 행을 넣는다. 승인된 게시에만 쓴다.

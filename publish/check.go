@@ -61,6 +61,7 @@ const (
 	ErrTypeUnconfirmed = "publish_unconfirmed" // 리뷰를 올렸지만 다시 읽어 확인하지 못함. 문구에 리뷰 id가 있다
 	ErrTypeUnrecorded  = "publish_unrecorded"  // 리뷰를 올렸지만 온톨로지에 결과를 남기지 못함. 문구에 리뷰 id가 있다
 	ErrTypeUnavailable = "publish_unavailable" // 게시 전의 DB, GitHub, 온톨로지 읽기 실패
+	ErrTypeLimit       = "limit_reached"       // 방의 하루 끼어들기 상한에 닿았거나 끼어들기를 허용하지 않은 방
 )
 
 // RejectError는 검사에 걸린 게시다. 다시 해도 결과가 같다. Detail에는 본문의 값을 넣지 않는다.
@@ -195,6 +196,8 @@ func finish(ref string, part runrecord.Partial, err error) (Receipt, error) {
 	var sent *sendError
 	if _, ok := errors.AsType[*RejectError](err); ok {
 		kind, options.NonRetryable = ErrTypeRejected, true
+	} else if _, ok := errors.AsType[*limitError](err); ok {
+		kind, options.NonRetryable = ErrTypeLimit, true
 	} else if errors.Is(err, errUnknown) {
 		kind, options.NonRetryable = ErrTypeUnknown, true
 	} else if errors.Is(err, errReadback) {
@@ -237,7 +240,7 @@ func (p *Publisher) PublishOutput(ctx context.Context, t task.Task, o task.Outpu
 	if err := p.allow(ctx, t.BotID, nil); err != nil {
 		return "", err
 	}
-	ref, err := p.once(ctx, claim{key: "output:" + want.TaskID, botID: t.BotID}, func(ctx context.Context) (string, error) {
+	ref, err := p.onceBy(ctx, p.claimOutput(want), claim{key: "output:" + want.TaskID, botID: t.BotID}, func(ctx context.Context) (string, error) {
 		if want.ReplyTo.Kind == "slack" {
 			return p.answer(ctx, want, o, body)
 		}
