@@ -75,39 +75,42 @@ func loopback(host string) bool {
 	return host == "localhost" || ip != nil && ip.IsLoopback()
 }
 
-// Forward는 payload를 바이트 그대로 넘긴다. 게이트가 누른 결정을 반영했다고 답한 때만 nil이다.
-func (g *Gate) Forward(ctx context.Context, log *slog.Logger, payload []byte) error {
+// Answer는 게이트의 답이다. 200으로 답하지 않았으면 Code만, 답을 읽지 못했으면 아무 값도 없다.
+type Answer struct {
+	Outcome   string `json:"outcome"`
+	Code      string `json:"code"`
+	Approvals int    `json:"approvals"`
+	Required  int    `json:"required"`
+}
+
+// Forward는 payload를 바이트 그대로 넘긴다. 게이트가 누른 결정을 반영했다고 답한 때만 오류가 nil이다.
+func (g *Gate) Forward(ctx context.Context, log *slog.Logger, payload []byte) (Answer, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.url, bytes.NewReader(payload))
 	if err != nil {
-		return err
+		return Answer{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	reqauth.Sign(req, payload, caller, g.key, time.Now())
 	res, err := g.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("승인 게이트 호출: %w", err)
+		return Answer{}, fmt.Errorf("승인 게이트 호출: %w", err)
 	}
 	defer res.Body.Close() //nolint:errcheck // 읽기 전용
-	var answer struct {
-		Outcome   string `json:"outcome"`
-		Code      string `json:"code"`
-		Approvals int    `json:"approvals"`
-		Required  int    `json:"required"`
-	}
+	var answer Answer
 	err = json.NewDecoder(io.LimitReader(res.Body, maxAnswer)).Decode(&answer)
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("승인 게이트 응답 HTTP %d: code %q", res.StatusCode, answer.Code)
+		return Answer{Code: answer.Code}, fmt.Errorf("승인 게이트 응답 HTTP %d: code %q", res.StatusCode, answer.Code)
 	}
 	if err != nil {
-		return fmt.Errorf("승인 게이트 응답 읽기: %w", err)
+		return Answer{}, fmt.Errorf("승인 게이트 응답 읽기: %w", err)
 	}
 	switch {
 	case answer.Outcome == "recorded", answer.Outcome == "signed", answer.Outcome == "rejected":
 	case answer.Outcome == "refused" && answer.Code == "duplicate_click": // 이 사람의 승인은 이미 기록돼 있다
 	default:
-		return fmt.Errorf("승인 게이트가 누른 결정을 반영하지 않음: outcome %q, code %q", answer.Outcome, answer.Code)
+		return answer, fmt.Errorf("승인 게이트가 누른 결정을 반영하지 않음: outcome %q, code %q", answer.Outcome, answer.Code)
 	}
 	log.Info("승인 버튼 전달", "outcome", answer.Outcome, "code", answer.Code,
 		"approvals", answer.Approvals, "required", answer.Required)
-	return nil
+	return answer, nil
 }

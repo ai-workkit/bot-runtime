@@ -17,6 +17,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/gateway/slack/approvalgate"
 	"github.com/ai-workkit/bot-runtime/gateway/telemetry"
 	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/publish/reply"
 )
 
 // 봇 정의의 button.action_ids와 같은 형식이다. 승인 버튼의 id에는 점이 있어 여기에 들지 않는다.
@@ -49,20 +50,41 @@ func NewInteractive(approval *approvalgate.Config, recordActions []string) (Inte
 // interact는 버튼이 갈 곳에서 처리된 뒤에만 ack한다. ack하지 않으면 Slack이 누른 사람에게 오류를 보여 준다.
 func (c *conn) interact(ctx context.Context, e envelope, receipt *telemetry.Receipt) daily.Result {
 	log := c.log.With("envelope_id", e.ID)
-	result, err := c.interactive.handle(ctx, c.store, log, e.Payload, receipt)
+	result, answer, err := c.interactive.handle(ctx, c.store, log, e.Payload, receipt)
 	if err != nil {
 		log.Error("버튼을 처리하지 못해 ack하지 않음", "err", err.Error())
-		return daily.Error
+		result = daily.Error
+	} else {
+		c.ack(ctx, log, e.ID)
 	}
-	c.ack(ctx, log, e.ID)
+	if answer != nil && c.replies != nil {
+		c.reply(ctx, log, *answer)
+	}
 	return result
 }
 
-func (x Interactive) handle(ctx context.Context, store gateway.Store, log *slog.Logger, payload []byte, receipt *telemetry.Receipt) (daily.Result, error) {
+// Replies는 버튼을 누른 사람에게 보일 결과를 게시기에 넘긴다. *reply.Store가 구현한다.
+type Replies interface {
+	Put(ctx context.Context, r reply.Reply) error
+}
+
+// reply는 ack를 보낸 뒤에 부른다. 실패해도 누른 결정과 ack는 바뀌지 않는다.
+func (c *conn) reply(ctx context.Context, log *slog.Logger, r reply.Reply) {
+	// 게이트가 기한까지 답하지 않은 버튼도 알려야 해서 ctx의 기한을 쓰지 않는다.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), putTimeout)
+	defer cancel()
+	if err := c.replies.Put(ctx, r); err != nil {
+		log.Error("버튼의 결과를 게시기에 넘기지 못함", "err", err.Error())
+	}
+}
+
+// handle은 승인 버튼이면 누른 사람에게 보일 결과를 오류와 함께 돌려준다.
+func (x Interactive) handle(ctx context.Context, store gateway.Store, log *slog.Logger, payload []byte, receipt *telemetry.Receipt) (daily.Result, *reply.Reply, error) {
 	var p struct {
-		Type     string `json:"type"`
-		APIAppID string `json:"api_app_id"`
-		Team     struct {
+		Type        string `json:"type"`
+		APIAppID    string `json:"api_app_id"`
+		ResponseURL string `json:"response_url"`
+		Team        struct {
 			ID string `json:"id"`
 		} `json:"team"`
 		User struct {
@@ -75,31 +97,30 @@ func (x Interactive) handle(ctx context.Context, store gateway.Store, log *slog.
 		} `json:"actions"`
 	}
 	if err := json.Unmarshal(payload, &p); err != nil {
-		return "", fmt.Errorf("payload 읽기: %w", err)
+		return "", nil, fmt.Errorf("payload 읽기: %w", err)
 	}
 	if p.Type != "block_actions" || len(p.Actions) != 1 {
-		return "", fmt.Errorf("버튼 하나를 누른 것이 아님: type %q, actions %d개", p.Type, len(p.Actions))
+		return "", nil, fmt.Errorf("버튼 하나를 누른 것이 아님: type %q, actions %d개", p.Type, len(p.Actions))
 	}
 	action := p.Actions[0]
 	switch id := action.ActionID; {
 	case id == card.ActionApprove || id == card.ActionReject:
 		receipt.Trace(&event.Received{App: p.APIAppID, Type: p.Type + "." + id})
 		if x.approval == nil {
-			return "", errors.New("승인 게이트 설정이 없음")
+			return "", nil, errors.New("승인 게이트 설정이 없음")
 		}
-		if err := x.approval.Forward(ctx, log, payload); err != nil {
-			return "", err
-		}
-		return daily.Forwarded, nil
+		answer, err := x.approval.Forward(ctx, log, payload)
+		result := &reply.Reply{URL: p.ResponseURL, Outcome: answer.Outcome, Code: answer.Code, Approvals: answer.Approvals, Required: answer.Required}
+		return daily.Forwarded, result, err
 	case !x.record[id]:
-		return "", fmt.Errorf("모르는 action_id %q", id)
+		return "", nil, fmt.Errorf("모르는 action_id %q", id)
 	}
 	team := p.Team.ID
 	if team == "" { // 조직에 설치한 앱은 team이 null이다
 		team = p.User.TeamID
 	}
 	if p.APIAppID == "" || team == "" || p.User.ID == "" || action.ActionTS == "" {
-		return "", errors.New("api_app_id, 팀 ID, user.id, action_ts 중 빈 값")
+		return "", nil, errors.New("api_app_id, 팀 ID, user.id, action_ts 중 빈 값")
 	}
 	click := strings.Join([]string{team, p.User.ID, action.ActionID, action.ActionTS}, ":")
 	received := event.Received{
@@ -113,7 +134,7 @@ func (x Interactive) handle(ctx context.Context, store gateway.Store, log *slog.
 	receipt.Trace(&received)
 	result, err := store.Put(ctx, received)
 	if err != nil {
-		return "", fmt.Errorf("inbox 저장: %w", err)
+		return "", nil, fmt.Errorf("inbox 저장: %w", err)
 	}
-	return daily.Result(result), nil
+	return daily.Result(result), nil, nil
 }

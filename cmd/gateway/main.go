@@ -18,6 +18,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/gateway"
 	"github.com/ai-workkit/bot-runtime/gateway/github"
 	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/publish/reply"
 )
 
 const (
@@ -136,6 +137,16 @@ func serve(ctx context.Context, log *slog.Logger, cfg config) (err error) {
 	}
 	for _, app := range cfg.slack {
 		app.Recorder = records.Recorder
+	}
+	if len(cfg.slack) > 0 {
+		replies, err := reply.Open(ctx, cfg.dsn)
+		if err != nil {
+			return err
+		}
+		defer replies.Close()
+		for _, app := range cfg.slack {
+			app.Replies = replies
+		}
 	}
 	server, err := gateway.NewServer(store, log, cfg.hooks...)
 	if err != nil {

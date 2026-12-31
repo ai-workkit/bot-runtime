@@ -26,6 +26,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/internal/sdkmetrics/metricstest"
 	"github.com/ai-workkit/bot-runtime/internal/testenv"
 	"github.com/ai-workkit/bot-runtime/publish"
+	"github.com/ai-workkit/bot-runtime/publish/reply"
 	"github.com/ai-workkit/bot-runtime/task"
 )
 
@@ -81,14 +82,7 @@ func TestRun_SendsNotices(t *testing.T) {
 	testenv.Temporal(t)
 	db := testenv.Postgres(t, "../../migrations")
 	env := runSettings(t, db)
-	hosts := make(chan string, 16)
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hosts <- r.Method + " " + r.Host
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	defer proxy.Close()
-	t.Setenv("HTTPS_PROXY", proxy.URL)
-	t.Setenv("NO_PROXY", "")
+	hosts := refusingProxy(t)
 	conn, err := pgx.Connect(t.Context(), db)
 	if err != nil {
 		t.Fatal(err)
@@ -114,6 +108,49 @@ func TestRun_SendsNotices(t *testing.T) {
 	var sent bool
 	if err := conn.QueryRow(t.Context(), "SELECT sent_at IS NOT NULL FROM budget_notice").Scan(&sent); err != nil || sent {
 		t.Errorf("보내지 못한 알림을 보낸 것으로 적음: %v %v", sent, err)
+	}
+}
+
+// refusingProxy는 게시기의 연결을 모두 거절하고 연결하려던 곳을 돌려준다.
+func refusingProxy(t *testing.T) chan string {
+	t.Helper()
+	hosts := make(chan string, 16)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hosts <- r.Method + " " + r.Host
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(proxy.Close)
+	t.Setenv("HTTPS_PROXY", proxy.URL)
+	t.Setenv("NO_PROXY", "")
+	return hosts
+}
+
+// 관문이 남긴 버튼의 결과를 읽어 Slack으로 보낸다. 거절된 연결은 다시 보낸다.
+func TestRun_SendsReplies(t *testing.T) {
+	testenv.Temporal(t)
+	db := testenv.Postgres(t, "../../migrations")
+	env := runSettings(t, db)
+	hosts := refusingProxy(t)
+	gateway, err := reply.Open(t.Context(), testenv.As(t, db, "bot_gateway"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gateway.Close()
+	if err := gateway.Put(t.Context(), reply.Reply{URL: reply.BaseURL + "T0/1/abc"}); err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan any)
+	close(stop)
+	for range 2 {
+		if err := run(t.Context(), getenv(env), slog.New(slog.DiscardHandler), stop); err != nil {
+			t.Fatal(err)
+		}
+		if len(hosts) != 1 {
+			t.Fatalf("연결 %d번", len(hosts))
+		}
+		if got := <-hosts; got != "CONNECT hooks.slack.com:443" {
+			t.Errorf("연결 %s", got)
+		}
 	}
 }
 

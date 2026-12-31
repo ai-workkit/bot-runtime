@@ -51,6 +51,7 @@ var tables = map[string]map[string]string{
 	"bot_block":       {dispatcherRole: "SELECT", workerRole: "SELECT INSERT", publisherRole: "SELECT"},
 	"bot_cancel":      {},
 	"claim_object":    {},
+	"button_reply":    {gatewayRole: "INSERT", publisherRole: "SELECT DELETE"},
 	"publication":     {publisherRole: "SELECT INSERT DELETE UPDATE(external_ref,sent_at)"},
 }
 

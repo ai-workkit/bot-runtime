@@ -43,7 +43,8 @@ func TestInteractive_GateConnection(t *testing.T) {
 			t.Error("승인 게이트를 아웃바운드 프록시로 부름")
 		}
 		defer g.client.CloseIdleConnections()
-		return g.Forward(t.Context(), slog.New(slog.DiscardHandler), []byte(`{}`))
+		_, err = g.Forward(t.Context(), slog.New(slog.DiscardHandler), []byte(`{}`))
+		return err
 	}
 	if err := forward(roots); err != nil {
 		t.Fatalf("전달 실패: %v", err)

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -106,10 +107,14 @@ func (e *sendError) Error() string { return e.err.Error() }
 func (e *sendError) Unwrap() error { return e.err }
 
 // call은 JSON 요청 하나를 보내고 2xx 응답을 out에 읽는다. 오류는 *sendError이거나 errUnknown이다.
-func call(ctx context.Context, client *http.Client, token Token, method, url string, in, out any) (http.Header, error) {
-	secret, err := token()
-	if err != nil {
-		return nil, &sendError{err: fmt.Errorf("publish: 게시 토큰: %w", err), retry: true}
+// token이 nil이면 토큰 없이 보내고, out이 nil이면 응답 본문을 읽지 않는다.
+func call(ctx context.Context, client *http.Client, token Token, method, address string, in, out any) (http.Header, error) {
+	var secret string
+	if token != nil {
+		var err error
+		if secret, err = token(); err != nil {
+			return nil, &sendError{err: fmt.Errorf("publish: 게시 토큰: %w", err), retry: true}
+		}
 	}
 	var body io.Reader
 	if in != nil {
@@ -121,15 +126,20 @@ func call(ctx context.Context, client *http.Client, token Token, method, url str
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, method, url, body)
+	request, err := http.NewRequestWithContext(ctx, method, address, body)
 	if err != nil {
 		return nil, &sendError{err: err}
 	}
-	request.Header.Set("Authorization", "Bearer "+secret)
+	if token != nil {
+		request.Header.Set("Authorization", "Bearer "+secret)
+	}
 	request.Header.Set("Content-Type", "application/json; charset=utf-8")
 	request.Header.Set("User-Agent", "bot-runtime-publisher")
 	response, err := client.Do(request)
 	if err != nil {
+		if u, ok := errors.AsType[*url.Error](err); ok { // response_url은 아는 쪽이 글을 올릴 수 있어 로그에 남기지 않는다
+			err = u.Err
+		}
 		return nil, transportError(err)
 	}
 	defer func() { _ = response.Body.Close() }()
@@ -137,7 +147,7 @@ func call(ctx context.Context, client *http.Client, token Token, method, url str
 	if response.StatusCode/100 != 2 {
 		return nil, statusError(response, data)
 	}
-	if err == nil {
+	if err == nil && out != nil {
 		err = json.Unmarshal(data, out)
 	}
 	if err != nil {

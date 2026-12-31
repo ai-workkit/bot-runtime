@@ -19,6 +19,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/gateway/slack/approvalgate"
 	"github.com/ai-workkit/bot-runtime/gateway/slack/slacktest"
 	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/publish/reply"
 )
 
 const (
@@ -58,6 +59,16 @@ func answer(status int, body string) (*http.Response, error) {
 // runInteractive는 가짜 Slack에 연결한 앱을 띄운다. 기록 버튼은 adopt 하나다. gate가 nil이면 승인 게이트 설정이 없다.
 func runInteractive(t *testing.T, gate roundTrip, store storeFunc) (*slacktest.Conn, *output) {
 	t.Helper()
+	return runReplying(t, gate, store, nil)
+}
+
+type repliesFunc func(context.Context, reply.Reply) error
+
+func (f repliesFunc) Put(ctx context.Context, r reply.Reply) error { return f(ctx, r) }
+
+// runReplying은 승인 버튼의 결과를 replies에 넘기는 앱을 띄운다.
+func runReplying(t *testing.T, gate roundTrip, store storeFunc, replies Replies) (*slacktest.Conn, *output) {
+	t.Helper()
 	fake := slacktest.New(t)
 	app, err := New([]byte(slacktest.Token), fake.Client)
 	if err != nil {
@@ -70,6 +81,7 @@ func runInteractive(t *testing.T, gate roundTrip, store storeFunc) (*slacktest.C
 	if app.Interactive, err = NewInteractive(approval, []string{"adopt"}); err != nil {
 		t.Fatal(err)
 	}
+	app.Replies = replies
 	logs, _ := runApp(t, app, store)
 	return nextConn(t, fake, time.Second), logs
 }
@@ -178,6 +190,72 @@ func TestInteractive_GateUnreachable(t *testing.T) {
 		c, _ := runInteractive(t, func(*http.Request) (*http.Response, error) { return nil, errors.New("연결 거부") }, noStore(t))
 		c.Send(t, interactiveEnvelope("e-1", click(approve)))
 		wantAck(t, c, "")
+	})
+}
+
+// 승인 버튼의 결과는 게이트의 답과 함께 게시기에 넘긴다. ack의 규칙은 바뀌지 않는다.
+func TestInteractive_Replies(t *testing.T) {
+	const url = "https://hooks.slack.com/actions/T0/1/secretresponse"
+	for _, c := range []struct {
+		name   string
+		status int
+		body   string
+		ack    string
+		want   reply.Reply
+	}{
+		{"승인 기록", 200, `{"outcome":"recorded","code":"","approvals":1,"required":2}`, "e-1", reply.Reply{URL: url, Outcome: "recorded", Approvals: 1, Required: 2}},
+		{"거부", 200, `{"outcome":"refused","code":"self_approval","approvals":0,"required":1}`, "", reply.Reply{URL: url, Outcome: "refused", Code: "self_approval", Required: 1}},
+		{"모르는 사용자", 403, `{"code":"unknown_user"}`, "", reply.Reply{URL: url, Code: "unknown_user"}},
+		{"오류 코드와 성공 본문", 500, `{"outcome":"recorded","code":"","approvals":1,"required":2}`, "", reply.Reply{URL: url}},
+		{"읽지 못한 답", 200, `{"outcome":"recorded","code":"","approvals":"1"}`, "", reply.Reply{URL: url}},
+		{"답 없음", 0, "", "", reply.Reply{URL: url}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var got []reply.Reply
+				conn, logs := runReplying(t, func(r *http.Request) (*http.Response, error) {
+					if c.status == 0 { // 기한까지 답하지 않는 게이트
+						<-r.Context().Done()
+						return nil, r.Context().Err()
+					}
+					return answer(c.status, c.body)
+				}, noStore(t), repliesFunc(func(ctx context.Context, r reply.Reply) error {
+					if deadline, ok := ctx.Deadline(); !ok || ctx.Err() != nil || time.Until(deadline) != putTimeout {
+						t.Errorf("결과를 넘길 기한 %v, 오류 %v", deadline, ctx.Err())
+					}
+					got = append(got, r)
+					return errors.New("DB 연결 실패")
+				}))
+				conn.Send(t, interactiveEnvelope("e-1", click(approve)))
+				wantAck(t, conn, c.ack)
+				synctest.Wait()
+				if !reflect.DeepEqual(got, []reply.Reply{c.want}) {
+					t.Errorf("넘긴 결과 %+v, 기대값 %+v", got, c.want)
+				}
+				if text := logs.String(); !strings.Contains(text, "게시기에 넘기지 못함") || strings.Contains(text, "secretresponse") {
+					t.Errorf("로그 %s", text)
+				}
+			})
+		})
+	}
+	t.Run("결과를 넣기 전에 ack", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			conn, _ := runReplying(t, func(*http.Request) (*http.Response, error) {
+				return answer(200, `{"outcome":"recorded","code":"","approvals":1,"required":2}`)
+			}, noStore(t), repliesFunc(func(ctx context.Context, _ reply.Reply) error { <-ctx.Done(); return ctx.Err() }))
+			conn.Send(t, interactiveEnvelope("e-1", click(approve)))
+			if got := conn.Ack(putTimeout / 2); got != "e-1" {
+				t.Error("결과를 넣는 동안 ack가 늦음")
+			}
+		})
+	})
+	t.Run("기록 버튼", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			conn, _ := runReplying(t, noGate(t), func(context.Context, event.Received) (inbox.Result, error) { return inbox.Stored, nil },
+				repliesFunc(func(context.Context, reply.Reply) error { t.Error("기록 버튼의 결과를 넘김"); return nil }))
+			conn.Send(t, interactiveEnvelope("e-1", click("adopt")))
+			wantAck(t, conn, "e-1")
+		})
 	})
 }
 

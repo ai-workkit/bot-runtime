@@ -32,7 +32,7 @@ func file(t *testing.T, text string) string {
 // settings는 외부 접속 없이 확인할 수 있는 설정이다.
 func settings(t *testing.T) map[string]string {
 	t.Helper()
-	t.Setenv(netout.AllowEnv, "slack.com,api.github.com")
+	t.Setenv(netout.AllowEnv, "slack.com,api.github.com,hooks.slack.com")
 	return map[string]string{
 		botsDir:      "../../bots",
 		settingsFile: file(t, `{}`),
@@ -54,7 +54,7 @@ func TestRun_MissingSettings(t *testing.T) {
 
 func TestOffline(t *testing.T) {
 	good := settings(t)
-	p, err := offline(good)
+	p, _, err := offline(good)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,13 +75,15 @@ func TestOffline(t *testing.T) {
 	} {
 		env := maps.Clone(good)
 		maps.Copy(env, change)
-		if _, err := offline(env); err == nil {
+		if _, _, err := offline(env); err == nil {
 			t.Errorf("%s: 통과함", name)
 		}
 	}
-	t.Setenv(netout.AllowEnv, "slack.com")
-	if _, err := offline(good); err == nil {
-		t.Error("허용 목록에 GitHub이 없는데 통과함")
+	for _, allow := range []string{"slack.com", "slack.com,hooks.slack.com", "slack.com,api.github.com"} {
+		t.Setenv(netout.AllowEnv, allow)
+		if _, _, err := offline(good); err == nil {
+			t.Errorf("허용 목록이 %s인데 통과함", allow)
+		}
 	}
 }
 
@@ -100,7 +102,7 @@ func TestTokenFile_ReadsAgain(t *testing.T) {
 }
 
 func TestSlackRoom(t *testing.T) {
-	p, err := offline(settings(t))
+	p, _, err := offline(settings(t))
 	if err != nil {
 		t.Fatal(err)
 	}

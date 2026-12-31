@@ -394,10 +394,13 @@ func TestSpan_GoldenAttributes(t *testing.T) {
 		f.jira(jiraBody, "id-1", hookSecret)
 		f.slack.SendEvent(t, "e-1", read("slack-mention"))
 		f.slack.Ack(time.Second)
+		synctest.Wait() // span은 ack를 보낸 뒤에 끝난다. 끝난 차례로 견주므로 기다린다
 		f.slack.Send(t, envelope("interactive", "e-2", click("adopt", "", "1.1")))
 		f.slack.Ack(time.Second)
+		synctest.Wait()
 		f.slack.SendEvent(t, "e-3", slackBody("Ev-stall", ""))
 		f.slack.Ack(3 * time.Second)
+		synctest.Wait()
 		f.slack.Send(t, envelope("interactive", "e-4", click("approval.approve", "", "1.2")))
 		f.slack.Ack(time.Second)
 		f.stop()
