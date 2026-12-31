@@ -38,6 +38,7 @@ prompt:
 models:
   - provider: in-house
     name: small
+    reasoning_effort: medium
 tools: []
 actions: []
 output:

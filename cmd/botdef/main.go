@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 	_ "time/tzdata" // 시간대 DB가 없는 이미지에서도 schedule의 timezone을 확인한다
 
 	"github.com/ai-workkit/bot-runtime/botdef"
@@ -18,11 +19,13 @@ const usage = `사용법:
   botdef locate <정의 디렉터리> <버전>   실행 기록의 bot.version이던 가장 새로운 커밋
 `
 
+var now = time.Now // 테스트가 시각을 고정한다
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// run의 종료 코드: 0 성공, 1 검사 실패나 읽기 실패, 2 잘못된 사용.
+// run의 종료 코드: 0 성공(경고가 있어도), 1 검사 실패나 읽기 실패, 2 잘못된 사용.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 3 && args[0] == "locate" {
 		commit, err := locate.Commit(context.Background(), args[1], args[2])
@@ -57,6 +60,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintln(stderr, e)
 		}
 		return 1
+	}
+	for _, line := range botdef.Warnings(dir, defs, now()) {
+		_, _ = fmt.Fprintln(stderr, "경고: "+line)
 	}
 	_, _ = fmt.Fprintf(stdout, "정의 %d개 통과\n", len(defs))
 	return 0

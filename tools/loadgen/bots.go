@@ -13,6 +13,7 @@ import (
 const modelLines = `models:
   - provider: loadgen
     name: loadgen-model
+    reasoning_effort: medium
 `
 
 const slackTrigger = `triggers:

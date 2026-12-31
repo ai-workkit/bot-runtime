@@ -256,12 +256,15 @@ func TestSuiteRejected(t *testing.T) {
 	}
 	t.Run("추론 강도 누락", func(t *testing.T) {
 		dir := example(t)
-		edit(t, filepath.Join(dir, "bot.yaml"), "    reasoning_effort: medium\n", "")
+		def := definition(t, dir)
+		def.Models[0].ReasoningEffort = "" // 파일에서 지우면 botdef.Lint가 먼저 거부한다
 		called := false
-		r := evaluate(t, dir, fakeModel(func(context.Context, Request) (Response, error) {
-			called = true
-			return Response{}, nil
-		}), &Budget{MaxTokens: 10000})
+		r := Evaluate(t.Context(), dir, def, func(Settings) (Model, error) {
+			return fakeModel(func(context.Context, Request) (Response, error) {
+				called = true
+				return Response{}, nil
+			}), nil
+		}, &Budget{MaxTokens: 10000})
 		if r.Passed || called || !strings.Contains(r.Error, "reasoning_effort 누락") {
 			t.Errorf("passed %v, called %v, 이유 %q", r.Passed, called, r.Error)
 		}

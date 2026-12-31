@@ -137,6 +137,8 @@ func lint(dir string, reg *registry.Registry) (defs []*Definition, invalid []*In
 		checkSchedules(def, reportDef)
 		checkRegistry(def, reg, reportDef)
 		checkQueue(def, reportDef)
+		checkReviewBy(def, reportDef)
+		checkReasoningEffort(def, reportDef)
 	}
 
 	for id, used := range owners {

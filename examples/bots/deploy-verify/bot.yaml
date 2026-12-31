@@ -1,5 +1,7 @@
 id: deploy-verify
 owner: platform-team
+business_owner: config.deploy_verify_business_owner
+review_by: "2027-06-30"
 tier: core
 enabled: true
 kind: handler

@@ -1,5 +1,7 @@
 id: doc-answer
 owner: docs-team
+business_owner: config.doc_answer_business_owner
+review_by: "2027-06-30"
 tier: domain
 enabled: true
 kind: declarative
