@@ -59,10 +59,12 @@ const (
 	settings   = `{"slack_apps": {"chat": "A0CHAT", "notify": "A0NOTIFY"}, "values": {
 "doc_answer_rooms": ["C0DOC"], "code_research_rooms": ["C0CODE"], "deploy_report_room": ["C0REPORT"],
 "deploy_config_repositories": ["example-org/example-repo"], "pr_size_repositories": ["example-org/example-repo"]}}`
-	// 가짜 bot-guard다. 에이전트 CLI와 모델을 부르지 않는다.
+	// 가짜 bot-guard다. 에이전트 CLI와 모델을 부르지 않고, 도구 서버를 넘겨받았을 때만 답한다.
 	launcher = `#!/bin/sh
 cat >/dev/null
-echo '{"type":"result","is_error":false,"result":"답"}'
+case "$*" in *'--mcp-config {"mcpServers":{"bot-guard":'*) ;; *) exit 1 ;; esac
+echo '{"type":"system","subtype":"init","mcp_servers":[{"name":"bot-guard","status":"connected"}]}'
+echo '{"type":"result","is_error":false,"result":"답","modelUsage":{"example-model":{"inputTokens":100,"outputTokens":20}}}'
 `
 )
 
@@ -303,9 +305,11 @@ func newStack(t *testing.T) *stack {
 			t.Fatal(err)
 		}
 	}
-	// 도구를 쓰는 에이전트 정의는 아직 실행할 수 없다(rt-agent.md 「남은 연결」)
-	edit(t, filepath.Join(s.bots, "code-research", "bot.yaml"), "tools: [read_pull_request]", "tools: []")
-	write(t, filepath.Join(s.policies, "read-only-repo.toml"), "")
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { // code-research의 도구 프록시
+		_, _ = io.WriteString(w, `{"ok":true,"tools":[{"name":"read_pull_request","description":"PR","input_schema":{"type":"object"}}]}`)
+	}))
+	t.Cleanup(proxy.Close)
+	write(t, filepath.Join(s.policies, "read-only-repo.toml"), "[network]\ndomains = [\""+proxy.Listener.Addr().String()+"\"]\n")
 	write(t, filepath.Join(s.bin, "bot-guard"), launcher)
 
 	var base string
@@ -472,7 +476,7 @@ func (s *stack) start(t *testing.T) (stop func()) {
 		t.Fatal(err)
 	}
 	agents, err := agent.New(agent.Config{BotsDir: s.bots, Launcher: filepath.Join(s.bin, "bot-guard"),
-		PolicyDir: s.policies, WorkDir: t.TempDir(), Tracer: noop.NewTracerProvider().Tracer("")})
+		PolicyDir: s.policies, WorkDir: t.TempDir(), Tracer: noop.NewTracerProvider().Tracer(""), Daily: daily})
 	if err != nil {
 		t.Fatal(err)
 	}

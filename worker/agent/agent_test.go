@@ -52,6 +52,7 @@ type fixture struct {
 	out    string // 가짜가 결과를 적는 곳
 	spans  *tracetest.SpanRecorder
 	log    *recorder
+	meter  *meter
 }
 
 // setup은 정의 하나와 가짜 런처로 설정을 만든다. replace는 정의의 글을 바꾸는 쌍이다.
@@ -63,15 +64,11 @@ func setup(t *testing.T, s scenario, replace ...string) *fixture {
 		t.Fatal(err)
 	}
 	s.Out = filepath.Join(root, "out")
-	policy, err := json.Marshal(s)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for file, text := range map[string]string{
 		"bots/runtime.yaml":     "max_total_concurrency: 10\ninternal_providers: [example]\n",
 		"bots/helper/bot.yaml":  strings.NewReplacer(replace...).Replace(definition),
 		"bots/helper/prompt.md": "질문에 답한다.\n",
-		"policies/strict.toml":  string(policy),
+		"policies/strict.toml":  s.policy(),
 		"out/.keep":             "",
 		"work/.keep":            "",
 	} {
@@ -83,14 +80,15 @@ func setup(t *testing.T, s scenario, replace ...string) *fixture {
 			t.Fatal(err)
 		}
 	}
-	spans := tracetest.NewSpanRecorder()
+	spans, meter := tracetest.NewSpanRecorder(), new(meter)
 	return &fixture{
 		config: Config{
 			Launcher: launcher, PolicyDir: filepath.Join(root, "policies"), WorkDir: filepath.Join(root, "work"),
 			BotsDir: filepath.Join(root, "bots"),
 			Tracer:  sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)).Tracer("test"),
+			Daily:   meter,
 		},
-		out: s.Out, spans: spans, log: &recorder{},
+		out: s.Out, spans: spans, log: &recorder{}, meter: meter,
 	}
 }
 
@@ -483,15 +481,25 @@ func TestLauncherRequired(t *testing.T) {
 }
 
 func TestNew_Rejects(t *testing.T) {
+	policy := func(domains string) func(*Config) {
+		return func(c *Config) {
+			check(os.WriteFile(filepath.Join(c.PolicyDir, "strict.toml"), []byte("[network]\ndomains = ["+domains+"]\n"), 0o600))
+		}
+	}
 	for name, c := range map[string]struct {
 		replace []string
 		change  func(*Config)
 		want    string
 	}{
-		"검사에 걸린 정의":  {[]string{"id: helper", "id: other"}, func(*Config) {}, "디렉터리 이름"},
-		"정책 파일 없음":   {[]string{"strict", "missing"}, func(*Config) {}, "missing.toml"},
-		"없는 환경 변수":   {nil, func(c *Config) { c.PassEnv = []string{"AGENT_TEST_UNSET"} }, "AGENT_TEST_UNSET"},
-		"없는 정의 디렉터리": {nil, func(c *Config) { c.BotsDir += "-none" }, "bots-none"},
+		"검사에 걸린 정의":         {[]string{"id: helper", "id: other"}, func(*Config) {}, "디렉터리 이름"},
+		"정책 파일 없음":          {[]string{"strict", "missing"}, func(*Config) {}, "missing.toml"},
+		"없는 환경 변수":          {nil, func(c *Config) { c.PassEnv = []string{"AGENT_TEST_UNSET"} }, "AGENT_TEST_UNSET"},
+		"없는 정의 디렉터리":        {nil, func(c *Config) { c.BotsDir += "-none" }, "bots-none"},
+		"예산 없음":             {nil, func(c *Config) { c.Daily = nil }, "예산"},
+		"도구가 있는데 프록시 주소 없음": {[]string{"tools: []", "tools: [read_issue]"}, func(*Config) {}, "127.0.0.1:<포트>가 없음"},
+		"도구가 없는데 프록시 주소 있음": {nil, policy(`"127.0.0.1:20950"`), "127.0.0.1:20950를 엶"},
+		"프록시 주소 둘":          {[]string{"tools: []", "tools: [read_issue]"}, policy(`"127.0.0.1:20950", "127.0.0.1:20951"`), "둘 이상"},
+		"TOML이 아닌 정책":       {nil, policy(`"example.com`), "strict.toml"},
 	} {
 		f := setup(t, scenario{}, c.replace...)
 		c.change(&f.config)
@@ -520,11 +528,7 @@ func TestRun_UnknownBot(t *testing.T) {
 	_, err = off.execute(t, off.runner(t), same)
 	wantFailure(t, err, ErrTypeVersion, true)
 
-	tools := setup(t, scenario{CLI: "ok"}, "tools: []", "tools: [read_pull_request]")
-	r = tools.runner(t)
-	_, err = tools.execute(t, r, job(r))
-	wantFailure(t, err, ErrTypeTask, false)
-	if f.seen(t) != nil || off.seen(t) != nil || tools.seen(t) != nil {
+	if f.seen(t) != nil || off.seen(t) != nil {
 		t.Error("거부한 작업의 CLI를 실행함")
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/ai-workkit/bot-runtime/budget"
 	"github.com/ai-workkit/bot-runtime/codec"
 	"github.com/ai-workkit/bot-runtime/handler"
 	"github.com/ai-workkit/bot-runtime/worker/agent"
@@ -249,6 +250,15 @@ func TestAgentConfig(t *testing.T) {
 	}
 }
 
+// 예산을 셀 DB와 단가 없이는 에이전트를 실행하지 않는다.
+func TestRunAgentWorker_NeedsBudget(t *testing.T) {
+	values := map[string]string{"BOTS_DIR": "../../bots", "AGENT_LAUNCHER": "/bin/sh", "AGENT_POLICY_DIR": t.TempDir(), "AGENT_WORK_DIR": t.TempDir()}
+	err := runAgentWorker(t.Context(), nil, getenv(values), nil)
+	if err == nil || !strings.Contains(err.Error(), databasePasswordFile) || !strings.Contains(err.Error(), budgetFile) {
+		t.Errorf("오류 %v", err)
+	}
+}
+
 func TestNewAgentWorker_Rejects(t *testing.T) {
 	for name, c := range map[string]struct{ key, value, want string }{
 		"런처 설정 없음":  {"AGENT_LAUNCHER", "", "AGENT_LAUNCHER"},
@@ -259,7 +269,12 @@ func TestNewAgentWorker_Rejects(t *testing.T) {
 	} {
 		values := map[string]string{"BOTS_DIR": "../../bots", "AGENT_LAUNCHER": "/bin/sh", "AGENT_POLICY_DIR": t.TempDir(), "AGENT_WORK_DIR": t.TempDir()}
 		values[c.key] = c.value
-		if _, err := newAgentWorker(nil, noop.Tracer{}, getenv(values)); err == nil || !strings.Contains(err.Error(), c.want) {
+		config, err := agentConfig(getenv(values))
+		if err == nil {
+			config.Tracer, config.Daily = noop.Tracer{}, new(budget.Daily)
+			_, err = newAgentWorker(nil, config, getenv(values))
+		}
+		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: 오류 %v, 기대값 %q", name, err, c.want)
 		}
 	}

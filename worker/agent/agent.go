@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/BurntSushi/toml"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -23,7 +25,9 @@ import (
 	"github.com/ai-workkit/bot-record/otelrecord"
 	"github.com/ai-workkit/bot-record/record"
 	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/budget"
 	"github.com/ai-workkit/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/worker/declarative/guardproxy"
 )
 
 const (
@@ -38,20 +42,31 @@ const (
 
 	// killGrace는 SIGTERM 뒤 SIGKILL까지의 시간이다. bot-guard는 SIGTERM을 받고 5초 뒤에 명령을 강제로 끝낸다.
 	killGrace = 10 * time.Second
+	// toolCheck는 CLI를 띄우기 전에 도구 프록시의 목록을 받는 데 주는 시간이다.
+	toolCheck = 20 * time.Second
 )
 
-// 활동이 돌려주는 ApplicationError의 종류. ErrTypeVersion과 ErrTypeStopping만 다시 시도한다.
+// 활동이 돌려주는 ApplicationError의 종류. ErrTypeVersion, ErrTypeStopping, ErrTypeBudgetStore와 프록시에 닿지 못한 ErrTypeTool만 다시 시도한다.
+// 예산이 실행을 막으면 budget.Exceeded 같은 budget의 종류 그대로다.
 const (
-	ErrTypeTask     = "agent_task"     // 이 활동이 실행할 수 없는 작업
-	ErrTypeVersion  = "agent_version"  // 이 워커가 읽은 정의에 없는 봇이나 버전. 배포 중이면 다른 워커가 갖고 있다
-	ErrTypeRefused  = "agent_refused"  // 런처가 없거나 런처가 거부함. CLI는 실행되지 않았다
-	ErrTypeTimeout  = "agent_timeout"  // 정의의 timeout이나 작업의 deadline을 넘김
-	ErrTypeMemory   = "agent_memory"   // 메모리 상한을 넘김
-	ErrTypeExit     = "agent_exit"     // CLI의 비정상 종료
-	ErrTypeOutput   = "agent_output"   // CLI 출력을 읽지 못하거나 output.v1에 맞지 않음
-	ErrTypeStopping = "agent_stopping" // 워커가 멈추는 중
-	ErrTypeInternal = "agent_internal" // 실행 디렉터리, 프로세스 조회 같은 워커 쪽 실패
+	ErrTypeTask        = "agent_task"         // 이 활동이 실행할 수 없는 작업
+	ErrTypeVersion     = "agent_version"      // 이 워커가 읽은 정의에 없는 봇이나 버전. 배포 중이면 다른 워커가 갖고 있다
+	ErrTypeTool        = "agent_tool"         // 도구 프록시의 도구가 정의와 다르거나 CLI에 도구 서버가 붙지 않음
+	ErrTypeRefused     = "agent_refused"      // 런처가 없거나 런처가 거부함. CLI는 실행되지 않았다
+	ErrTypeTimeout     = "agent_timeout"      // 정의의 timeout이나 작업의 deadline을 넘김
+	ErrTypeMemory      = "agent_memory"       // 메모리 상한을 넘김
+	ErrTypeExit        = "agent_exit"         // CLI의 비정상 종료
+	ErrTypeOutput      = "agent_output"       // CLI 출력을 읽지 못하거나 output.v1에 맞지 않음
+	ErrTypeBudget      = "agent_budget"       // 실행당 토큰 상한을 넘겼거나 앞 시도가 이미 토큰을 씀
+	ErrTypeBudgetStore = "agent_budget_store" // 예산을 예약하지 못해 CLI를 띄우지 않음
+	ErrTypeStopping    = "agent_stopping"     // 워커가 멈추는 중
+	ErrTypeInternal    = "agent_internal"     // 실행 디렉터리, 프로세스 조회 같은 워커 쪽 실패
 )
+
+// Daily는 실행마다 하루와 실행당 상한을 예약하고 정산한다. *budget.Daily가 구현한다.
+type Daily interface {
+	Call(ctx context.Context, botID, runID string, c budget.Call, send func(ctx context.Context, maxOutput int64) (*budget.Usage, error)) error
+}
 
 // Config는 워커 호스트의 설정이다. MemoryLimit 말고는 모두 필수다.
 type Config struct {
@@ -62,6 +77,7 @@ type Config struct {
 	PassEnv     []string // 런처에 넘길 환경 변수 이름. 정책의 env.pass에 있는 것만 적는다
 	MemoryLimit int64    // 바이트. 0이면 DefaultMemoryLimit
 	Tracer      trace.Tracer
+	Daily       Daily
 }
 
 type bot struct {
@@ -69,6 +85,8 @@ type bot struct {
 	version string
 	prompt  string
 	policy  string
+	mcp     *mcpServer // 정의에 도구가 없으면 nil
+	proxy   *guardproxy.Client
 }
 
 // Runner는 에이전트 활동이다.
@@ -79,6 +97,7 @@ type Runner struct {
 	limit    int64
 	tracer   trace.Tracer
 	bots     map[string]bot
+	daily    Daily
 	grace    time.Duration
 }
 
@@ -86,6 +105,9 @@ type Runner struct {
 func New(c Config) (*Runner, error) {
 	if c.MemoryLimit < 0 {
 		return nil, fmt.Errorf("agent: 메모리 상한이 음수: %d", c.MemoryLimit)
+	}
+	if c.Daily == nil {
+		return nil, errors.New("agent: 실행의 예산을 셀 곳이 없음")
 	}
 	if c.MemoryLimit == 0 {
 		c.MemoryLimit = DefaultMemoryLimit
@@ -113,18 +135,18 @@ func New(c Config) (*Runner, error) {
 		}
 		env = append(env, name+"="+value)
 	}
-	bots, err := loadBots(c.BotsDir, c.PolicyDir)
+	bots, err := loadBots(c.BotsDir, c.PolicyDir, c.Launcher)
 	if err != nil {
 		return nil, err
 	}
 	return &Runner{
 		launcher: c.Launcher, workDir: c.WorkDir, env: env, limit: c.MemoryLimit,
-		tracer: c.Tracer, bots: bots, grace: killGrace,
+		tracer: c.Tracer, bots: bots, daily: c.Daily, grace: killGrace,
 	}, nil
 }
 
 // loadBots는 켜져 있는 에이전트형 정의를 읽는다. 정의 하나라도 검사에 걸리면 전부 쓰지 않는다.
-func loadBots(dir, policyDir string) (map[string]bot, error) {
+func loadBots(dir, policyDir, launcher string) (map[string]bot, error) {
 	defs, invalid, err := botdef.Lint(dir)
 	if err != nil {
 		return nil, err
@@ -153,13 +175,44 @@ func loadBots(dir, policyDir string) (map[string]bot, error) {
 		if err != nil {
 			return nil, fmt.Errorf("agent: %w", err)
 		}
-		policy := filepath.Join(policyDir, def.Agent.SandboxPolicy+".toml")
-		if _, err := os.Stat(policy); err != nil {
-			return nil, fmt.Errorf("agent: 정의 %s의 샌드박스 정책이 없음: %w", def.ID, err)
+		b := bot{def: def, version: version, prompt: string(prompt), policy: filepath.Join(policyDir, def.Agent.SandboxPolicy+".toml")}
+		address, err := toolProxy(b.policy)
+		if err != nil {
+			return nil, fmt.Errorf("agent: 정의 %s의 샌드박스 정책을 읽지 못함: %w", def.ID, err)
 		}
-		bots[def.ID] = bot{def, version, string(prompt), policy}
+		// 샌드박스가 닿는 프록시는 정의의 도구만 가져야 한다. 도구가 없는 정의는 어떤 프록시에도 닿지 않는다
+		switch {
+		case len(def.Tools) == 0 && address != "":
+			return nil, fmt.Errorf("agent: 도구가 없는 정의 %s의 샌드박스 정책이 %s를 엶", def.ID, address)
+		case len(def.Tools) > 0 && address == "":
+			return nil, fmt.Errorf("agent: 도구를 쓰는 정의 %s의 샌드박스 정책에 도구 프록시의 127.0.0.1:<포트>가 없음", def.ID)
+		case len(def.Tools) > 0:
+			b.mcp = &mcpServer{launcher, address, def.Tools}
+			if b.proxy, err = guardproxy.New(address); err != nil {
+				return nil, fmt.Errorf("agent: 정의 %s: %w", def.ID, err)
+			}
+		}
+		bots[def.ID] = b
 	}
 	return bots, nil
+}
+
+// toolProxy는 샌드박스 정책이 여는 도구 프록시의 주소다. 없으면 빈 문자열이다.
+// 나머지 값은 런처가 실행마다 검사하므로 보지 않는다.
+func toolProxy(policy string) (string, error) {
+	data, err := os.ReadFile(policy)
+	if err != nil {
+		return "", err
+	}
+	var p struct {
+		Network struct {
+			Domains []string `toml:"domains"`
+		} `toml:"network"`
+	}
+	if err := toml.Unmarshal(data, &p); err != nil { // 런처처럼 원문을 오류에 넣지 않는다. 잘못 적은 토큰이 로그에 남는다
+		return "", fmt.Errorf("TOML이 아님: %s", filepath.Base(policy))
+	}
+	return loopback(p.Network.Domains)
 }
 
 // Register는 활동을 워커에 등록한다.
@@ -196,10 +249,6 @@ func (r *Runner) Run(ctx context.Context, t task.Task) (task.Output, error) {
 		return task.Output{}, temporal.NewApplicationError(
 			fmt.Sprintf("이 워커에 없는 정의: %s@%s", t.BotID, t.BotVersion), ErrTypeVersion)
 	}
-	// 빠뜨린 채 실행하면 도구나 본문이 없는 답이 정상 결과로 게시된다
-	if len(b.def.Tools) > 0 {
-		return task.Output{}, failure(ErrTypeTask, nil, "도구를 쓰는 에이전트 정의는 아직 실행할 수 없음: %s", t.BotID)
-	}
 	prompt, err := buildPrompt(b.prompt, t.Input)
 	if err != nil {
 		return task.Output{}, failure(ErrTypeTask, nil, "%v", err)
@@ -219,7 +268,7 @@ func (r *Runner) Run(ctx context.Context, t task.Task) (task.Output, error) {
 	))
 	defer span.End()
 
-	out, err := r.run(ctx, t, b, prompt, limit, span)
+	out, err := r.spend(ctx, t, b, prompt, limit, span)
 	if err != nil {
 		kind := "canceled"
 		if app := (*temporal.ApplicationError)(nil); errors.As(err, &app) {
@@ -230,11 +279,78 @@ func (r *Runner) Run(ctx context.Context, t task.Task) (task.Output, error) {
 	return out, err
 }
 
-func (r *Runner) run(ctx context.Context, t task.Task, b bot, prompt string, limit time.Duration, span trace.Span) (task.Output, error) {
+// spend는 실행 전체를 호출 하나로 예약하고 CLI를 띄운 뒤 CLI가 알려 준 사용량으로 정산한다. CLI 안의 모델 호출은 볼 수 없다.
+func (r *Runner) spend(ctx context.Context, t task.Task, b bot, prompt string, limit time.Duration, span trace.Span) (out task.Output, err error) {
+	if err := b.checkTools(ctx); err != nil {
+		return task.Output{}, err
+	}
+	reserved := false
+	m := b.def.Models[0]
+	// 입력의 크기를 몰라 입력까지 합친 상한을 출력으로 예약한다(rt-budget.md 「예약과 정산」)
+	call := budget.Call{Provider: m.Provider, Model: m.Name, MaxOutputTokens: t.Budget.MaxTokens}
+	err = r.daily.Call(ctx, t.BotID, t.TaskID, call, func(ctx context.Context, granted int64) (*budget.Usage, error) {
+		reserved = true
+		if granted < t.Budget.MaxTokens { // 남은 만큼만 쓰게 하는 옵션이 CLI에 없다
+			return new(budget.Usage), failure(ErrTypeBudget, nil, "앞 시도가 토큰을 써서 실행당 상한 %d 가운데 %d만 남음", t.Budget.MaxTokens, granted)
+		}
+		limit := min(limit, time.Until(t.Deadline))
+		if limit <= 0 {
+			return new(budget.Usage), failure(ErrTypeTimeout, nil, "deadline이 지난 작업")
+		}
+		var usage *budget.Usage
+		var err error
+		out, usage, err = r.run(ctx, t, b, prompt, limit, span)
+		return usage, err
+	})
+	if app := (*temporal.ApplicationError)(nil); err != nil && !reserved && ctx.Err() == nil && !errors.As(err, &app) {
+		err = temporal.NewApplicationErrorWithCause("CLI를 띄우기 전에 예산을 예약하지 못함", ErrTypeBudgetStore, err)
+	}
+	if err != nil {
+		return task.Output{}, err
+	}
+	return out, nil
+}
+
+// checkTools는 도구 프록시가 정의의 도구만 갖는지 본다. 샌드박스 안의 에이전트는 MCP를 거치지 않고 프록시를 바로 부를 수 있어
+// CLI에 넘기는 목록만 줄여서는 막지 못한다.
+func (b bot) checkTools(ctx context.Context) error {
+	if b.proxy == nil {
+		return nil
+	}
+	limited, cancel := context.WithTimeout(ctx, toolCheck)
+	defer cancel()
+	list, err := b.proxy.List(limited)
+	var refused *guardproxy.Error
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.As(err, &refused):
+		return failure(ErrTypeTool, err, "도구 프록시가 목록을 주지 않음")
+	case err != nil:
+		return temporal.NewApplicationErrorWithCause("도구 프록시에 닿지 못함", ErrTypeTool, err)
+	}
+	got := make([]string, len(list))
+	for i, tool := range list {
+		got[i] = tool.Name
+	}
+	slices.Sort(got)
+	if want := slices.Sorted(slices.Values(b.def.Tools)); !slices.Equal(got, want) {
+		return failure(ErrTypeTool, nil, "도구 프록시의 도구 %q가 정의의 도구 %q와 다름", got, want)
+	}
+	return nil
+}
+
+// run은 CLI를 한 번 띄운다. 사용량이 nil이면 모르는 것이고 0이면 CLI가 실행되지 않은 것이다.
+func (r *Runner) run(ctx context.Context, t task.Task, b bot, prompt string, limit time.Duration, span trace.Span) (task.Output, *budget.Usage, error) {
 	log := activity.GetLogger(ctx)
+	cli := clis[b.def.Agent.CLI]
+	args, err := cli.args(b.def.Models[0], b.mcp)
+	if err != nil {
+		return task.Output{}, new(budget.Usage), failure(ErrTypeInternal, err, "CLI의 인자를 만들지 못함")
+	}
 	dir, err := os.MkdirTemp(r.workDir, "run-")
 	if err != nil {
-		return task.Output{}, failure(ErrTypeInternal, err, "실행 디렉터리를 만들지 못함")
+		return task.Output{}, new(budget.Usage), failure(ErrTypeInternal, err, "실행 디렉터리를 만들지 못함")
 	}
 	defer func() {
 		if err := os.RemoveAll(dir); err != nil {
@@ -255,10 +371,9 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot, prompt string, lim
 		}
 	}()
 
-	cli := clis[b.def.Agent.CLI]
 	res, err := launch{
 		path:  r.launcher,
-		args:  append([]string{"run", "--policy", b.policy, "--"}, cli.args(b.def.Models[0])...),
+		args:  append([]string{"run", "--policy", b.policy, "--"}, args...),
 		env:   r.env,
 		dir:   dir,
 		stdin: prompt,
@@ -274,27 +389,37 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot, prompt string, lim
 	}
 
 	var text string
+	var usage *budget.Usage
+	if err == nil {
+		usage = cli.usage(res.stdout)
+	}
 	switch {
 	case err == nil && res.exit == 0:
 		if text, err = cli.parse(res.stdout); err != nil {
 			err = failure(ErrTypeOutput, nil, "%s의 출력이 정상 결과가 아님", b.def.Agent.CLI)
+		} else if b.mcp != nil && cli.connected != nil && !cli.connected(res.stdout) {
+			err = failure(ErrTypeTool, nil, "%s에 도구 서버가 붙지 않은 채 답함", b.def.Agent.CLI)
+		} else if used := total(usage); used > t.Budget.MaxTokens {
+			err = failure(ErrTypeBudget, nil, "토큰 상한 %d을 넘겨 %d을 씀", t.Budget.MaxTokens, used)
 		}
 	case err == nil:
 		if code := refusal(res); code != "" {
+			usage = new(budget.Usage)
 			err = failure(ErrTypeRefused, nil, "bot-guard가 거부함: %s", code)
 		} else {
 			err = failure(ErrTypeExit, nil, "%s 종료 코드 %d", b.def.Agent.CLI, res.exit)
 		}
 	case errors.Is(err, errStart):
+		usage = new(budget.Usage)
 		err = failure(ErrTypeRefused, err, "bot-guard 런처를 실행하지 못함")
 	case errors.Is(err, errTimeout):
 		err = failure(ErrTypeTimeout, nil, "실행 시간이 %s를 넘음", limit.Round(time.Millisecond))
 	case errors.Is(err, errMemory):
 		err = failure(ErrTypeMemory, nil, "메모리가 %d바이트를 넘음", r.limit)
 	case errors.Is(err, errStopping):
-		return task.Output{}, temporal.NewApplicationError(errStopping.Error(), ErrTypeStopping)
+		return task.Output{}, nil, temporal.NewApplicationError(errStopping.Error(), ErrTypeStopping)
 	case ctx.Err() != nil:
-		return task.Output{}, ctx.Err()
+		return task.Output{}, nil, ctx.Err()
 	default:
 		err = failure(ErrTypeInternal, err, "에이전트 프로세스를 관리하지 못함")
 	}
@@ -302,13 +427,21 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot, prompt string, lim
 		if t.DataScope == "internal" { // 고객 데이터를 다루는 실행의 글은 로그에 남기지 않는다
 			log.Error("에이전트 실행 실패", "error", err, "stdout", tail(res.stdout), "stderr", tail(res.stderr))
 		}
-		return task.Output{}, err
+		return task.Output{}, usage, err
 	}
 	out, err := t.NewOutput(task.Result{Body: text, ReadOrigins: []string{task.OriginAgentSandbox}})
 	if err != nil {
-		return task.Output{}, failure(ErrTypeOutput, nil, "답이 output.v1에 맞지 않음")
+		return task.Output{}, usage, failure(ErrTypeOutput, nil, "답이 output.v1에 맞지 않음")
 	}
-	return out, nil
+	return out, usage, nil
+}
+
+// total은 입력과 출력의 합이다. 모르면 0이다.
+func total(u *budget.Usage) int64 {
+	if u == nil {
+		return 0
+	}
+	return u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens + u.OutputTokens
 }
 
 // buildPrompt는 정의의 프롬프트 뒤에 이벤트 본문을 붙인다. 본문은 줄바꿈 없는 JSON 한 줄이라

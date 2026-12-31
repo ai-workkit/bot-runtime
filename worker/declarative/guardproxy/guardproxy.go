@@ -72,8 +72,8 @@ type reply struct {
 	} `json:"error"`
 }
 
-// Tools는 names의 설명과 인자 스키마를 names 순서로 받는다. 프록시 설정에 없는 이름이 있으면 오류다.
-func (c *Client) Tools(ctx context.Context, names []string) ([]model.Tool, error) {
+// List는 프록시 설정의 도구 전부를 받는다.
+func (c *Client) List(ctx context.Context) ([]model.Tool, error) {
 	r, err := c.do(ctx, http.MethodGet, "/v1/tools", nil)
 	if err != nil {
 		return nil, err
@@ -81,13 +81,22 @@ func (c *Client) Tools(ctx context.Context, names []string) ([]model.Tool, error
 	if !r.OK {
 		return nil, &Error{r.Error.Code}
 	}
+	return r.Tools, nil
+}
+
+// Tools는 names의 설명과 인자 스키마를 names 순서로 받는다. 프록시 설정에 없는 이름이 있으면 오류다.
+func (c *Client) Tools(ctx context.Context, names []string) ([]model.Tool, error) {
+	list, err := c.List(ctx)
+	if err != nil {
+		return nil, err
+	}
 	tools := make([]model.Tool, len(names))
 	for i, name := range names {
-		at := slices.IndexFunc(r.Tools, func(t model.Tool) bool { return t.Name == name })
+		at := slices.IndexFunc(list, func(t model.Tool) bool { return t.Name == name })
 		if at < 0 {
 			return nil, fmt.Errorf("guardproxy: 프록시 설정에 도구 %s가 없음", name)
 		}
-		tools[i] = r.Tools[at]
+		tools[i] = list[at]
 	}
 	return tools, nil
 }

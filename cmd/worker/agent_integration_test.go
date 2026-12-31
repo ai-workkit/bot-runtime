@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,12 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/budget"
 	"github.com/ai-workkit/bot-runtime/internal/sdkmetrics/metricstest"
+	"github.com/ai-workkit/bot-runtime/internal/testenv"
 	"github.com/ai-workkit/bot-runtime/task"
 	"github.com/ai-workkit/bot-runtime/worker/agent"
 )
@@ -25,7 +29,7 @@ const launcher = `#!/bin/sh
 [ "$1 $2 $4 $5" = "run --policy -- claude" ] || exit 1
 cat >/dev/null
 sleep 1
-echo '{"type":"result","is_error":false,"result":"답"}'
+echo '{"type":"result","is_error":false,"result":"답","modelUsage":{"example-model":{"inputTokens":100,"outputTokens":20}}}'
 `
 
 const definition = `id: helper
@@ -68,12 +72,15 @@ func TestAgentWorker(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	dsn := testenv.As(t, testenv.Postgres(t, "../../migrations"), "bot_worker")
+	password, prices := databaseSettings(t, dsn)
 	traces := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	t.Cleanup(traces.Close)
 	c, metrics := startProcess(t, map[string]string{
 		"WORKER_TASK_QUEUE": agent.TaskQueue, tracesEndpoint: traces.URL + "/v1/traces",
 		"BOTS_DIR": filepath.Join(root, "bots"), "AGENT_LAUNCHER": filepath.Join(root, "bot-guard"),
 		"AGENT_POLICY_DIR": filepath.Join(root, "policies"), "AGENT_WORK_DIR": filepath.Join(root, "work"),
+		databasePasswordFile: password, budgetFile: prices,
 	})
 	caller := worker.New(c, "itest-caller", worker.Options{})
 	caller.RegisterWorkflow(callAgent)
@@ -103,6 +110,18 @@ func TestAgentWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	config, err := budget.ReadConfig(prices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	daily, err := budget.OpenDaily(t.Context(), dsn, config, dailyLimits(filepath.Join(root, "bots")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(daily.Close)
+	if err := daily.Start(t.Context(), job.BotID, job.TaskID); err != nil { // task.v1 워크플로가 하는 일
+		t.Fatal(err)
+	}
 	run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{TaskQueue: "itest-caller"}, callAgent, job)
 	if err != nil {
 		t.Fatal(err)
@@ -113,6 +132,16 @@ func TestAgentWorker(t *testing.T) {
 	}
 	if err := task.CheckOutput(job, out); err != nil || out.Body != "답" || len(out.BodyOrigins) != 1 || out.BodyOrigins[0] != task.OriginAgentSandbox {
 		t.Errorf("출력 %+v, %v", out, err)
+	}
+	db, err := pgx.Connect(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close(context.WithoutCancel(t.Context())) }()
+	// 예약은 1000토큰이고 CLI가 알려 준 120토큰으로 정산한다
+	var calls, tokens int64
+	if err := db.QueryRow(t.Context(), "SELECT count(*), coalesce(sum(tokens), 0) FROM budget_call WHERE settled").Scan(&calls, &tokens); err != nil || calls != 1 || tokens != 120 {
+		t.Errorf("예산에 남은 호출 %d번, %d토큰, %v", calls, tokens, err)
 	}
 	metricstest.Await(t, metrics, activityWait, `task_queue="agent"`, `activity_type="agent_run"`)
 }

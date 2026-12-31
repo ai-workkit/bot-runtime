@@ -221,31 +221,45 @@ func TestRun_PicksWorkerByQueue(t *testing.T) {
 	}
 }
 
-// 켜진 선언형 정의가 있는 큐는 모델 키, DB, 아웃바운드 허용 목록까지 있어야 뜬다.
-func TestRun_DeclarativeQueue(t *testing.T) {
-	testenv.Temporal(t)
-	db, err := pgx.ParseConfig(testenv.As(t, testenv.Postgres(t, "../../migrations"), "bot_worker"))
+// databaseSettings는 dsn의 접속 정보를 libpq 환경 변수와 비밀번호 파일로 나누고 예산 설정 파일을 만든다.
+func databaseSettings(t *testing.T, dsn string) (password, prices string) {
+	t.Helper()
+	db, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, value := range map[string]string{
-		"PGHOST": db.Host, "PGPORT": strconv.Itoa(int(db.Port)), "PGUSER": db.User, "PGDATABASE": db.Database,
-		"PGSSLMODE": "disable", "EGRESS_ALLOW": "api.anthropic.com",
+		"PGHOST": db.Host, "PGPORT": strconv.Itoa(int(db.Port)), "PGUSER": db.User, "PGDATABASE": db.Database, "PGSSLMODE": "disable",
 	} {
 		t.Setenv(name, value)
 	}
 	dir := t.TempDir()
-	key, password := filepath.Join(dir, "key"), filepath.Join(dir, "password")
-	for path, value := range map[string]string{key: "test-key\n", password: db.Password + "\n", filepath.Join(dir, "budget.yaml"): budgetConfig} {
+	password, prices = filepath.Join(dir, "password"), filepath.Join(dir, "budget.yaml")
+	for path, value := range map[string]string{
+		password: db.Password + "\n",
+		prices:   budgetConfig + "prices: [{provider: example, name: example-model, input: 1, cache_read: 0.1, cache_write: 2, output: 5}]\n",
+	} {
 		if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+	return password, prices
+}
+
+// 켜진 선언형 정의가 있는 큐는 모델 키, DB, 아웃바운드 허용 목록까지 있어야 뜬다.
+func TestRun_DeclarativeQueue(t *testing.T) {
+	testenv.Temporal(t)
+	password, prices := databaseSettings(t, testenv.As(t, testenv.Postgres(t, "../../migrations"), "bot_worker"))
+	t.Setenv("EGRESS_ALLOW", "api.anthropic.com")
+	key := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(key, []byte("test-key\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	stop := make(chan any)
 	close(stop)
 	settings := map[string]string{
 		"TEMPORAL_ADDRESS": os.Getenv("ITEST_TEMPORAL_ADDRESS"), "TEMPORAL_NAMESPACE": "default",
-		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": declarativeBots(t), modelKeyFile: key, databasePasswordFile: password, budgetFile: filepath.Join(dir, "budget.yaml"),
+		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": declarativeBots(t), modelKeyFile: key, databasePasswordFile: password, budgetFile: prices,
 		"TEMPORAL_CODEC_KEYRING_FILE": keyringFile(t), buildID: build, metricsAddress: "127.0.0.1:0",
 	}
 	if err := run(t.Context(), getenv(settings), stop); err != nil {

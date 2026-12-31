@@ -27,7 +27,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/worker/declarative"
 )
 
-// 선언형 정의가 있는 큐만 읽는 환경 변수. 앞의 둘은 비밀값 파일의 경로다. 예산 설정 파일은 budgetFile이다.
+// 선언형 정의가 있는 큐만 읽는 환경 변수. 앞의 둘은 비밀값 파일의 경로다. DB 비밀번호와 budgetFile은 에이전트와 워크플로 워커도 읽는다.
 const (
 	modelKeyFile         = "WORKER_ANTHROPIC_KEY_FILE"
 	databasePasswordFile = "WORKER_DATABASE_PASSWORD_FILE"
@@ -94,7 +94,7 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 	}
 	switch values[2] {
 	case agent.TaskQueue:
-		return runTraced(ctx, getenv, interrupt, func(tracer trace.Tracer) (worker.Worker, error) { return newAgentWorker(c, tracer, getenv) })
+		return runAgentWorker(ctx, c, getenv, interrupt)
 	case runrecord.TaskQueue:
 		return runTraced(ctx, getenv, interrupt, func(tracer trace.Tracer) (worker.Worker, error) { return newRecordWorker(c, tracer, values[3]) })
 	}
@@ -131,8 +131,7 @@ func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv 
 	if err != nil {
 		return nil, err
 	}
-	// 나머지 접속 정보는 pgx가 PGHOST 같은 libpq 환경 변수에서 읽는다.
-	dsn := "postgres://?password=" + url.QueryEscape(password)
+	dsn := databaseURL(password)
 	slots, err := budget.OpenSlots(ctx, dsn, declarative.Limits(botsDir))
 	if err != nil {
 		return nil, err
@@ -162,6 +161,9 @@ func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv 
 	runner.Register(w)
 	return stop, nil
 }
+
+// databaseURL의 나머지 접속 정보는 pgx가 PGHOST 같은 libpq 환경 변수에서 읽는다.
+func databaseURL(password string) string { return "postgres://?password=" + url.QueryEscape(password) }
 
 // readSecret은 파일의 비밀값을 읽는다. 앞뒤 공백은 뺀다.
 func readSecret(path string) (string, error) {

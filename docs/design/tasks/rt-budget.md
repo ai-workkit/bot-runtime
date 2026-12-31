@@ -8,7 +8,7 @@
 
 | 항목 | 맡는 이슈 |
 |---|---|
-| [에이전트 활동](rt-agent.md)과 처리기 활동에 연결 | 정해지지 않음 |
+| 처리기 활동에 연결 | 정해지지 않음 |
 | HTTP API를 띄우는 프로세스, 부르는 쪽의 신원 확인(Actions OIDC) | #41 |
 | 알림을 알림 방에 올리는 게시기 | #28. [계약](rt-publish.md#예산-알림) |
 | 상한을 넘은 봇의 자동 멈춤과 해제 | #46. [계약](rt-killswitch.md#하루-비용-상한-자동-멈춤) |
@@ -98,7 +98,7 @@ err := daily.Call(ctx, t.BotID, t.TaskID, budget.Call{
 - `SendNotices`는 보내지 않은 초과를 하나씩 넘김. 봇, UTC 날짜, 이유마다 한 번. 보낸 뒤 적기 전에 프로세스가 죽으면 한 번 더 보냄
 - `Clean`은 30일이 지난 실행과 호출의 행을 지움. 하루 사용량은 남김. 주기적으로 부르는 프로세스는 아직 없음
 
-- 워크플로는 활동을 부르기 전에 `budget.Begin(ctx, botID, taskID, deadline)`으로 `Start`를 로컬 활동으로 부름. 워커에는 `Daily.Register`로 등록함([task.v1 워크플로](rt-task-workflow.md)). 선언형 활동은 모델 요청마다 `Call`을 부름([선언형](rt-decl.md#상한))
+- 워크플로는 활동을 부르기 전에 `budget.Begin(ctx, botID, taskID, deadline)`으로 `Start`를 로컬 활동으로 부름. 워커에는 `Daily.Register`로 등록함([task.v1 워크플로](rt-task-workflow.md)). 선언형 활동은 모델 요청마다([선언형](rt-decl.md#상한)), 에이전트 활동은 실행마다([에이전트](rt-agent.md#예산)) `Call`을 부름
 
 ## HTTP API
 
