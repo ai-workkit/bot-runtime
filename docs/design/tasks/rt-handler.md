@@ -167,7 +167,7 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 
 - `handler/example/bots/pr-size`: `pull_request.opened`를 받아 그 PR에 바뀐 파일과 줄 수를 적음
 - 처리기 `pr-size`는 운영 바이너리에도 들어 있음. 정의가 `bots/`에 없어 실행되지 않고, 배포 확인 환경에서 정의를 넣으면 실행됨
-- `examples/bots/deploy-verify`에는 처리기를 붙이지 않음. 배포를 확인하지 않는 예제가 같은 이름으로 등록되면 `bots/deploy-verify`를 켰을 때 확인한 것처럼 끝남. 실제 처리기는 #38
+- `examples/bots/deploy-verify`에는 처리기를 붙이지 않음. 배포를 확인하지 않는 예제가 같은 이름으로 등록되면 `bots/deploy-verify`를 켰을 때 확인한 것처럼 끝남. 실제 처리기는 [`handler/deployverify`](rt-deployverify.md)이고 아직 등록하지 않음
 
 ## 안전장치별 테스트
 
