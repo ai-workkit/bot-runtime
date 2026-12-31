@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ type received struct {
 	mu    sync.Mutex
 	spans map[[2]string]int // trace id와 span id
 	costs map[string]int    // langfuse.observation.cost_details
+	fail  []int             // 앞에서부터 요청 하나에 하나씩 쓰는 응답 코드. 0은 받음, -1은 답하지 않음
 }
 
 func receiver(t *testing.T) (*received, string) {
@@ -45,76 +47,99 @@ func receiver(t *testing.T) (*received, string) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		got.mu.Lock()
-		defer got.mu.Unlock()
-		for _, resource := range batch.ResourceSpans {
-			for _, scope := range resource.ScopeSpans {
-				for _, s := range scope.Spans {
-					got.spans[[2]string{hex.EncodeToString(s.TraceId), hex.EncodeToString(s.SpanId)}]++
-					for _, a := range s.Attributes {
-						if a.Key == "langfuse.observation.cost_details" {
-							got.costs[a.Value.GetStringValue()]++
-						}
-					}
-				}
-			}
+		switch status := got.next(); status {
+		case 0:
+			got.add(&batch)
+		case -1:
+			<-r.Context().Done()
+		default:
+			w.WriteHeader(status)
 		}
 	}))
 	t.Cleanup(server.Close)
 	return got, server.URL + "/v1/traces"
 }
 
-// 기록 활동을 다시 시도해도 Langfuse의 trace와 단계가 늘지 않는다. 다른 실행은 다른 trace다.
-func TestRecorder_ResendKeepsOneTrace(t *testing.T) {
-	got, endpoint := receiver(t)
-	provider, err := newProvider(t.Context(), getenv(map[string]string{tracesEndpoint: endpoint}))
-	if err != nil {
-		t.Fatal(err)
+func (r *received) next() (status int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.fail) > 0 {
+		status, r.fail = r.fail[0], r.fail[1:]
 	}
+	return status
+}
+
+func (r *received) add(batch *collector.ExportTraceServiceRequest) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, resource := range batch.ResourceSpans {
+		for _, scope := range resource.ScopeSpans {
+			for _, s := range scope.Spans {
+				r.spans[[2]string{hex.EncodeToString(s.TraceId), hex.EncodeToString(s.SpanId)}]++
+				for _, a := range s.Attributes {
+					if a.Key == "langfuse.observation.cost_details" {
+						r.costs[a.Value.GetStringValue()]++
+					}
+				}
+			}
+		}
+	}
+}
+
+// traces는 trace마다 span을 받은 횟수다.
+func (r *received) traces() map[string][]int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	m := map[string][]int{}
+	for id, n := range r.spans {
+		m[id[0]] = append(m[id[0]], n)
+	}
+	return m
+}
+
+// recordActivity는 기록 활동을 한 번 시도하는 함수를 돌려준다.
+func recordActivity(t *testing.T, endpoint string) func(task string, steps int) error {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "runtime.yaml"), []byte("max_total_concurrency: 1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	recorder, err := newRecorder(provider.Tracer(""), dir)
+	recorder, err := newRecorder(t.Context(), getenv(map[string]string{tracesEndpoint: endpoint}), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	env := new(testsuite.WorkflowTestSuite).NewTestActivityEnvironment()
 	recorder.Register(env)
-
 	start := time.Date(2026, 12, 31, 1, 2, 3, 4, time.UTC)
-	run := func(task string) runrecord.Partial {
+	return func(task string, steps int) error {
 		data, err := json.Marshal(record.Run{
 			Attrs: record.Span{
 				record.BotID: "helper", record.BotVersion: "0123456789abcdef", record.Trigger: "human", record.TaskKey: task,
 				record.ExecutionStatus: "success", record.DataScope: "internal",
 			},
 			Start: start, End: start.Add(time.Minute),
-			Steps: []record.Step{{Name: "model", Start: start, End: start.Add(time.Second), Attrs: record.Span{
+			Steps: slices.Repeat([]record.Step{{Name: "model", Start: start, End: start.Add(time.Second), Attrs: record.Span{
 				record.ProviderName: "example", record.RequestModel: "example-model", record.CostUSD: 0.25,
-			}}},
+			}}}, steps),
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return runrecord.Partial{Run: jsontext.Value(data)}
+		_, err = env.ExecuteActivity("runrecord.write", runrecord.Partial{Run: jsontext.Value(data)})
+		return err
 	}
+}
+
+// 기록 활동을 다시 시도해도 Langfuse의 trace와 단계가 늘지 않는다. 다른 실행은 다른 trace다.
+func TestRecorder_ResendKeepsOneTrace(t *testing.T) {
+	got, endpoint := receiver(t)
+	write := recordActivity(t, endpoint)
 	for _, task := range []string{"helper:github:d-1", "helper:github:d-1", "helper:github:d-2"} {
-		if _, err := env.ExecuteActivity("runrecord.write", run(task)); err != nil {
+		if err := write(task, 1); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := provider.Shutdown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-
-	got.mu.Lock()
-	defer got.mu.Unlock()
-	times := map[string][]int{} // trace마다 span을 받은 횟수
-	for id, n := range got.spans {
-		times[id[0]] = append(times[id[0]], n)
-	}
-	sent := map[int]int{}
+	times, sent := got.traces(), map[int]int{}
 	for trace, counts := range times {
 		if len(counts) != 2 || counts[0] != counts[1] {
 			t.Fatalf("trace %s의 span마다 받은 횟수 %v, 기대값은 루트와 단계 하나", trace, counts)
@@ -126,6 +151,42 @@ func TestRecorder_ResendKeepsOneTrace(t *testing.T) {
 	}
 	if got.costs[`{"total":0.25}`] != 3 || len(got.costs) != 1 {
 		t.Errorf("단계의 비용 %v", got.costs)
+	}
+}
+
+// 수신기가 모두 받기 전에는 활동이 성공하지 않는다. 다시 시도하면 빠진 span 없이 trace 하나가 된다.
+func TestRecorder_SucceedsOnlyWhenReceived(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT", "300") // ms. 답하지 않는 수신기를 기다리는 시간
+	const batch = 512                                    // SDK가 한 요청에 담는 span 수
+	for name, c := range map[string]struct {
+		steps int
+		fail  []int
+	}{
+		"오류 응답":          {1, []int{http.StatusInternalServerError}},
+		"응답 없음":          {1, []int{-1}},
+		"여러 요청 가운데 첫 요청": {batch + 100, []int{http.StatusInternalServerError}},
+		"여러 요청 가운데 끝 요청": {batch + 100, []int{0, http.StatusInternalServerError}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, endpoint := receiver(t)
+			write := recordActivity(t, endpoint)
+			got.fail = c.fail
+			if err := write("helper:github:d-1", c.steps); err == nil {
+				t.Fatalf("받지 못한 기록을 성공으로 끝냄. 받은 trace %d개", len(got.traces()))
+			}
+			if err := write("helper:github:d-1", c.steps); err != nil {
+				t.Fatal(err)
+			}
+			times := got.traces()
+			for _, counts := range times {
+				if len(counts) != c.steps+1 {
+					t.Errorf("받은 span %d개, 기대값 %d", len(counts), c.steps+1)
+				}
+			}
+			if len(times) != 1 {
+				t.Errorf("trace %d개, 기대값 1", len(times))
+			}
+		})
 	}
 }
 

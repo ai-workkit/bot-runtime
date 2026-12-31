@@ -7,10 +7,14 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
@@ -200,14 +204,36 @@ func Outcome(err error) (status, kind string) {
 
 // Recorder는 기록을 검사하고 OTLP로 내보내는 활동이다.
 type Recorder struct {
-	// StableIDs면 같은 기록을 다시 내보내도 trace와 span의 id가 같다. New에 otelrecord.NewProvider의 tracer를 준 때만 쓴다.
-	StableIDs bool
-
 	tracer   trace.Tracer
-	internal []string // runtime.yaml의 internal_providers. 여기 없는 모델 제공자는 외부로 본다
+	open     Open         // 있으면 tracer 대신 쓰고, 수신기가 받은 것을 확인한다
+	failed   atomic.Int64 // SDK가 뒤에서 보내다 실패한 횟수
+	internal []string     // runtime.yaml의 internal_providers. 여기 없는 모델 제공자는 외부로 본다
 }
 
-// New는 botsDir의 runtime.yaml을 읽는다. tracer는 otelrecord.NewProvider로 만든 것이어야 기록이 빠지지 않는다.
+// Open은 otelrecord.NewProvider로 내보낼 곳을 연다.
+type Open func(context.Context) (*sdktrace.TracerProvider, error)
+
+// NewConfirmed는 수신기가 기록을 모두 받은 뒤에만 활동을 성공으로 끝내는 Recorder를 만든다.
+// 받지 못하면 활동이 실패해 다시 시도하고, 다시 보낸 기록은 trace와 span의 id가 같다.
+// OTel의 전역 오류 처리기를 바꾸므로 프로세스에 하나만 둔다.
+func NewConfirmed(ctx context.Context, botsDir string, open Open) (*Recorder, error) {
+	r, err := New(botsDir, nil)
+	if err != nil {
+		return nil, err
+	}
+	provider, err := open(ctx) // 설정이 틀리면 작업을 받기 전에 멈춘다
+	if err != nil {
+		return nil, err
+	}
+	r.open = open
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
+		r.failed.Add(1)
+		slog.Warn("실행 기록을 보내지 못함", "err", err)
+	}))
+	return r, provider.Shutdown(ctx)
+}
+
+// New는 botsDir의 runtime.yaml을 읽는다. 이 Recorder는 tracer에 span을 넘기면 끝나고, 나갔는지는 보지 않는다.
 func New(botsDir string, tracer trace.Tracer) (*Recorder, error) {
 	config, err := botdef.ReadRuntime(botsDir)
 	if err != nil {
@@ -222,7 +248,7 @@ func (r *Recorder) Register(w worker.ActivityRegistry) {
 }
 
 // write는 부모 없는 span으로 남긴다. 관문 span 아래에 붙이면 trace 이름이 관문의 것이라 봇별로 셀 수 없다.
-func (r *Recorder) write(_ context.Context, p Partial) error {
+func (r *Recorder) write(ctx context.Context, p Partial) error {
 	run, err := record.DecodeRun(bytes.NewReader(p.Run))
 	external := r.external(run)
 	if err == nil {
@@ -235,8 +261,35 @@ func (r *Recorder) write(_ context.Context, p Partial) error {
 		}
 		return temporal.NewNonRetryableApplicationError("실행 기록이 bot-record의 검사에 걸림: "+reason, ErrType, nil)
 	}
-	_, err = otelrecord.Emit(context.Background(), r.tracer, run, otelrecord.Options{ExternalProviders: external, StableIDs: r.StableIDs})
+	if r.open != nil {
+		return r.confirm(ctx, run, external)
+	}
+	_, err = otelrecord.Emit(context.Background(), r.tracer, run, otelrecord.Options{ExternalProviders: external})
 	return err
+}
+
+// confirm은 보낼 곳을 시도마다 새로 연다. 함께 쓰면 다른 활동의 ForceFlush가 이 기록까지 보내다 실패해도 여기서는 알 수 없다.
+func (r *Recorder) confirm(ctx context.Context, run record.Run, external []string) error {
+	provider, err := r.open(ctx)
+	if err != nil {
+		return err
+	}
+	// 실패한 뒤에는 대기열을 비우느라 오래 걸릴 수 있어 기다리지 않는다. 성공했으면 남은 span이 없다.
+	defer func() { go func() { _ = provider.Shutdown(context.WithoutCancel(ctx)) }() }()
+	failed := r.failed.Load()
+	tracer := provider.Tracer("github.com/ai-workkit/bot-runtime/runrecord")
+	if _, err := otelrecord.Emit(context.Background(), tracer, run, otelrecord.Options{ExternalProviders: external, StableIDs: true}); err != nil {
+		return err
+	}
+	// 기한이 지나면 대기열에 span이 남았는데도 ForceFlush가 nil을 돌려줄 수 있어 ctx도 본다.
+	if err := errors.Join(provider.ForceFlush(ctx), ctx.Err()); err != nil {
+		return fmt.Errorf("수신기가 실행 기록을 받지 않음: %w", err)
+	}
+	// ForceFlush는 그 앞에 나간 배치의 실패를 돌려주지 않는다. 다른 활동의 실패도 세지만 다시 보내도 trace는 하나다.
+	if r.failed.Load() != failed {
+		return errors.New("실행 기록의 일부를 수신기가 받지 않음")
+	}
+	return nil
 }
 
 func (r *Recorder) external(run record.Run) []string {

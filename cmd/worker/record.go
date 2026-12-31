@@ -1,9 +1,10 @@
 package main
 
 import (
+	"context"
 	"time"
 
-	"go.opentelemetry.io/otel/trace"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
@@ -11,8 +12,8 @@ import (
 )
 
 // newRecordWorker는 모든 큐의 실행 기록을 내보내는 활동 워커를 만든다. 모델 키와 데이터베이스가 필요 없다.
-func newRecordWorker(c client.Client, tracer trace.Tracer, botsDir string) (worker.Worker, error) {
-	recorder, err := newRecorder(tracer, botsDir)
+func newRecordWorker(ctx context.Context, c client.Client, getenv func(string) string, botsDir string) (worker.Worker, error) {
+	recorder, err := newRecorder(ctx, getenv, botsDir)
 	if err != nil {
 		return nil, err
 	}
@@ -24,12 +25,8 @@ func newRecordWorker(c client.Client, tracer trace.Tracer, botsDir string) (work
 	return w, nil
 }
 
-// newRecorder는 활동을 다시 시도해도 실행 하나가 trace 하나로 남는 기록 활동을 만든다. tracer는 newProvider의 것이어야 한다.
-func newRecorder(tracer trace.Tracer, botsDir string) (*runrecord.Recorder, error) {
-	recorder, err := runrecord.New(botsDir, tracer)
-	if err != nil {
-		return nil, err
-	}
-	recorder.StableIDs = true
-	return recorder, nil
+func newRecorder(ctx context.Context, getenv func(string) string, botsDir string) (*runrecord.Recorder, error) {
+	return runrecord.NewConfirmed(ctx, botsDir, func(ctx context.Context) (*sdktrace.TracerProvider, error) {
+		return newProvider(ctx, getenv)
+	})
 }

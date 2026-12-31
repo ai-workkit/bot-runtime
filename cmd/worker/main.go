@@ -13,7 +13,6 @@ import (
 	"strings"
 	_ "time/tzdata" // 시간대 DB가 없는 이미지에서도 정의의 timezone을 확인한다
 
-	"go.opentelemetry.io/otel/trace"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
@@ -96,7 +95,11 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 		return runWorkflowWorker(ctx, c, settings, interrupt)
 	}
 	if values[2] == runrecord.TaskQueue {
-		return runTraced(ctx, getenv, interrupt, func(tracer trace.Tracer) (worker.Worker, error) { return newRecordWorker(c, tracer, values[3]) })
+		w, err := newRecordWorker(ctx, c, getenv, values[3])
+		if err != nil {
+			return err
+		}
+		return w.Run(interrupt)
 	}
 	bodies, err := bodyReader(getenv, payloads)
 	if err != nil {
