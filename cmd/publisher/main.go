@@ -16,6 +16,7 @@ import (
 	"time"
 	_ "time/tzdata" // 시간대 DB가 없는 이미지에서도 정의의 timezone을 확인한다
 
+	"github.com/ai-workkit/bot-approval/reqauth"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/inbox"
 	"github.com/ai-workkit/bot-runtime/internal/sdkmetrics"
+	"github.com/ai-workkit/bot-runtime/internal/signedhttp"
 	"github.com/ai-workkit/bot-runtime/netout"
 	"github.com/ai-workkit/bot-runtime/publish"
 	"github.com/ai-workkit/bot-runtime/publish/reply"
@@ -41,6 +43,9 @@ const (
 	approvalKeys      = "PUBLISHER_APPROVAL_KEYS_FILE"
 	approvalRoom      = "PUBLISHER_APPROVAL_CHANNEL" // 선택. 승인 카드를 올릴 방
 	noticeRoom        = "PUBLISHER_NOTICE_CHANNEL"   // 선택. 예산 알림을 올릴 방
+	ontologyURL       = "PUBLISHER_ONTOLOGY_URL"     // 선택. 방의 모두가 근거를 볼 수 있는지 묻는 온톨로지
+	ontologyKeyFile   = "PUBLISHER_ONTOLOGY_KEY_FILE"
+	ontologyCAFile    = "PUBLISHER_ONTOLOGY_CA_FILE" // 선택. 비면 시스템 인증서
 	metricsAddress    = "PUBLISHER_METRICS_ADDRESS"  // 선택. 비우면 sdkmetrics.DefaultAddress
 )
 
@@ -68,6 +73,12 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 	}
 	if p.NoticeRoom, err = slackRoom(getenv, noticeRoom, p, "notify"); err != nil {
 		return err
+	}
+	if p.Rooms, err = ontology(getenv); err != nil {
+		return err
+	}
+	if p.Rooms == nil {
+		log.Warn("근거가 있는 답을 방에 올리지 않고 요청자에게만 보냄. " + ontologyURL + "이 비어 있음")
 	}
 	password, err := readSecret(env[databasePassword])
 	if err != nil {
@@ -225,6 +236,32 @@ func slackRoom(getenv func(string) string, name string, p *publish.Publisher, ap
 		return "", fmt.Errorf("%s가 있으면 %s에 %s가 있어야 함", name, slackTokens, app)
 	}
 	return room, nil
+}
+
+// ontology는 온톨로지 설정을 읽는다. 하나라도 있으면 주소와 키가 모두 있어야 하고, 모두 비면 nil이다.
+func ontology(getenv func(string) string) (*publish.Rooms, error) {
+	address, keyFile, caFile := getenv(ontologyURL), getenv(ontologyKeyFile), getenv(ontologyCAFile)
+	if cmp.Or(address, keyFile, caFile) == "" {
+		return nil, nil
+	}
+	secret, err := readSecret(keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", ontologyKeyFile, err)
+	}
+	config := signedhttp.Config{URL: address}
+	if config.Key, err = reqauth.ParseKey(secret); err != nil {
+		return nil, fmt.Errorf("%s: %w", ontologyKeyFile, err)
+	}
+	if caFile != "" {
+		if config.Roots, err = signedhttp.Roots(caFile); err != nil {
+			return nil, fmt.Errorf("%s: %w", ontologyCAFile, err)
+		}
+	}
+	rooms, err := publish.NewRooms(config)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", ontologyURL, err)
+	}
+	return rooms, nil
 }
 
 // tokenFile은 path의 토큰을 부를 때마다 다시 읽는다. 지금 읽을 수 없거나 prefix가 다르면 오류다.

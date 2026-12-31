@@ -74,6 +74,7 @@ const (
 	ruleCard       = "card"       // 승인 카드가 제안의 내용과 다름
 	ruleSecret     = "secret"     // 비밀값
 	ruleEncoded    = "encoded"    // 인코딩된 긴 문자열
+	ruleAudience   = "audience"   // 방에 올릴 수 없는 근거인데 개인 메시지로 보낼 요청자가 없음
 	ruleLength     = "length"
 	ruleResidue    = "residue" // 지운 뒤에도 링크, 이미지, 멘션이 남음
 )
@@ -86,7 +87,7 @@ type events interface {
 	Read(ctx context.Context, after int64, limit int) (inbox.Page, error)
 }
 
-// Publisher는 게시 활동이다. ApprovalRoom과 NoticeRoom을 뺀 공개 필드는 모두 필수다.
+// Publisher는 게시 활동이다. ApprovalRoom부터의 공개 필드를 뺀 나머지는 모두 필수다.
 type Publisher struct {
 	Index    *dispatch.Index
 	Inbox    events // *inbox.Store
@@ -100,6 +101,8 @@ type Publisher struct {
 	ApprovalRoom string
 	// NoticeRoom은 예산 알림을 올리는 방이다. 비면 알림을 올리지 못한다.
 	NoticeRoom string
+	// Rooms는 방의 모두가 근거를 볼 수 있는지 온톨로지에 묻는다. nil이면 근거가 있는 답을 방에 올리지 않는다.
+	Rooms *Rooms
 
 	now func() time.Time // nil이면 time.Now
 }
@@ -187,6 +190,7 @@ func finish(ref string, part runrecord.Partial, err error) (Receipt, error) {
 }
 
 // PublishOutput은 출력을 작업을 부른 방, 스레드, PR에 올리고 올린 글의 id를 돌려준다.
+// 방의 모두가 근거를 볼 수 있다고 확인되지 않은 Slack 답은 요청자에게 개인 메시지로 보낸다.
 func (p *Publisher) PublishOutput(ctx context.Context, t task.Task, o task.Output) (string, error) {
 	want, err := p.origin(ctx, t)
 	if err != nil {
@@ -206,16 +210,16 @@ func (p *Publisher) PublishOutput(ctx context.Context, t task.Task, o task.Outpu
 	if err := p.allow(ctx, t.BotID, nil); err != nil {
 		return "", err
 	}
-	return p.once(ctx, claim{key: "output:" + want.TaskID, botID: t.BotID}, func(ctx context.Context) (string, error) {
+	ref, err := p.once(ctx, claim{key: "output:" + want.TaskID, botID: t.BotID}, func(ctx context.Context) (string, error) {
 		if want.ReplyTo.Kind == "slack" {
-			app := p.Slack[want.ReplyTo.App]
-			if app == nil {
-				return "", &sendError{err: fmt.Errorf("publish: Slack 앱 %s의 토큰이 설정에 없음", want.ReplyTo.App)}
-			}
-			return app.post(ctx, *want.ReplyTo, body)
+			return p.answer(ctx, want, o.EvidenceRefs, body)
 		}
 		return p.GitHub.comment(ctx, want.ReplyTo.Repository, want.ReplyTo.Number, body)
 	})
+	if err != nil || want.ReplyTo.Kind != "slack" {
+		return ref, err
+	}
+	return ref, p.notifyRoom(ctx, want, ref)
 }
 
 func (p *Publisher) allow(ctx context.Context, botID string, approvers []string) error {

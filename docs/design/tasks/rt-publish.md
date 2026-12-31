@@ -1,6 +1,6 @@
 # 출력 검사와 Slack·GitHub 게시
 
-- 작업: `rt.publish.impl`(#28)
+- 작업: `rt.publish.impl`(#28), 방의 공개 범위 확인(#34)
 - 앞 계약: [작업 메시지 task.v1과 output.v1](rt-task.md), [트리거 라우팅](rt-route.md), [무승인 동작 권한 회수](rt-killswitch.md#무승인-동작-권한-회수), [외부로 나가는 HTTP](rt-egress.md), [페이로드 암호화](rt-codec.md), [승인 문서 v2](https://github.com/ai-workkit/bot-approval)
 - 코드: `publish/`, `cmd/publisher/main.go`, `migrations/0009_publication.sql`, `migrations/0012_notice_grants.sql`
 - 승인 카드의 화면과 버튼 값: bot-approval의 [게이트 API](https://github.com/ai-workkit/bot-approval/blob/main/docs/gate-api.md)와 `card` 패키지
@@ -22,7 +22,7 @@
 
 | 활동 | 받는 값 | 승인 문서 | 올리는 곳 |
 |---|---|---|---|
-| `publish.output` | `task.Task`, `task.Output` | 필요 없음 | 작업을 부른 Slack 방·스레드, GitHub 이슈·PR의 댓글 |
+| `publish.output` | `task.Task`, `task.Output` | 필요 없음 | 작업을 부른 Slack 방·스레드(근거에 따라 [요청자의 개인 메시지](#방의-공개-범위)), GitHub 이슈·PR의 댓글 |
 | `publish.approved` | `publish.Approved` | v2 봉투가 있어야 함 | PR 리뷰 하나(`post_review_comment`) |
 | `publish.card` | `publish.ApprovalCard` | 필요 없음 | 설정한 승인 방의 승인 카드 하나([아래](#승인-카드)) |
 
@@ -41,6 +41,28 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 - 다시 만든 작업과 출력을 `task.CheckOutput`으로 비교함. 다른 방·스레드·저장소·PR이나 지워진 출처 표시는 `place` 거부
 - 워커가 작업과 출력을 함께 꾸며도 대상은 이벤트가 정한 자리로 남음
 - 켜진 정의가 없는 봇은 `bot` 거부. 실행 중에 정의가 바뀌면 지금 정의의 `max_chars`와 `link_hosts`를 씀
+
+## 방의 공개 범위
+
+근거가 있는 Slack 답은 방의 모두가 그 근거를 볼 수 있다고 온톨로지가 답한 때만 방에 올림. 계약은 ontology의 [방 게시 확인 API](https://github.com/ai-workkit/ontology/blob/main/docs/design/authz.md#방-게시-확인-api)(ADR-0003)
+
+1. `conversations.members`로 구성원을 끝까지 읽고, `users.info`로 봇 사용자를 뺌. 이름은 `slack:<팀>/<사용자>`이고 팀은 그 사람이 속한 워크스페이스. 게스트와 다른 워크스페이스에서 초대한 사람도 넣음
+2. 구성원과 `output.v1`의 `evidence_refs`를 온톨로지 `POST /v1/authz/room-check`에 물음. 호출자 `bot-runtime`
+3. 답이 200이고 `audience`가 `room`이면 작업을 부른 자리에 올림
+4. 나머지는 모두 요청자에게 개인 메시지(`conversations.open`)로 보내고, 작업을 부른 자리에 「개인 메시지로 보냄」 한 줄을 남김
+
+방에 올리지 않는 것: 볼 수 없는 구성원이 있음, 온톨로지 설정이 없음, 무응답(5초), 200이 아닌 응답, 구성원 목록이나 사용자를 읽지 못함, 구성원 200명 초과(봇 포함), 이 확인이 45초를 넘음. 이유는 활동 로그 `답을 방에 올리지 않음`에만 있고 방에는 적지 않음
+
+- 요청자는 이벤트에서 다시 만든 작업의 `on_behalf_of`. 워커가 적은 값은 쓰지 않음
+- 예약처럼 요청자가 없거나 요청자가 Slack 사용자가 아니면 올리지 않고 `audience` 거부. 담당자나 다른 사람을 골라 보내지 않음
+- 개인 메시지를 열 수 없으면 `publish_refused`. 방에 올리지 않음
+- 봇과의 개인 메시지(`message.im`)에서 온 작업은 확인하지 않음. 방에 요청자와 봇뿐임
+- 근거가 없는 답은 온톨로지가 판단하지 않아 그대로 방에 올림. 워커가 근거를 빠뜨리면 이 확인이 막지 못함
+- GitHub 댓글은 확인하지 않음
+- 확인은 올리는 때의 구성원으로 함. 나중에 들어온 사람이 지난 글을 보는 것은 막지 못함
+- 읽은 사용자는 프로세스가 끝날 때까지 기억함. 구성원 목록은 게시마다 다시 읽음
+- 개인 메시지와 방의 한 줄은 `publication`의 키가 다름(`output:<task_id>`, `notice:<task_id>`). 한 줄만 실패하면 한 줄만 다시 보냄. 다시 시도해도 풀리지 않으면 답은 전달됐지만 활동은 실패로 끝남
+- 200명, 5초, 45초는 설계 값이고 측정값이 아님. 온톨로지는 1,000명이면 자기 기한 3초를 넘음
 
 ## 글 검사
 
@@ -160,14 +182,14 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 
 ## 한 번만 올리기
 
-- 보내기 전에 `publication`에 행을 넣음. 키는 `output:<task_id>`, `card:<proposal_id>`, `proposal:<proposal_id>` 가운데 하나이고 승인 문서의 `nonce`도 고유함. 행을 넣은 시도만 보냄
+- 보내기 전에 `publication`에 행을 넣음. 키는 `output:<task_id>`, `notice:<task_id>`, `card:<proposal_id>`, `proposal:<proposal_id>` 가운데 하나이고 승인 문서의 `nonce`도 고유함. 행을 넣은 시도만 보냄
 - Slack과 GitHub의 게시 API에는 중복을 막는 키가 없음. 응답을 받지 못하면 올라갔는지 알 수 없으므로 다시 보내지 않고 사람이 확인함
 
 | 결과 | 행 | 다음 시도 |
 |---|---|---|
 | 올림 | `external_ref`와 `sent_at`을 채움 | 보내지 않고 같은 `Ref`를 돌려줌. 리뷰는 다시 읽기만 함 |
 | 리뷰를 올렸지만 다시 읽지 못함(4xx, 5xx, 연결 실패) | 위와 같음 | 위와 같음. 다시 시도하는 실패는 아래 「다시 읽기의 실패」 |
-| 보내지 않은 것이 확실함(보내기의 연결 실패, 속도 제한, 4xx) | 지움 | 다시 보낼 수 있음 |
+| 보내지 않은 것이 확실함(보내기의 연결 실패, 속도 제한, 4xx, `audience` 거부) | 지움 | 다시 보낼 수 있음 |
 | 모름(보내기의 5xx, 응답 끊김, 도중에 죽음, 기록 실패) | `external_ref`가 빈 채로 남김 | `publish_unknown` |
 
 - 결과를 모르는 행은 방이나 PR을 보고 정리함. 올라가 있으면 `external_ref`와 `sent_at`을 채우고, 없으면 행을 지운 뒤 활동을 다시 부름
@@ -214,7 +236,8 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | `inbox`, `bot_block` | `SELECT` |
 | `budget_notice` | `SELECT`, `UPDATE (sent_at)` |
 | `button_reply` | `SELECT`, `DELETE` |
-| Slack 봇 토큰 | `chat:write` |
+| Slack 봇 토큰 | `chat:write`. `chat`, `notify` 앱은 방의 구성원과 개인 메시지에 `channels:read`, `groups:read`, `users:read`, `im:write`도 |
+| 온톨로지 | 호출자 `bot-runtime`의 키. `POST /v1/authz/room-check`만 부름 |
 | GitHub 토큰 | 이슈와 PR의 쓰기 |
 
 ## 안전장치별 테스트
@@ -232,6 +255,10 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | 승인 카드의 앱, 방, 봇의 액션, 비밀값, 제안마다 한 번 | `TestPublishCard`, `TestPublishCard_Refuses`, `TestSlackRoom`(`cmd/publisher`) |
 | 예산 알림의 앱, 방, 글의 형식, 실패한 알림을 다시 보냄 | `TestPostNotice`, `TestPostNotice_Refuses`, `TestPostNotice_Postgres`(통합), `TestRun_SendsNotices`(통합, `cmd/publisher`) |
 | 멈출 때 보내던 알림을 끝냄 | `TestRepeat`(`cmd/publisher`) |
+| 방의 모두가 볼 수 있을 때만 방에 올림. 확인하지 못하면 요청자에게만 | `TestPublishOutput_Audience`, `TestPublishOutput_AudienceUnknown`, `TestOntology`(`cmd/publisher`) |
+| 확인하지 않는 답 | `TestPublishOutput_AudienceSkipped` |
+| 요청자가 없으면 거부하고 받을 사람을 고르지 않음 | `TestPublishOutput_AudienceWithoutRequester` |
+| 개인 메시지와 방의 한 줄을 한 번씩만 보냄 | `TestPublishOutput_Audience`, `TestPublishOutput_AudienceRetries` |
 | 1회 실행 | `TestPublishApproved_Once`, `TestPublishApproved_NonceOnce`, `TestOnce_Outcomes`, `TestOnce_RecordsAfterCancel`, `TestOnce_OneClaims`(통합), `TestPublishApproved_NonceOncePostgres`(통합), `TestPublishOutput_Postgres`(통합) |
 | 첨부 해시와 개수 | `TestPublishApproved_Attachment`, `TestPublishApproved_Rules` |
 | 올린 리뷰의 id를 실행 기록에 남김. 다시 읽기에 실패한 실행도 같음 | `TestPublishApproved_RecordsReviewID` |
@@ -244,6 +271,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 ## 남은 것
 
 - `publish.card`와 `publish.approved`를 부르는 흐름(#29)
+- 근거를 빠뜨린 답을 찾는 일. 도구가 돌려준 객체와 `evidence_refs`를 견주는 곳이 없음
 - 카드에 적힌 요청자가 접수한 값과 같은지 확인하는 일. 제안을 읽는 온톨로지 API는 승인 게이트만 부를 수 있음
 - 온톨로지 `Execution` 객체. ontology에 실행 기록을 받는 API가 없어 `bot.external_ref`가 `Execution.external_ref`로 옮겨지지 않음. 그때까지 `review_of_pr`은 모든 제안을 거부함
 - 워커가 예약 시각을 꾸미면 새 `task_id`가 되어 예약의 방에 한 번 더 올릴 수 있음. 방은 바뀌지 않음

@@ -12,7 +12,7 @@ import (
 func noticePublisher(t *testing.T, slack *server) *Publisher {
 	t.Helper()
 	p := publisher(t, map[string]string{"answer-bot": answerBot}, nil, slack, nil)
-	p.Slack["notify"] = &Slack{func() (string, error) { return "notify-token", nil }, slack.Client(), slack.URL}
+	p.Slack["notify"] = &Slack{token: func() (string, error) { return "notify-token", nil }, client: slack.Client(), url: slack.URL}
 	p.NoticeRoom = "C0NOTICE"
 	return p
 }

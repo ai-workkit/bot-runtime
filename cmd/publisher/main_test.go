@@ -125,6 +125,31 @@ func TestSlackRoom(t *testing.T) {
 	}
 }
 
+// 하나라도 적었으면 주소와 키가 모두 맞아야 한다. 잘못 적은 채 뜨면 모든 답이 개인 메시지로 간다.
+func TestOntology(t *testing.T) {
+	key, bad, ca := file(t, strings.Repeat("0b", 32)), file(t, "짧은 키"), "../../netout/usage_test.go"
+	const address = "https://ontology.example.com"
+	for name, c := range map[string]struct {
+		url, key, ca string
+		rooms, ok    bool
+	}{
+		"모두 비움":      {"", "", "", false, true},
+		"주소와 키":      {address, key, "", true, true},
+		"루프백":        {"http://127.0.0.1:20080", key, "", true, true},
+		"주소만":        {address, "", "", false, false},
+		"키만":         {"", key, "", false, false},
+		"CA만":        {"", "", ca, false, false},
+		"평문 주소":      {"http://ontology.example.com", key, "", false, false},
+		"형식이 다른 키":   {address, bad, "", false, false},
+		"인증서가 없는 CA": {address, key, ca, false, false},
+	} {
+		rooms, err := ontology(getenv(map[string]string{ontologyURL: c.url, ontologyKeyFile: c.key, ontologyCAFile: c.ca}))
+		if (rooms != nil) != c.rooms || (err == nil) != c.ok {
+			t.Errorf("%s: %v %v", name, rooms, err)
+		}
+	}
+}
+
 // 하던 일은 멈추라는 신호를 받아도 끝낸다. 중간에 끊으면 올라간 알림을 보낸 것으로 적지 못해 다시 올린다.
 func TestRepeat(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

@@ -202,8 +202,9 @@ func (p *Publisher) once(ctx context.Context, c claim, post func(context.Context
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
 	defer cancel()
 	var unsent *sendError
+	var rejected *RejectError
 	switch {
-	case errors.As(err, &unsent):
+	case errors.As(err, &unsent), errors.As(err, &rejected):
 		if released := p.Once.Release(ctx, c); released != nil {
 			return "", fmt.Errorf("%w: %w: %w", errUnknown, err, released) // 자리가 남아 다시 보낼 수 없다
 		}

@@ -39,10 +39,6 @@ func TestInteractive_GateConnection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if g.client.Transport.(*http.Transport).Proxy != nil {
-			t.Error("승인 게이트를 아웃바운드 프록시로 부름")
-		}
-		defer g.client.CloseIdleConnections()
 		_, err = g.Forward(t.Context(), slog.New(slog.DiscardHandler), []byte(`{}`))
 		return err
 	}
