@@ -8,11 +8,13 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"go.temporal.io/sdk/activity"
 
+	"github.com/ai-workkit/bot-runtime/botdef"
 	"github.com/ai-workkit/bot-runtime/internal/signedhttp"
 	"github.com/ai-workkit/bot-runtime/task"
 )
@@ -75,12 +77,12 @@ func (r *Rooms) allCanRead(ctx context.Context, members, evidence []string) erro
 }
 
 // answer는 답을 작업을 부른 자리나 요청자의 개인 메시지에 올린다.
-func (p *Publisher) answer(ctx context.Context, t task.Task, evidence []string, body string) (string, error) {
+func (p *Publisher) answer(ctx context.Context, t task.Task, o task.Output, body string) (string, error) {
 	app := p.Slack[t.ReplyTo.App]
 	if app == nil {
 		return "", &sendError{err: fmt.Errorf("publish: Slack 앱 %s의 토큰이 설정에 없음", t.ReplyTo.App)}
 	}
-	private := p.audience(ctx, app, t, evidence)
+	private := p.audience(ctx, app, t, o)
 	if private == nil {
 		return app.post(ctx, *t.ReplyTo, body)
 	}
@@ -99,8 +101,14 @@ func (p *Publisher) answer(ctx context.Context, t task.Task, evidence []string, 
 }
 
 // audience는 답을 방에 올려도 되면 nil이고, 아니면 이유를 돌려준다. 확인하지 못한 것도 이유다.
-func (p *Publisher) audience(ctx context.Context, app *Slack, t task.Task, evidence []string) error {
-	if len(evidence) == 0 || t.EventRef.Type == "message.im" { // 봇과의 개인 메시지에는 요청자뿐이다
+func (p *Publisher) audience(ctx context.Context, app *Slack, t task.Task, o task.Output) error {
+	if t.EventRef.Type == "message.im" { // 봇과의 개인 메시지에는 요청자뿐이다
+		return nil
+	}
+	if unlisted(p.Index.Bot(t.BotID), o) {
+		return errors.New("도구가 돌려준 객체를 모두 알 수 없음")
+	}
+	if len(o.EvidenceRefs) == 0 {
 		return nil
 	}
 	if p.Rooms == nil {
@@ -112,7 +120,19 @@ func (p *Publisher) audience(ctx context.Context, app *Slack, t task.Task, evide
 	if err != nil {
 		return fmt.Errorf("방의 구성원: %w", err)
 	}
-	return p.Rooms.allCanRead(ctx, members, evidence)
+	return p.Rooms.allCanRead(ctx, members, o.EvidenceRefs)
+}
+
+// unlisted는 도구를 썼을 수 있는데 도구가 돌려준 객체가 근거에 다 있는지 모르는 답이면 참이다.
+// 다 모았다는 말은 도구 호출을 워커의 코드가 하는 종류에서만 받는다. 처리기와 외부 워커의 말은 받지 않는다.
+func unlisted(def *botdef.Definition, o task.Output) bool {
+	if o.EvidenceComplete && (def.Kind == "declarative" || def.Kind == "agent") {
+		return false
+	}
+	// 실행하는 동안 정의가 바뀌었을 수 있어 출력의 출처도 본다
+	return len(def.Tools) > 0 || slices.ContainsFunc(o.BodyOrigins, func(origin string) bool {
+		return origin == task.OriginAgentSandbox || strings.HasPrefix(origin, task.ToolOrigin(""))
+	})
 }
 
 // notifyRoom은 답이 개인 메시지로 갔으면 작업을 부른 자리에 한 줄을 남긴다. 앞 시도가 답만 보내고 멈췄어도 ref로 안다.

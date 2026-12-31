@@ -14,6 +14,7 @@ err := workflow.ExecuteActivity(ctx, agent.ActivityName, t).Get(ctx, &out) // t�
 - `agent.Options`가 정하는 값: task queue `agent`, `StartToCloseTimeout`은 `budget.timeout_seconds`에 정리 시간 70초를 더한 값, heartbeat 상한 30초, 최대 3회 시도
 - 활동을 부르기 전에 `budget.Begin`으로 실행을 셈. 세지 않은 실행은 `budget_invalid_call`로 막힘
 - 출력의 `body_origins`에는 항상 `agent_sandbox`가 들어감
+- 도구가 있는 정의의 Slack 답은 방에 올라가지 않고 요청자에게만 감. 샌드박스 안에서 무엇을 읽었는지 워커가 알 수 없음([근거](rt-publish.md#근거를-빠뜨린-답))
 
 ## 실행 순서
 

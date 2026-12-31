@@ -23,7 +23,8 @@
       "maxItems": 100,
       "uniqueItems": true,
       "items": {"type": "string", "maxLength": 1024, "pattern": "^[a-z][a-z0-9_]{0,31}:[^\\x00-\\x1f\\x7f-\\x9f]+$"}
-    }
+    },
+    "evidence_complete": {"type": "boolean", "description": "도구가 돌려준 객체를 워커의 코드가 모두 모아 evidence_refs에 넣었으면 true. 모델이나 처리기가 정하지 않는다. 없으면 false다."}
   },
   "if": {"required": ["body_role"], "properties": {"body_role": {"const": "data"}}},
   "then": {"properties": {"body_origins": {"minItems": 1}}},

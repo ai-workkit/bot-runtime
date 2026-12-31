@@ -115,6 +115,27 @@ func TestRun_ToolsDiffer(t *testing.T) {
 	}
 }
 
+// 샌드박스 안의 도구 호출은 볼 수 없다. 도구가 있는 정의의 답에는 객체를 모두 모았다고 적지 않는다.
+func TestRun_EvidenceUnknownWithTools(t *testing.T) {
+	for name, c := range map[string]struct {
+		tools    string
+		domains  []string
+		complete bool
+	}{
+		"도구가 있음": {"tools: [read_issue]", []string{proxy(t, "read_issue")}, false},
+		"도구가 없음": {"tools: []", nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t, scenario{CLI: "print", Stdout: claudeInit + claudeAnswer, Domains: c.domains}, "tools: []", c.tools)
+			r := f.runner(t)
+			out, err := f.execute(t, r, job(r))
+			if err != nil || out.EvidenceComplete != c.complete || len(out.EvidenceRefs) > 0 {
+				t.Errorf("출력 %+v, %v", out, err)
+			}
+		})
+	}
+}
+
 // 도구 서버 없이 나온 답을 정상 결과로 게시하지 않는다. 쓴 토큰은 정산한다.
 func TestRun_ToolServerMissing(t *testing.T) {
 	f := setup(t, scenario{CLI: "print", Stdout: strings.Replace(claudeInit, "connected", "failed", 1) + claudeAnswer, Domains: []string{proxy(t, "read_issue")}},

@@ -103,6 +103,7 @@ type conversation struct {
 	refused int
 	records []record
 	origins []string // 부른 도구의 출처
+	read    evidence
 }
 
 // run은 모델의 마지막 답을 돌려준다. 오류여도 usage에 쓴 토큰이 남는다.
@@ -264,6 +265,8 @@ func (c *conversation) call(ctx context.Context, rules rules, call model.ToolCal
 	if failed {
 		r.Result, r.Error = "", text
 		text = "도구 오류: " + text
+	} else {
+		c.read.add(call.Name, text)
 	}
 	c.records = append(c.records, r)
 	return model.ToolResult{CallID: call.ID, Text: text, IsError: failed}, nil

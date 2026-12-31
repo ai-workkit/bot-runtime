@@ -234,8 +234,9 @@ func waitFor(t *testing.T, what string, done func() bool) {
 
 // chat은 Slack과 GitHub의 게시 요청을 세는 가짜 서버다.
 type chat struct {
-	mu            sync.Mutex
-	slack, github int
+	mu              sync.Mutex
+	slack, github   int
+	direct, notices int // 개인 메시지로 보낸 답(slack에도 든다), 그 대신 방에 남긴 한 줄
 }
 
 func (c *chat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -243,8 +244,23 @@ func (c *chat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer c.mu.Unlock()
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/api/chat.postMessage":
-		c.slack++
-		_, _ = fmt.Fprintf(w, `{"ok":true,"channel":"C0DOC","ts":"1798000000.%06d"}`, c.slack)
+		var post struct{ Channel, Text string }
+		if err := json.NewDecoder(r.Body).Decode(&post); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch {
+		case post.Text == "개인 메시지로 보냄":
+			c.notices++
+		case post.Channel == "D0HUMAN":
+			c.direct++
+			fallthrough
+		default:
+			c.slack++
+		}
+		_, _ = fmt.Fprintf(w, `{"ok":true,"channel":%q,"ts":"1798000000.%06d"}`, post.Channel, c.slack+c.notices)
+	case r.Method == http.MethodPost && r.URL.Path == "/api/conversations.open":
+		_, _ = io.WriteString(w, `{"ok":true,"channel":{"id":"D0HUMAN"}}`)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments"):
 		c.github++
 		w.WriteHeader(http.StatusCreated)
@@ -258,6 +274,12 @@ func (c *chat) posts() (slack, github int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.slack, c.github
+}
+
+func (c *chat) private() (direct, notices int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.direct, c.notices
 }
 
 // toServer는 운영 코드의 주소를 바꾸지 않고 요청을 가짜 서버로 보낸다.
@@ -637,6 +659,10 @@ func TestRecord_ReconcilesAndFollowsDefinitionVersion(t *testing.T) {
 	// pr-size의 댓글 하나와 두 멘션의 답. push는 게시할 자리가 없다
 	if slack, github := s.chat.posts(); slack != 2 || github != 1 {
 		t.Errorf("게시 Slack %d건, GitHub %d건", slack, github)
+	}
+	// 도구가 있는 에이전트가 무엇을 읽었는지 알 수 없어 code-research의 답만 요청자에게 간다
+	if direct, notices := s.chat.private(); direct != 1 || notices != 1 {
+		t.Errorf("개인 메시지 %d건, 방의 한 줄 %d건", direct, notices)
 	}
 	doc := s.langfuse.roots("doc-answer")[0]
 	if steps := s.langfuse.children(doc.trace); len(steps) != 1 || steps[0].attrs["gen_ai.usage.input_tokens"] != "100" || doc.attrs["bot.config_hash"] == "" {

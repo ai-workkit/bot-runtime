@@ -429,7 +429,11 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot, prompt string, lim
 		}
 		return task.Output{}, usage, err
 	}
-	out, err := t.NewOutput(task.Result{Body: text, ReadOrigins: []string{task.OriginAgentSandbox}})
+	out, err := t.NewOutput(task.Result{
+		Body: text, ReadOrigins: []string{task.OriginAgentSandbox},
+		// 샌드박스 안의 도구 호출은 볼 수 없고 표준 출력의 기록은 에이전트가 고칠 수 있다. 도구가 없는 정의만 모두 안다
+		EvidenceComplete: b.proxy == nil,
+	})
 	if err != nil {
 		return task.Output{}, usage, failure(ErrTypeOutput, nil, "답이 output.v1에 맞지 않음")
 	}
