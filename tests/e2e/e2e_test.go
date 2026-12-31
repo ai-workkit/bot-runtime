@@ -58,7 +58,7 @@ const (
 	patience   = time.Minute
 	settings   = `{"slack_apps": {"chat": "A0CHAT", "notify": "A0NOTIFY"}, "values": {
 "doc_answer_rooms": ["C0DOC"], "code_research_rooms": ["C0CODE"], "deploy_report_room": ["C0REPORT"],
-"deploy_config_repositories": ["example-org/example-repo"], "pr_size_repositories": ["example-org/example-repo"]}}`
+"deploy_config_repositories": ["example-org/example-repo"], "pr_size_repositories": ["example-org/example-repo"], "work_bot_rooms": ["C0WORK"]}}`
 	// 가짜 bot-guard다. 에이전트 CLI와 모델을 부르지 않고, 도구 서버를 넘겨받았을 때만 답한다.
 	launcher = `#!/bin/sh
 cat >/dev/null
@@ -236,7 +236,8 @@ func waitFor(t *testing.T, what string, done func() bool) {
 type chat struct {
 	mu              sync.Mutex
 	slack, github   int
-	direct, notices int // 개인 메시지로 보낸 답(slack에도 든다), 그 대신 방에 남긴 한 줄
+	direct, notices int      // 개인 메시지로 보낸 답(slack에도 든다), 그 대신 방에 남긴 한 줄
+	texts           []string // Slack에 올린 글. "<방> <글>"
 }
 
 func (c *chat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -249,6 +250,7 @@ func (c *chat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		c.texts = append(c.texts, post.Channel+" "+post.Text)
 		switch {
 		case post.Text == "개인 메시지로 보냄":
 			c.notices++
@@ -304,13 +306,14 @@ type stack struct {
 	gateway                       string
 	chat                          *chat
 	publisher                     *http.Client // 게시기가 가짜 서버로 보내는 데 쓴다
-	builds                        int          // 정의를 바꿔 다시 띄울 때마다 새 빌드 id를 쓴다
+	handlers                      map[string]handler.Handler
+	builds                        int // 정의를 바꿔 다시 띄울 때마다 새 빌드 id를 쓴다
 }
 
 func newStack(t *testing.T) *stack {
 	t.Helper()
 	root := t.TempDir()
-	s := &stack{bin: filepath.Join(root, "bin"), bots: filepath.Join(root, "repo", "bots"), policies: filepath.Join(root, "policies"), budget: filepath.Join(root, "budget.yaml"),
+	s := &stack{handlers: map[string]handler.Handler{"pr-size": example.PRSize{}, "deploy-verify": deployVerify{}}, bin: filepath.Join(root, "bin"), bots: filepath.Join(root, "repo", "bots"), policies: filepath.Join(root, "policies"), budget: filepath.Join(root, "budget.yaml"),
 		settings: write(t, filepath.Join(root, "settings.json"), settings)}
 	build := exec.CommandContext(t.Context(), "go", "build", "-race", "-o", s.bin+"/", "./cmd/gateway", "./cmd/worker", "./cmd/reconcile-expect", "./cmd/botdef", "./tests/e2e/probe")
 	build.Dir = "../.."
@@ -473,7 +476,7 @@ func (s *stack) start(t *testing.T) (stop func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handlers, err := handler.New(s.bots, map[string]handler.Handler{"pr-size": example.PRSize{}, "deploy-verify": deployVerify{}})
+	handlers, err := handler.New(s.bots, s.handlers)
 	if err != nil {
 		t.Fatal(err)
 	}

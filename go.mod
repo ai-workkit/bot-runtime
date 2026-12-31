@@ -6,6 +6,7 @@ require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/ai-workkit/bot-approval v0.0.0-20261231072124-887d51f1f4b3
 	github.com/ai-workkit/bot-record v0.1.2-0.20261231104313-15546fda0794
+	github.com/ai-workkit/work-bot v0.0.0-20261231024837-db1db8f1638c
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.3
