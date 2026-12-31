@@ -32,6 +32,7 @@ import (
 
 	"github.com/ai-workkit/bot-runtime/budget"
 	"github.com/ai-workkit/bot-runtime/handler"
+	"github.com/ai-workkit/bot-runtime/propose"
 	"github.com/ai-workkit/bot-runtime/publish"
 	"github.com/ai-workkit/bot-runtime/runrecord"
 	"github.com/ai-workkit/bot-runtime/schedule"
@@ -125,12 +126,15 @@ type harness struct {
 	exporter *tracetest.InMemoryExporter
 	calls    []invoked
 	posted   []task.Output
+	cards    []publish.ApprovalCard
 	// 아래를 바꿔 활동의 결과를 정한다. 비어 있으면 성공한다.
 	bot      func(j task.Task) (task.Output, runrecord.Partial, []handler.ProposedAction, error)
 	publish  func(ctx context.Context) (publish.Receipt, error)
 	start    func() error
 	slot     func() error
 	schedule func() (task.Task, error)
+	propose  func(p handler.ProposedAction) (propose.Receipt, error)
+	card     func() error
 }
 
 func newHarness(t *testing.T, j task.Task) *harness {
@@ -146,6 +150,8 @@ func newHarness(t *testing.T, j task.Task) *harness {
 	h.start = func() error { return nil }
 	h.slot = func() error { return nil }
 	h.schedule = func() (task.Task, error) { return j, nil }
+	h.propose = func(p handler.ProposedAction) (propose.Receipt, error) { return pending(j, p, "p-1"), nil }
+	h.card = func() error { return nil }
 
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "runtime.yaml"), []byte("max_total_concurrency: 1\n"), 0o600); err != nil {
@@ -189,6 +195,15 @@ func newHarness(t *testing.T, j task.Task) *harness {
 		}
 		out, p, _, err := h.bot(j)
 		return externalResult{out, p.Run}, err
+	})
+	register(propose.Activity, func(ctx context.Context, p handler.ProposedAction) (propose.Receipt, error) {
+		note(ctx)
+		return h.propose(p)
+	})
+	register(publish.CardActivity, func(ctx context.Context, c publish.ApprovalCard) (publish.Receipt, error) {
+		note(ctx)
+		h.cards = append(h.cards, c)
+		return publish.Receipt{Ref: "C0APPROVE/1.0"}, h.card()
 	})
 	register(publish.OutputActivity, func(ctx context.Context, _ task.Task, o task.Output) (publish.Receipt, error) {
 		note(ctx)
@@ -348,18 +363,170 @@ func TestRun_CallsActivityByKind(t *testing.T) {
 	}
 }
 
-func TestRun_RejectsProposals(t *testing.T) {
+// pending은 접수된 제안의 결과다.
+func pending(j task.Task, p handler.ProposedAction, id string) propose.Receipt {
+	return propose.Receipt{
+		ProposalID: id, Status: propose.StatusPending, ExpiresAt: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
+		Card: &publish.ApprovalCard{Task: j, ProposalID: id, ActionType: p.Action, TypeVersion: "6aa4853a8d67f1db", Params: []byte("{}")},
+	}
+}
+
+// proposes는 h의 처리기가 답과 함께 actions를 제안하게 한다.
+func (h *harness) proposes(t *testing.T, actions ...string) {
+	h.bot = func(j task.Task) (task.Output, runrecord.Partial, []handler.ProposedAction, error) {
+		var proposals []handler.ProposedAction
+		for _, a := range actions {
+			proposals = append(proposals, handler.ProposedAction{Action: a, Reason: "이유"})
+		}
+		return output(t, j, "답"), part(record.Span{"bot.example.files": 3}), proposals, nil
+	}
+}
+
+// steps는 제안의 단계다.
+func (h *harness) steps() []map[string]any {
+	var found []map[string]any
+	for _, s := range h.exporter.GetSpans() {
+		if s.Parent.IsValid() && s.Name == "proposal" {
+			found = append(found, values(s.Attributes))
+		}
+	}
+	return found
+}
+
+// 접수된 제안의 카드를 올린 뒤에 답을 게시하고, 결정을 기다린다고 남긴다.
+func TestRun_SubmitsProposal(t *testing.T) {
 	j := job("deploy-verify")
 	h := newHarness(t, j)
-	h.bot = func(j task.Task) (task.Output, runrecord.Partial, []handler.ProposedAction, error) {
-		return output(t, j, "답"), part(record.Span{"bot.example.files": 3}), []handler.ProposedAction{{Action: "a"}}, nil
+	h.proposes(t, "create_issue")
+	if err := h.run(&j, State{}); err != nil {
+		t.Fatal(err)
 	}
-	err := h.run(&j, State{})
-	if errType(err) != ErrTypeUnsupported || len(h.posted) != 0 {
-		t.Errorf("오류 %v, 게시 %d건", err, len(h.posted))
+	if !slices.Equal(h.names(), []string{handler.ActivityName, propose.Activity, publish.CardActivity, publish.OutputActivity}) {
+		t.Fatalf("부른 활동 %v", h.names())
 	}
-	if got := h.record(t); got["bot.example.files"] != int64(3) {
+	submit, post := h.calls[1], h.calls[2]
+	// 정의의 timeout 1분에 시도 하나의 30초
+	if submit.queue != schedule.TaskQueue || submit.bound != 90*time.Second || post.queue != publish.TaskQueue || post.bound != time.Hour {
+		t.Errorf("%+v %+v", submit, post)
+	}
+	if len(h.cards) != 1 || h.cards[0].ProposalID != "p-1" || h.cards[0].Task.TaskID != j.TaskID || h.cards[0].ActionType != "create_issue" {
+		t.Errorf("카드 %+v", h.cards)
+	}
+	got := h.record(t)
+	want := map[string]any{
+		record.ProposalID: "p-1", record.ApprovalStatus: "pending", record.ActionTypeVersion: "6aa4853a8d67f1db", record.ApprovalExpiresAt: "2027-01-01T00:00:00Z",
+	}
+	for key, value := range want {
+		if got[key] != value {
+			t.Errorf("%s = %v, 기대값 %v", key, got[key], value)
+		}
+	}
+	if got[record.Refusal] != nil || got["bot.example.files"] != int64(3) || got[record.ExecutionStatus] != "success" || got[runrecord.PublishedRef] != "900" {
 		t.Errorf("기록 %v", got)
+	}
+}
+
+// 거부된 제안은 코드를 남기고 실행을 실패로 끝낸다. 접수된 다른 제안의 카드는 올린다.
+func TestRun_RefusedProposal(t *testing.T) {
+	for refusal, want := range map[string]string{
+		"validation:not_duplicate":   "validation:not_duplicate",
+		"limit:per_day":              "limit_per_day", // bot-record는 validation 말고는 콜론을 받지 않는다
+		"gate:bound_sha_unsupported": "gate_bound_sha_unsupported",
+		propose.RefusalAction:        propose.RefusalAction,
+	} {
+		t.Run(refusal, func(t *testing.T) {
+			j := job("deploy-verify")
+			h := newHarness(t, j)
+			h.proposes(t, "refused")
+			h.propose = func(handler.ProposedAction) (propose.Receipt, error) {
+				return propose.Receipt{ProposalID: "p-2", Status: propose.StatusRefused, Refusal: refusal}, nil
+			}
+			err := h.run(&j, State{})
+			if errType(err) != ErrTypeRefused || len(h.posted)+len(h.cards) != 0 {
+				t.Errorf("오류 %v, 게시 %d건, 카드 %d건", err, len(h.posted), len(h.cards))
+			}
+			got := h.record(t)
+			if got[record.Refusal] != want || got[record.ProposalID] != "p-2" || got[record.ApprovalStatus] != nil ||
+				got[record.ExecutionStatus] != "failure" || got[runrecord.ErrorType] != ErrTypeRefused || got["bot.example.files"] != int64(3) {
+				t.Errorf("기록 %v", got)
+			}
+		})
+	}
+	j := job("deploy-verify")
+	h := newHarness(t, j)
+	h.proposes(t, "refused", "create_issue")
+	h.propose = func(p handler.ProposedAction) (propose.Receipt, error) {
+		if p.Action == "refused" {
+			return propose.Receipt{Status: propose.StatusRefused, Refusal: propose.RefusalAction}, nil
+		}
+		return pending(j, p, "p-1"), nil
+	}
+	if err := h.run(&j, State{}); errType(err) != ErrTypeRefused || len(h.posted) != 0 || len(h.cards) != 1 {
+		t.Errorf("오류 %v, 게시 %d건, 카드 %d건", err, len(h.posted), len(h.cards))
+	}
+	steps := h.steps()
+	if len(steps) != 2 || steps[0][record.Refusal] != propose.RefusalAction || steps[1][record.ProposalID] != "p-1" || steps[1][record.ApprovalStatus] != "pending" {
+		t.Errorf("단계 %v", steps)
+	}
+	if got := h.record(t); got[record.ProposalID] != nil || got[record.Refusal] != nil { // 어느 제안의 값인지 알 수 없다
+		t.Errorf("기록 %v", got)
+	}
+}
+
+// 다시 보낸 사이에 결정된 제안은 카드가 없다. 승인만 성공이다.
+func TestRun_DecidedProposal(t *testing.T) {
+	for status, want := range map[string]struct {
+		approval any
+		ok       bool
+	}{
+		propose.StatusApproved: {"approved", true},
+		propose.StatusExecuted: {"approved", true},
+		propose.StatusRejected: {"rejected", false},
+		propose.StatusExpired:  {"expired", false},
+		propose.StatusFailed:   {nil, false},
+	} {
+		j := job("deploy-verify")
+		h := newHarness(t, j)
+		h.proposes(t, "create_issue")
+		h.propose = func(handler.ProposedAction) (propose.Receipt, error) {
+			return propose.Receipt{ProposalID: "p-1", Status: status, ExpiresAt: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}, nil
+		}
+		err := h.run(&j, State{})
+		got := h.record(t)
+		if (err == nil) != want.ok || !want.ok && errType(err) != ErrTypeNotApproved || got[record.ApprovalStatus] != want.approval ||
+			(got[record.ExecutionStatus] == "success") != want.ok || (len(h.posted) == 1) != want.ok || len(h.cards) != 0 {
+			t.Errorf("%s: 오류 %v, 기록 %v", status, err, got)
+		}
+	}
+}
+
+// 제안을 낸 뒤에 실패하거나 취소돼도 제안 id가 기록에 남는다.
+func TestRun_KeepsProposalAfterFailure(t *testing.T) {
+	stop := temporal.NewNonRetryableApplicationError("실패", "stopped", nil)
+	for name, c := range map[string]struct {
+		set  func(h *harness)
+		kind string
+		id   any
+	}{
+		"제출 실패": {func(h *harness) {
+			h.propose = func(handler.ProposedAction) (propose.Receipt, error) { return propose.Receipt{}, stop }
+		}, "stopped", nil},
+		"카드 게시 실패": {func(h *harness) { h.card = func() error { return stop } }, "stopped", "p-1"},
+		"카드를 올리는 동안 취소": {func(h *harness) {
+			h.card = func() error { h.env.CancelWorkflow(); time.Sleep(50 * time.Millisecond); return nil }
+		}, "canceled", "p-1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			j := job("deploy-verify")
+			h := newHarness(t, j)
+			h.proposes(t, "create_issue")
+			c.set(h)
+			err := h.run(&j, State{})
+			got := h.record(t)
+			if err == nil || len(h.posted) != 0 || got[runrecord.ErrorType] != c.kind || got[record.ProposalID] != c.id || got["bot.example.files"] != int64(3) {
+				t.Errorf("오류 %v, 게시 %d건, 기록 %v", err, len(h.posted), got)
+			}
+		})
 	}
 }
 

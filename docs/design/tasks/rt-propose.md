@@ -74,6 +74,7 @@
 | `proposal_unconfigured` | 디스패처에 온톨로지 설정이 없음 | 아니요 |
 
 - 오류에는 HTTP 상태와 응답의 `code`만 적음. 온톨로지의 `reason`에는 파라미터의 값이 들어 있을 수 있어 옮기지 않음
+- 취소돼도 도는 활동의 결과를 기다림. 접수된 제안의 ID가 실행 기록에서 빠지지 않음
 - 다시 시도하는 상한은 토큰의 만료에 시도 하나(30초)를 더한 시간
 
 ## 디스패처 설정
@@ -98,9 +99,14 @@
 | 카드가 보낸 제안의 것 | `TestSubmit_PicksVersion`, `TestSubmit_Answers` |
 | 다시 보내도 같은 요청 | `TestSubmit_RetrySendsSame`, `TestSubmit_RealHistory`(통합) |
 | 오류와 실행 기록에 토큰과 값이 없음 | `TestSubmit_ErrorsHideValues`, `TestSubmit_RealHistory`(통합) |
+| 취소돼도 접수된 제안의 ID를 받음 | `TestSubmit_RealHistory`(통합) |
 | 주소와 키를 함께 확인 | `TestOntology`(`cmd/dispatcher`) |
 
 ## 남은 것
 
+- 승인·거절·만료·실행 결과를 실행이 알 수 없음. 필요한 것은 둘 중 하나
+  - 런타임이 제안의 상태를 읽을 수 있는 온톨로지 API. 지금 `GET /v1/proposals/{id}`는 승인 게이트의 서명만 받고, 끝난 제안은 모두 404이고, 응답에 상태가 없음
+  - bot-approval이 워크플로에 결과와 승인 문서를 보내는 계약. 지금 승인 문서는 게이트의 파일로만 나감
+  - 같은 제안을 다시 보내 상태를 읽는 방법은 쓰지 않음. 토큰이 실행의 `timeout`과 함께 끝나 하루까지인 승인 기한을 덮지 못하고, 409가 승인과 거절을 구분하지 않음
 - 워커가 장악되면 그 워커가 받은 실행의 봇으로 정의의 `actions` 안에서 제안을 낼 수 있음. 실행을 새로 꾸며 시작하는 것은 bot-deploy#34의 Authorizer가 막아야 함
 - 제안에 `body_origins`를 넣을 자리가 온톨로지 API에 없음. 외부 글을 읽은 실행인지는 승인 카드에 보이지 않음

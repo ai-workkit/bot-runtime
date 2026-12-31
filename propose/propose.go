@@ -94,6 +94,8 @@ func Submit(ctx workflow.Context, t task.Task, p handler.ProposedAction) (Receip
 		// 토큰은 부른 때부터 정의의 timeout까지만 만들 수 있다.
 		ScheduleToCloseTimeout: min(left, time.Duration(t.Budget.TimeoutSeconds)*time.Second) + attemptTimeout,
 		RetryPolicy:            &temporal.RetryPolicy{MaximumInterval: 30 * time.Second},
+		// 활동에는 취소가 닿지 않는다. 기다리지 않으면 접수된 제안의 id가 실행 기록에 남지 않는다.
+		WaitForCancellation: true,
 	})
 	var r Receipt
 	err := workflow.ExecuteActivity(ctx, Activity, p).Get(ctx, &r)

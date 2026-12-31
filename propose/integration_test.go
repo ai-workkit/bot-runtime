@@ -113,6 +113,21 @@ func TestSubmit_RealHistory(t *testing.T) {
 			}
 		})
 	}
+	t.Run("내는 동안 취소", func(t *testing.T) {
+		o.mu.Lock() // 응답을 미룬다
+		run := start(event.TaskID, &event, false)
+		before := len(o.seen)
+		time.Sleep(2 * time.Second) // 활동이 요청을 보낼 시간
+		if err := c.CancelWorkflow(t.Context(), run.GetID(), run.GetRunID()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		o.mu.Unlock()
+		var r Receipt
+		if err := run.Get(t.Context(), &r); err != nil || r.ProposalID != proposal1 || len(o.seen) != before+1 {
+			t.Errorf("%+v, %v, 요청 %d건", r, err, len(o.seen)-before)
+		}
+	})
 	// 토큰은 디스패처 밖으로 나가지 않는다.
 	events := c.GetWorkflowHistory(t.Context(), event.TaskID, "", false, enums.HISTORY_EVENT_FILTER_TYPE_ALL_EVENT)
 	for events.HasNext() {

@@ -31,9 +31,11 @@ import (
 const (
 	ErrTypeMismatch    = "task_mismatch"    // 작업이 이 실행의 것이 아님. 기록하지 않는다
 	ErrTypeDefinition  = "task_definition"  // 봇의 정의를 찾지 못함
-	ErrTypeUnsupported = "task_unsupported" // 부를 활동이 없는 kind나 제출할 수 없는 제안
+	ErrTypeUnsupported = "task_unsupported" // 부를 활동이 없는 kind
 	ErrTypeTimeout     = "task_timeout"     // 활동을 부르기 전에 deadline이 지남
 	ErrTypeOutput      = "task_output"      // 출력이 이 작업의 것이 아님
+	ErrTypeRefused     = "proposal_refused" // 거부된 제안이 있음
+	ErrTypeNotApproved = "proposal_closed"  // 승인 없이 끝난 제안이 있음
 )
 
 const (
@@ -109,7 +111,7 @@ func own(ctx workflow.Context, given *task.Task, state State) (task.Task, error)
 	return t, nil
 }
 
-// runBot은 봇의 활동을 부른다. 실패해도 돌려준 기록은 남긴다. 활동의 오류는 감싸지 않는다.
+// runBot은 봇의 활동을 부르고 제안을 낸다. 실패해도 돌려준 기록은 남긴다. 활동의 오류는 감싸지 않는다.
 func runBot(ctx workflow.Context, t task.Task) (task.Output, jsontext.Value, error) {
 	var none task.Output
 	kind, err := botKind(ctx, t)
@@ -122,14 +124,15 @@ func runBot(ctx workflow.Context, t task.Task) (task.Output, jsontext.Value, err
 	if !t.Deadline.After(workflow.Now(ctx)) {
 		return none, nil, failure(ErrTypeTimeout, "활동을 부르기 전에 deadline이 지남")
 	}
-	out, part, err := call(ctx, kind, t)
+	r, err := call(ctx, kind, t)
 	if err != nil {
-		return none, part, err
+		return none, r.Run, err
 	}
-	if err := task.CheckOutput(t, out); err != nil { // 오류 문구에는 본문이 없다
-		return none, part, failure(ErrTypeOutput, "출력을 게시할 수 없음: %v", err)
+	if err := task.CheckOutput(t, r.Output); err != nil { // 오류 문구에는 본문이 없다
+		return none, r.Run, failure(ErrTypeOutput, "출력을 게시할 수 없음: %v", err)
 	}
-	return out, part, nil
+	part, err := submit(ctx, t, r.Proposals, r.Run)
+	return r.Output, part, err
 }
 
 // botKind는 정의의 kind를 이력에 남긴다. 워크플로 코드가 파일을 읽으면 재생할 때 달라질 수 있다.
@@ -148,42 +151,33 @@ func botKind(ctx workflow.Context, t task.Task) (string, error) {
 	return kind, err
 }
 
-// call은 kind의 활동을 부른다.
-func call(ctx workflow.Context, kind string, t task.Task) (task.Output, jsontext.Value, error) {
-	var none task.Output
+// call은 kind의 활동을 부른다. 제안은 처리기만 낸다.
+func call(ctx workflow.Context, kind string, t task.Task) (handler.Result, error) {
+	var r handler.Result
 	// 활동 워커가 없는 큐에서 실행이 끝없이 기다리지 않게 하는 상한이다.
 	bound := func(ctx workflow.Context, o workflow.ActivityOptions) workflow.Context {
 		o.ScheduleToCloseTimeout = t.Deadline.Sub(workflow.Now(ctx)) + cleanup
 		return workflow.WithActivityOptions(ctx, o)
 	}
+	var err error
 	switch kind {
 	case "handler":
-		var r handler.Result
-		ctx := bound(ctx, handler.Options(t))
-		if err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &r); err != nil {
-			return none, nil, err
-		}
-		if len(r.Proposals) > 0 { // 버리고 성공하면 사람이 알 수 없다
-			return none, r.Run, failure(ErrTypeUnsupported, "처리기의 제안 %d건을 제출할 곳이 아직 없음", len(r.Proposals))
-		}
-		return r.Output, r.Run, nil
+		err = workflow.ExecuteActivity(bound(ctx, handler.Options(t)), handler.ActivityName, t).Get(ctx, &r)
 	case "declarative":
-		r, err := declarative.Execute(ctx, t)
-		if err != nil {
-			return none, nil, err
-		}
-		return r.Output, r.Run, nil
+		var answer declarative.Result
+		answer, err = declarative.Execute(ctx, t)
+		r.Output, r.Run = answer.Output, answer.Run
 	case "agent":
-		var out task.Output
-		ctx := bound(ctx, agent.Options(t))
-		if err := workflow.ExecuteActivity(ctx, agent.ActivityName, t).Get(ctx, &out); err != nil {
-			return none, nil, err
-		}
-		return out, nil, nil
+		err = workflow.ExecuteActivity(bound(ctx, agent.Options(t)), agent.ActivityName, t).Get(ctx, &r.Output)
 	case "external":
-		return callExternal(ctx, t, bound)
+		r.Output, r.Run, err = callExternal(ctx, t, bound)
+	default:
+		err = failure(ErrTypeUnsupported, "부를 활동이 없는 kind: %s", kind)
 	}
-	return none, nil, failure(ErrTypeUnsupported, "부를 활동이 없는 kind: %s", kind)
+	if err != nil { // 실패한 활동의 기록은 오류의 details에 있다
+		return handler.Result{}, err
+	}
+	return r, nil
 }
 
 // callExternal은 전용 워커를 부른다. 옵션은 docs/design/tasks/rt-uiqa.md 「호출」.

@@ -9,7 +9,7 @@
 | 항목 | 맡는 이슈 |
 |---|---|
 | 게시기가 게시하기 직전에 `CheckApproval` 부르기 | #28 |
-| 승인된 쓰기를 실행하기 직전에 `CheckApproval` 부르기. 정책 승인 대상을 사람 승인으로 보내기 | #29 |
+| bot-guard가 승인된 쓰기를 실행하기 직전에 `CheckApproval` 부르기. 회수한 봇의 정책 승인 액션을 사람 승인으로 보내기. 지금은 [제안을 내지 않음](rt-propose.md#결과) | #29 |
 | Actions에서 도는 봇의 진행 중 실행 멈춤. Temporal에 실행이 없어 `cancel`이 닿지 않음 | #41 |
 | 멈춤 알림. `budget_notice`의 `daily_cost` 행을 그대로 씀 | #28. [계약](rt-publish.md#예산-알림) |
 | 역할의 `GRANT` | 이 저장소의 마이그레이션([DB 역할과 권한](../db-roles.md)) |

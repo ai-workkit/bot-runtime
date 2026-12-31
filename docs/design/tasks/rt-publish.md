@@ -10,7 +10,7 @@
 | 항목 | 맡는 이슈 |
 |---|---|
 | `publish.output`을 부르는 워크플로 | [task.v1 워크플로](rt-task-workflow.md) |
-| 제안 제출, 접수된 제안의 카드로 `publish.card`를, 승인 결과를 받아 `publish.approved`를 부르는 일 | #29 |
+| 승인 결과를 받아 `publish.approved`를 부르는 일 | #29 |
 | 기록을 내보내는 일 | [실행 기록](rt-record.md)(#30). 게시기는 리뷰의 id를 넘김 |
 | `dismiss_review_comment`(되돌리기) | 아래 「남은 것」 |
 | 배포 차트 | bot-deploy |
@@ -130,7 +130,7 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 
 승인 게이트가 접수 응답으로 준 `message`를 승인 방(`PUBLISHER_APPROVAL_CHANNEL`)에 `approval` 앱으로 올림. 게이트는 다른 앱에서 온 버튼을 거부함
 
-- 워커는 온톨로지에서 받은 `message`와 자기가 낸 제안의 내용(액션, 버전, 대상, 인자, 이유, 묶인 커밋, 첨부의 해시)을 함께 넘김
+- 디스패처가 온톨로지에서 받은 `message`와 자기가 낸 제안의 내용(액션, 버전, 대상, 인자, 이유, 묶인 커밋, 첨부의 해시)을 [제출 결과](rt-propose.md#결과)에 담고, 워크플로가 그대로 넘김
 - 게시기는 `message`를 믿지 않음. 제안의 내용과 bot-approval에 고정된 액션 정의로 카드를 다시 만들어 글자 하나라도 다르면 `card` 거부
   - 버튼 값의 카드 해시는 화면에 보인 내용의 해시가 됨. 워커가 다른 제안의 버튼을 붙이면 게시기가 거부하고, 제안의 내용을 통째로 꾸미면 게이트가 `card_mismatch`로 거부함
 - 카드 해시에 들지 않는 요청자, 필요한 승인 수, 기한은 `message`의 값을 형식만 보고 씀. 게이트는 이 값을 읽지 않고 접수 때 저장한 값으로 판단함
@@ -270,7 +270,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 
 ## 남은 것
 
-- `publish.card`와 `publish.approved`를 부르는 흐름(#29)
+- `publish.approved`를 부르는 흐름(#29). 승인 결과와 승인 문서를 워크플로에 보내는 쪽의 계약이 없음
 - 근거를 빠뜨린 답을 찾는 일. 도구가 돌려준 객체와 `evidence_refs`를 견주는 곳이 없음
 - 카드에 적힌 요청자가 접수한 값과 같은지 확인하는 일. 제안을 읽는 온톨로지 API는 승인 게이트만 부를 수 있음
 - 온톨로지 `Execution` 객체. ontology에 실행 기록을 받는 API가 없어 `bot.external_ref`가 `Execution.external_ref`로 옮겨지지 않음. 그때까지 `review_of_pr`은 모든 제안을 거부함
