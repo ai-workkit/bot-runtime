@@ -31,6 +31,8 @@
 |---|---|---|
 | `id` | 항상 | 소문자·숫자·하이픈 3~40자. 양 끝은 소문자나 숫자. 워크플로 ID와 기록 `bot.id`에 그대로 씀 |
 | `owner` | 항상 | 팀 이름. `id`와 같은 형식. `team:` 같은 접두어 없음 |
+| `business_owner` | 선택 | 「이 봇이 아직 필요한지」에 답하는 업무 책임자. `config.<이름>` 참조만 받음(#54). `CODEOWNERS`의 코드 책임자와 다름. 없으면 `botdef lint`가 경고 |
+| `review_by` | 선택 | 업무 책임자가 다시 확인할 날짜. `"2027-06-30"`처럼 따옴표로 감쌈. 그날(UTC)까지 유효하고, 없거나 지나면 `botdef lint`가 경고 |
 | `tier` | 항상 | `domain`, `core` |
 | `enabled` | 항상 | 참·거짓. 기본값을 두지 않음 |
 | `kind` | 항상 | `declarative`, `handler`, `agent`, `external` |
@@ -42,7 +44,7 @@
 | `external.runs_on` | `external` | 실행 출처. `temporal`(전용 task queue 워커), `github_actions` |
 | `external.workflow` | `github_actions` | `<소유자>/<저장소>/.github/workflows/<파일>.yml`(`.yaml`도 가능). ref는 적지 않음 |
 | `models` | 항상 | `{provider, name, reasoning_effort}` 목록, 최대 5개. `declarative`·`agent`는 정확히 1개. 모델을 부르지 않으면 `[]` |
-| `models[].reasoning_effort` | 선택 | 모델에 넘기는 추론 강도(#79). 도구 이름과 같은 형식이고 허용 값은 제공자가 정함. 스키마에서는 선택이지만 `declarative` 정의에 없으면 평가와 실행 설정 읽기가 실패 |
+| `models[].reasoning_effort` | `declarative` | 모델에 넘기는 추론 강도(#79). 도구 이름과 같은 형식이고 허용 값은 제공자가 정함. 스키마에서는 선택이고 `declarative` 정의에 없으면 `botdef.Lint`가 거부(#110) |
 | `tools` | 항상 | 읽기 도구 이름 목록. 없으면 `[]` |
 | `actions` | 항상 | 제안할 수 있는 액션 유형 id 목록. 없으면 `[]` |
 | `output.publish` | 항상 | `origin`(트리거가 정한 자리에 게시), `none` |
@@ -147,6 +149,30 @@ budget:
 - 필드 삭제, 의미 변경, 필수 필드 추가, 한계 축소는 `bot.v2`
 - 모르는 필드를 거부하므로 옛 바이너리는 새 필드가 있는 정의를 읽지 못함. 새 필드는 런타임을 먼저 배포한 뒤 정의에서 씀. 순서가 바뀌면 디스패처가 이전 정의를 유지하고 오류를 기록(#16)
 - `bot.v2`는 `schema: bot.v2` 필드를 필수로 둠. `schema` 필드가 없는 파일은 `bot.v1`이고, `bot.v1` 검사기는 `schema`를 모르는 필드로 거부
+
+## 나중에 더한 규칙
+
+### 업무 책임자와 재확인 날짜(#54)
+
+- 두 필드는 선택. 없거나 날짜가 지나면 경고하고 종료 코드는 0
+  - 필수 필드 추가는 위 호환 규칙에서 `bot.v2`
+  - 정의 변경 PR은 base의 스키마로 검사하므로 새 필드와 그 필드를 쓰는 `bots/`를 한 PR에 넣지 못함
+  - `bots/`의 네 정의에 넣을 책임자와 날짜는 사람이 정할 값. 값 없이 필수로 만들면 켜져 있는 정의까지 디스패처가 읽지 못함
+- 네 정의에 값이 모두 차면 `Lint`의 거부로 올릴지 다시 정함. 스키마의 필수로 올리는 것은 `bot.v2`를 만들 때
+- 공개 저장소에 사람의 이름, 메일, 계정을 남기지 않도록 `config.<이름>`만 받음. 실제 값은 디스패처 설정의 `values`에 둠. 런타임은 이 값을 읽지 않아 이름이 설정에 없어도 알리지 않음
+- 날짜가 지났다고 병합이나 실행을 막지 않음. 아무것도 바꾸지 않은 PR이 날짜 때문에 실패하지 않게 함
+- 달력에 없는 날짜(`2027-02-30`)는 경고가 아니라 거부(`review_by`)
+- 이미 있는 정의를 바꾸지 않아 정의 버전(`bot.version`)은 그대로
+
+### 추론 강도(#110)
+
+- `declarative` 정의에 `reasoning_effort`가 없으면 `Lint`가 거부(`reasoning_effort`)
+  - 그런 정의는 평가(`eval.LoadSettings`)와 워커 시작이 이미 실패함. 병합한 뒤가 아니라 PR에서 알게 함
+  - 스키마에 넣지 않음. 필수 필드 추가는 `bot.v2`이고, 의미 검사는 `Lint`가 맡음
+  - 지금 `bots/`에 선언형 정의가 없어 깨지는 정의가 없음
+- `Lint`는 디스패처와 워커도 부름. 값이 없는 선언형 정의가 하나라도 있으면 그 폴더 전체를 읽지 못함
+- `agent`는 요구하지 않음. 값이 없으면 CLI의 기본값을 씀
+- `eval.LoadSettings`의 검사는 남겨 둠. `Lint`를 거치지 않은 정의로 설정 해시를 만들지 않게 함
 
 ## 공개 인터페이스
 
@@ -329,6 +355,8 @@ go test -race ./...
   "properties": {
     "id": {"$ref": "#/$defs/slug"},
     "owner": {"$ref": "#/$defs/slug"},
+    "business_owner": {"$ref": "#/$defs/config_ref"},
+    "review_by": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"},
     "tier": {"enum": ["domain", "core"]},
     "enabled": {"type": "boolean"},
     "kind": {"enum": ["declarative", "handler", "agent", "external"]},
@@ -592,6 +620,8 @@ go test -race ./...
 ```yaml
 id: doc-answer
 owner: docs-team
+business_owner: config.doc_answer_business_owner
+review_by: "2027-06-30"
 tier: domain
 enabled: true
 kind: declarative
@@ -609,6 +639,7 @@ prompt:
 models:
   - provider: example-provider
     name: example-model
+    reasoning_effort: medium
 tools: []
 actions: []
 output:
@@ -629,6 +660,8 @@ budget:
 ```yaml
 id: deploy-verify
 owner: platform-team
+business_owner: config.deploy_verify_business_owner
+review_by: "2027-06-30"
 tier: core
 enabled: true
 kind: handler
@@ -667,6 +700,8 @@ budget:
 ```yaml
 id: code-research
 owner: platform-team
+business_owner: config.code_research_business_owner
+review_by: "2027-06-30"
 tier: domain
 enabled: true
 kind: agent

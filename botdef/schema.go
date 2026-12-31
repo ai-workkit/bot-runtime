@@ -58,22 +58,24 @@ func (e *InvalidError) Error() string {
 
 // Definition은 bot.v1 정의 하나다.
 type Definition struct {
-	ID        string    `json:"id"`
-	Owner     string    `json:"owner"`
-	Tier      string    `json:"tier"`
-	Enabled   bool      `json:"enabled"`
-	Kind      string    `json:"kind"`
-	Triggers  []Trigger `json:"triggers"`
-	Prompt    *Prompt   `json:"prompt"`
-	Entry     string    `json:"entry"`
-	Agent     *Agent    `json:"agent"`
-	External  *External `json:"external"`
-	Models    []Model   `json:"models"`
-	Tools     []string  `json:"tools"`
-	Actions   []string  `json:"actions"`
-	Output    Output    `json:"output"`
-	DataScope string    `json:"data_scope"`
-	Budget    Budget    `json:"budget"`
+	ID            string    `json:"id"`
+	Owner         string    `json:"owner"`
+	BusinessOwner string    `json:"business_owner"` // config.<이름>. 없으면 빈 문자열
+	ReviewBy      string    `json:"review_by"`      // 2027-06-30 형식. 없으면 빈 문자열
+	Tier          string    `json:"tier"`
+	Enabled       bool      `json:"enabled"`
+	Kind          string    `json:"kind"`
+	Triggers      []Trigger `json:"triggers"`
+	Prompt        *Prompt   `json:"prompt"`
+	Entry         string    `json:"entry"`
+	Agent         *Agent    `json:"agent"`
+	External      *External `json:"external"`
+	Models        []Model   `json:"models"`
+	Tools         []string  `json:"tools"`
+	Actions       []string  `json:"actions"`
+	Output        Output    `json:"output"`
+	DataScope     string    `json:"data_scope"`
+	Budget        Budget    `json:"budget"`
 }
 
 // Trigger는 봇을 깨우는 조건이다. Source마다 쓰는 필드가 다르다.
