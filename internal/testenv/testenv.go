@@ -5,6 +5,7 @@ package testenv
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"net/url"
 	"os"
 	"os/exec"
@@ -45,6 +46,7 @@ func Postgres(t testing.TB, dir string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { dropDatabase(t, server, name) })
 
 	u, err := url.Parse(server)
 	if err != nil {
@@ -66,6 +68,23 @@ func Postgres(t testing.TB, dir string) string {
 
 	u.Path = name
 	return u.String()
+}
+
+// dropDatabase는 테스트의 DB를 지운다. 데이터가 메모리(tmpfs)에 있어 남겨 두면 테스트 수만큼 메모리를 쓴다.
+// 테스트가 접속을 닫지 않았으면 Postgres가 5초 기다린 뒤 거절하고, 그 테스트가 실패한다.
+func dropDatabase(t testing.TB, server, name string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, server)
+	if err != nil {
+		t.Errorf("DB %s를 지우지 못함: %v", name, err)
+		return
+	}
+	_, err = conn.Exec(ctx, "DROP DATABASE "+name)
+	if err := errors.Join(err, conn.Close(ctx)); err != nil {
+		t.Errorf("DB %s를 지우지 못함: %v", name, err)
+	}
 }
 
 // As는 Postgres가 돌려준 database에 서비스 역할 role로 접속하는 URL을 돌려준다. 역할은 run.sh가 만든다.
