@@ -5,12 +5,15 @@ import "fmt"
 // RuleQueue는 작업 큐를 정할 수 없는 정의를 거부하는 의미 검사 규칙이다. CodeLint 문제의 Keyword다.
 const RuleQueue = "queue"
 
+// agentQueue는 샌드박스 호스트의 워커가 에이전트 활동을 받는 큐다.
+const agentQueue = "agent"
+
 // Queue는 봇의 작업을 보낼 Temporal task queue 이름이다.
 // GitHub Actions에서 도는 봇은 Temporal에서 작업을 받지 않아 빈 문자열이다.
 func (d *Definition) Queue() (string, error) {
 	switch d.Kind {
 	case "agent":
-		return "agent", nil
+		return agentQueue, nil
 	case "external":
 		switch {
 		case d.External != nil && d.External.RunsOn == "temporal":
@@ -30,6 +33,7 @@ func (d *Definition) Queue() (string, error) {
 }
 
 // QueueConcurrency는 큐마다 그 큐를 쓰는 정의의 budget.max_concurrency 합이다.
+// 에이전트에 일을 맡기는 처리기는 자기 큐와 agent 큐를 함께 쓴다.
 // 꺼진 정의도 넣는다. 정의를 켤 때 워커를 다시 띄우지 않아도 된다.
 func QueueConcurrency(defs []*Definition) (map[string]int, error) {
 	sums := map[string]int{}
@@ -40,6 +44,9 @@ func QueueConcurrency(defs []*Definition) (map[string]int, error) {
 		}
 		if queue != "" {
 			sums[queue] += d.Budget.MaxConcurrency
+		}
+		if d.Kind == "handler" && d.Agent != nil {
+			sums[agentQueue] += d.Budget.MaxConcurrency
 		}
 	}
 	return sums, nil

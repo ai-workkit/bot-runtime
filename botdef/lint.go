@@ -128,8 +128,8 @@ func lint(dir string, reg *registry.Registry) (defs []*Definition, invalid []*In
 				}
 			}
 		}
-		if def.Kind == "agent" && def.Budget.Timeout.Duration > maxAgentTimeout {
-			report(file, "/budget/timeout", RuleAgentTimeout, "kind agent의 timeout은 %d분 이하", int(maxAgentTimeout.Minutes()))
+		if def.Agent != nil && def.Budget.Timeout.Duration > maxAgentTimeout {
+			report(file, "/budget/timeout", RuleAgentTimeout, "에이전트를 쓰는 정의의 timeout은 %d분 이하", int(maxAgentTimeout.Minutes()))
 		}
 		reportDef := func(pointer, rule, format string, args ...any) {
 			report(file, pointer, rule, format, args...)
