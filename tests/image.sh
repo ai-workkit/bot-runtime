@@ -7,7 +7,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${ITEST_POSTGRES_URL:?internal/testenv/run.sh로 실행해야 함}"
 image=bot-runtime-test:$$
-tmp=$(mktemp -d)
+# 컨테이너에 붙일 폴더. macOS의 Docker VM은 홈 폴더 밖의 임시 폴더를 보지 못해 빈 폴더로 붙인다
+mkdir -p bin
+tmp=$(mktemp -d "$PWD/bin/image-test.XXXXXX")
 app=
 cleanup() {
   [ -z "$app" ] || docker rm -f "$app" >/dev/null 2>&1 || true
@@ -35,8 +37,8 @@ temporal=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{
 sql() { docker exec "$postgres" psql -qX -v ON_ERROR_STOP=1 -h /tmp -U postgres "$@"; }
 sql -c "CREATE DATABASE image OWNER runtime"
 # codec-server와 예산 API가 시작할 때 읽는 발급자. 예산 API는 443 포트의 호스트 이름만 부른다. 앱은 이 컨테이너의 /etc/hosts를 함께 쓴다
+docker exec -u 0 "$postgres" sh -c 'echo "127.0.0.1 oidc.test" >>/etc/hosts'
 docker exec "$postgres" bash -euc 'mkdir -p /tmp/oidc/.well-known; cd /tmp/oidc
-  echo "127.0.0.1 oidc.test" >>/etc/hosts
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=oidc.test -addext subjectAltName=DNS:oidc.test -keyout server.key -out server.crt 2>/dev/null
   i=https://oidc.test
   echo "{\"issuer\":\"$i\",\"jwks_uri\":\"$i/keys\",\"authorization_endpoint\":\"$i/auth\",\"token_endpoint\":\"$i/token\",\"id_token_signing_alg_values_supported\":[\"RS256\"]}" >.well-known/openid-configuration'
@@ -84,11 +86,12 @@ start() {
     else KEY=$key yq -r 'select(.kind == "ConfigMap") | .data[strenv(KEY)]' "$tmp/all.yaml" >"$dir/$path"; fi
   done < <(yq -r '.volumes[0].projected.sources[] | to_entries | .[] | [.key, .value.name, .value.items[0].key, .value.items[0].path] | join("	")' "$tmp/pod.yaml")
   chmod -R a+rX "$dir"
-  while IFS=$'\t' read -r name value from key; do
+  # 탭은 빈 칸을 합쳐서 |로 나눈다. 값은 |가 들어도 되게 끝에 둔다
+  while IFS='|' read -r name from key value; do
     case $name in TEMPORAL_TLS_*) continue ;; esac
     [ -z "$from" ] || value=$(secret "$from" "$key")
     env+=(-e "$name=$value")
-  done < <(yq -r '.containers[0].env[] | [.name, .value // "", .valueFrom.secretKeyRef.name // "", .valueFrom.secretKeyRef.key // ""] | join("	")' "$tmp/pod.yaml")
+  done < <(yq -r '.containers[0].env[] | [.name, .valueFrom.secretKeyRef.name // "", .valueFrom.secretKeyRef.key // "", .value // ""] | join("|")' "$tmp/pod.yaml")
   while IFS= read -r value; do command+=("$value"); done < <(yq -r '.containers[0].command[]' "$tmp/pod.yaml")
   case $1 in
     worker-*) mounts=(-v "$PWD/handler/example/bots:/bots:ro") ;;
