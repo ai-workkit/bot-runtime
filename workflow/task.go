@@ -167,7 +167,7 @@ func call(ctx workflow.Context, kind string, t task.Task) (handler.Result, error
 	var err error
 	switch kind {
 	case "handler":
-		err = workflow.ExecuteActivity(bound(ctx, handler.Options(t)), handler.ActivityName, t).Get(ctx, &r)
+		return callHandler(ctx, t, bound)
 	case "declarative":
 		var answer declarative.Result
 		answer, err = declarative.Execute(ctx, t)
@@ -183,6 +183,36 @@ func call(ctx workflow.Context, kind string, t task.Task) (handler.Result, error
 		return handler.Result{}, err
 	}
 	return r, nil
+}
+
+// callHandler는 처리기를 부른다. 처리기가 에이전트에 일을 맡겼으면 kind: agent와 같은 옵션으로 에이전트를 부르고 답을 들려 다시 부른다.
+func callHandler(ctx workflow.Context, t task.Task, bound func(workflow.Context, workflow.ActivityOptions) workflow.Context) (handler.Result, error) {
+	var first handler.Result
+	err := workflow.ExecuteActivity(bound(ctx, handler.Options(t)), handler.ActivityName, t).Get(ctx, &first)
+	if err != nil {
+		return handler.Result{}, err
+	}
+	if first.Job == nil {
+		return first, nil
+	}
+	late := func() bool { return !t.Deadline.After(workflow.Now(ctx)) }
+	kept := handler.Result{Partial: first.Partial} // 처리기를 다시 부르기 전에 실패한 실행의 기록
+	if late() {
+		return kept, failure(ErrTypeTimeout, "에이전트를 부르기 전에 deadline이 지남")
+	}
+	var answer handler.AgentAnswer
+	if err := workflow.ExecuteActivity(bound(ctx, agent.Options(t)), agent.DelegateName, t, *first.Job).Get(ctx, &answer); err != nil {
+		return kept, err
+	}
+	if late() {
+		return kept, failure(ErrTypeTimeout, "에이전트의 답을 받은 뒤에 deadline이 지남")
+	}
+	// 처리기를 처음부터 다시 부르므로 first의 기록은 합치지 않는다. 합치면 단계가 두 번 남는다
+	var last handler.Result
+	if err := workflow.ExecuteActivity(bound(ctx, handler.Options(t)), handler.ResumeName, t, answer).Get(ctx, &last); err != nil {
+		return handler.Result{}, err
+	}
+	return last, nil
 }
 
 // callExternal은 전용 워커를 부른다. 옵션은 docs/design/tasks/rt-uiqa.md 「호출」.

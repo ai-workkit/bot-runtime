@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 	"testing"
@@ -57,6 +58,7 @@ type seen struct {
 	Env   []string
 	Stdin string
 	Dir   string
+	Form  string // --output-schema가 가리킨 파일의 글
 }
 
 func check(err error) {
@@ -128,7 +130,12 @@ func fakeCLI(mode, out, stdout, exit string, args []string) int {
 	check(err)
 	dir, err := os.Getwd()
 	check(err)
-	data, err := json.Marshal(seen{args, os.Environ(), string(stdin), dir})
+	var form []byte
+	if at := slices.Index(args, "--output-schema"); at >= 0 {
+		form, err = os.ReadFile(args[at+1])
+		check(err)
+	}
+	data, err := json.Marshal(seen{args, os.Environ(), string(stdin), dir, string(form)})
 	check(err)
 	check(os.WriteFile(filepath.Join(out, "seen.json"), data, 0o600))
 	switch mode {

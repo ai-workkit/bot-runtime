@@ -27,22 +27,30 @@ func (s *mcpServer) command() []string { return []string{"mcp", "--connect", s.a
 
 // cli는 비대화 실행 인자와 출력 해석이다. 프롬프트는 표준 입력으로 넘긴다. 인자는 프로세스 목록에 보이고 길이가 제한된다.
 type cli struct {
-	args  func(botdef.Model, *mcpServer) ([]string, error)
+	args  func(botdef.Model, *mcpServer, *answerForm) ([]string, error)
 	parse func(stdout []byte) (string, error)
+	// structured는 answerForm을 넘긴 실행의 답(JSON)이다. 형식에 맞는지는 활동이 다시 본다.
+	structured func(stdout []byte) (string, error)
 	// usage는 CLI가 알려 준 실행 전체의 사용량이다. 알려 주지 않았거나 0이면 nil이다.
 	usage func(stdout []byte) *budget.Usage
 	// connected는 도구 서버가 붙은 채 실행됐는지 본다. nil이면 붙지 않았을 때 CLI가 스스로 실패한다.
 	connected func(stdout []byte) bool
 }
 
+// answerForm은 CLI에 넘길 답의 형식이다. 답이 글이면 nil이다.
+type answerForm struct {
+	schema string // JSON Schema
+	file   string // 같은 스키마를 적은 실행 디렉터리의 파일
+}
+
 // clis의 키는 bot.v1의 agent.cli 값이다.
 // 두 CLI 모두 자체 권한 확인을 끈다. 답할 사람이 없고, 읽기·쓰기·네트워크는 bot-guard 정책이 막는다.
 var clis = map[string]cli{
-	"claude-code": {claudeArgs, parseClaude, claudeUsage, claudeConnected},
-	"codex":       {codexArgs, parseCodex, codexUsage, nil},
+	"claude-code": {claudeArgs, parseClaude, structuredClaude, claudeUsage, claudeConnected},
+	"codex":       {codexArgs, parseCodex, parseCodex, codexUsage, nil},
 }
 
-func claudeArgs(m botdef.Model, mcp *mcpServer) ([]string, error) {
+func claudeArgs(m botdef.Model, mcp *mcpServer, form *answerForm) ([]string, error) {
 	format := []string{"--output-format", "json"}
 	var servers []string
 	if mcp != nil {
@@ -65,14 +73,18 @@ func claudeArgs(m botdef.Model, mcp *mcpServer) ([]string, error) {
 	if m.ReasoningEffort != "" {
 		args = append(args, "--effort", m.ReasoningEffort)
 	}
+	if form != nil {
+		args = append(args, "--json-schema", form.schema)
+	}
 	return append(args, servers...), nil
 }
 
 type claudeEvent struct {
-	Type       string  `json:"type"`
-	Subtype    string  `json:"subtype"`
-	IsError    *bool   `json:"is_error"`
-	Result     *string `json:"result"`
+	Type       string         `json:"type"`
+	Subtype    string         `json:"subtype"`
+	IsError    *bool          `json:"is_error"`
+	Result     *string        `json:"result"`
+	Structured jsontext.Value `json:"structured_output"`
 	MCPServers []struct {
 		Name   string `json:"name"`
 		Status string `json:"status"`
@@ -116,6 +128,18 @@ func parseClaude(stdout []byte) (string, error) {
 	return *res.Result, nil
 }
 
+// structuredClaude는 --json-schema로 받은 답이다. 형식에 맞는 답을 만들지 못한 실행에는 structured_output이 없다.
+func structuredClaude(stdout []byte) (string, error) {
+	res, err := claudeEvents(stdout, isResult)
+	if err != nil {
+		return "", err
+	}
+	if res.IsError == nil || *res.IsError || len(res.Structured) == 0 {
+		return "", errors.New("structured_output이 있는 성공한 result가 아님")
+	}
+	return string(res.Structured), nil
+}
+
 func claudeUsage(stdout []byte) *budget.Usage {
 	res, err := claudeEvents(stdout, isResult)
 	if err != nil {
@@ -144,13 +168,16 @@ func claudeConnected(stdout []byte) bool {
 	return false
 }
 
-func codexArgs(m botdef.Model, mcp *mcpServer) ([]string, error) {
+func codexArgs(m botdef.Model, mcp *mcpServer, form *answerForm) ([]string, error) {
 	args := []string{
 		"codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check",
 		"--dangerously-bypass-approvals-and-sandbox", "--model", m.Name,
 	}
 	if m.ReasoningEffort != "" {
 		args = append(args, "--config", fmt.Sprintf("model_reasoning_effort=%q", m.ReasoningEffort))
+	}
+	if form != nil {
+		args = append(args, "--output-schema", form.file)
 	}
 	if mcp != nil {
 		// --config의 값은 TOML로 읽는다. JSON 문자열과 배열은 TOML에서도 같은 값이다
