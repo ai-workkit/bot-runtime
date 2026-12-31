@@ -16,6 +16,7 @@ import (
 	"github.com/ai-workkit/bot-approval/card"
 	actiondefs "github.com/ai-workkit/bot-approval/defs"
 	"github.com/ai-workkit/bot-approval/signature"
+	"go.temporal.io/sdk/temporal"
 
 	"github.com/ai-workkit/bot-runtime/task"
 )
@@ -134,7 +135,7 @@ func (c ApprovalCard) Identify(cardSHA256 string) (ApprovalCard, error) {
 	return ApprovalCard{}, errors.New("publish: 접수된 카드의 해시가 보낸 제안과 다름")
 }
 
-// PublishCard는 승인 카드를 승인 방에 한 번 올린다. 카드가 제안의 내용과 글자 하나라도 다르면 올리지 않는다.
+// PublishCard는 승인 카드를 승인 방에 한 번 올린다. 카드가 제안의 내용이나 요청자와 다르면 올리지 않는다.
 func (p *Publisher) PublishCard(ctx context.Context, c ApprovalCard) (string, error) {
 	if _, err := p.origin(ctx, c.Task); err != nil {
 		return "", err
@@ -146,6 +147,9 @@ func (p *Publisher) PublishCard(ctx context.Context, c ApprovalCard) (string, er
 		return "", err
 	}
 	if err := p.allow(ctx, c.Task.BotID, nil); err != nil {
+		return "", err
+	}
+	if err := p.requester(ctx, c); err != nil {
 		return "", err
 	}
 	return p.once(ctx, claim{key: "card:" + c.ProposalID, botID: c.Task.BotID}, func(ctx context.Context) (string, error) {
@@ -198,6 +202,32 @@ func (c ApprovalCard) check() error {
 		if err := leaks(hiddenRE.ReplaceAllString(b.Text.Text, "")); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// requester는 카드에 적힌 요청자가 온톨로지가 접수한 제안의 것인지 본다. 카드 해시에 들지 않아 check로는 알 수 없고,
+// 작업의 요청자는 slack:<팀>/<사용자>라 person:<id>와 바로 견줄 수 없다.
+func (p *Publisher) requester(ctx context.Context, c ApprovalCard) error {
+	if p.Decisions == nil {
+		return &sendError{err: errors.New("publish: 카드의 요청자를 확인할 온톨로지가 설정에 없음")}
+	}
+	got, err := p.Decisions.status(ctx, c.ProposalID)
+	if app, ok := errors.AsType[*temporal.ApplicationError](err); ok && app.NonRetryable() {
+		return reject(ruleCard, "제안의 요청자를 읽을 수 없음: %s", app.Message())
+	}
+	if err != nil {
+		return err
+	}
+	if got.RequestedBy == nil || got.OnBehalfOf == nil {
+		return reject(ruleCard, "온톨로지가 제안의 요청자를 주지 않음")
+	}
+	want := *got.OnBehalfOf
+	if want == "" {
+		want = *got.RequestedBy
+	}
+	if view, ok := c.view(); !ok || view.RequestedBy != want || *got.RequestedBy != "bot:"+c.Task.BotID {
+		return reject(ruleCard, "카드의 요청자나 제안한 봇이 접수된 제안과 다름")
 	}
 	return nil
 }

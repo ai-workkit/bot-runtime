@@ -60,7 +60,7 @@ const (
 	ErrTypeReadback    = "publish_readback"    // 올린 리뷰가 보낸 것과 다름
 	ErrTypeUnconfirmed = "publish_unconfirmed" // 리뷰를 올렸지만 다시 읽어 확인하지 못함. 문구에 리뷰 id가 있다
 	ErrTypeUnrecorded  = "publish_unrecorded"  // 리뷰를 올렸지만 온톨로지에 결과를 남기지 못함. 문구에 리뷰 id가 있다
-	ErrTypeUnavailable = "publish_unavailable" // 게시 전의 DB나 GitHub 읽기 실패
+	ErrTypeUnavailable = "publish_unavailable" // 게시 전의 DB, GitHub, 온톨로지 읽기 실패
 )
 
 // RejectError는 검사에 걸린 게시다. 다시 해도 결과가 같다. Detail에는 본문의 값을 넣지 않는다.
@@ -117,7 +117,7 @@ type Publisher struct {
 	Rooms *Rooms
 	// Executions는 승인된 리뷰의 id와 올리지 않은 것을 온톨로지에 남긴다. nil이면 실행 기록에만 남는다.
 	Executions *Executions
-	// Decisions는 제안이 끝났는지 온톨로지에서 읽는다. nil이면 제안을 낸 실행이 실패한다.
+	// Decisions는 제안의 상태와 요청자를 온톨로지에서 읽는다. nil이면 승인 카드를 올리지 못하고 제안을 낸 실행이 실패한다.
 	Decisions *Decisions
 	// Documents는 관문이 채운 승인 문서다. nil이면 제안 id로 리뷰를 올리지 못한다.
 	Documents documents // *document.Store

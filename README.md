@@ -317,7 +317,7 @@ go run ./cmd/worker
 | `PUBLISHER_APPROVAL_KEYS_FILE` | 승인 문서의 공개 키. `{"<key_id>": "<base64url 공개 키>"}` |
 | `PUBLISHER_APPROVAL_CHANNEL` | 선택. 승인 카드를 올릴 방의 id. 있으면 `approval` 앱의 토큰도 있어야 시작한다. 비면 카드를 올리지 못한다 |
 | `PUBLISHER_NOTICE_CHANNEL` | 선택. [예산 알림](docs/design/tasks/rt-publish.md#예산-알림)을 올릴 방의 id. 있으면 `notify` 앱의 토큰도 있어야 시작한다. 비면 알림을 올리지 않는다 |
-| `PUBLISHER_ONTOLOGY_URL` | 선택. [방의 공개 범위](docs/design/tasks/rt-publish.md#방의-공개-범위)를 묻고 [제안의 결정](docs/design/tasks/rt-task-workflow.md#결정을-기다림)을 읽는 온톨로지 주소. `https`만 받고 루프백 주소만 `http` 허용. 비면 근거가 있는 답을 방에 올리지 않고 요청자에게만 보내며, 제안을 낸 실행은 실패한다 |
+| `PUBLISHER_ONTOLOGY_URL` | 선택. [방의 공개 범위](docs/design/tasks/rt-publish.md#방의-공개-범위)를 묻고 [제안의 결정](docs/design/tasks/rt-task-workflow.md#결정을-기다림)을 읽는 온톨로지 주소. `https`만 받고 루프백 주소만 `http` 허용. 승인 카드의 요청자도 여기서 확인한다. 비면 근거가 있는 답을 방에 올리지 않고 요청자에게만 보내며, 승인 카드를 올리지 못하고 제안을 낸 실행은 실패한다 |
 | `PUBLISHER_ONTOLOGY_KEY_FILE` | 온톨로지의 `bot-runtime` 호출자 키 파일(16진 64자). 주소가 있으면 필수 |
 | `PUBLISHER_ONTOLOGY_CA_FILE` | 온톨로지 인증서를 확인할 CA(PEM). 비면 시스템 인증서 |
 | `PUBLISHER_ONTOLOGY_PUBLISHER_KEY_FILE` | 선택. 온톨로지의 `publisher` 호출자 키 파일(16진 64자). 승인된 리뷰의 [결과](docs/design/tasks/rt-publish.md#온톨로지의-execution)를 남길 때 쓴다. 있으면 `PUBLISHER_ONTOLOGY_URL`, `PUBLISHER_ONTOLOGY_KEY_FILE`, `PUBLISHER_BUILD_ID`가 필수. 비면 남기지 않는다 |
@@ -552,7 +552,7 @@ make itest
 - 확인: inbox에 넣은 이벤트가 디스패처, `task.v1` 워크플로, 처리기를 거쳐 가짜 GitHub에 한 번 게시됨. 성공, 활동 실패, 취소, 게시 중 취소마다 실행 기록이 하나. 실제 Postgres와 Temporal. 서버에서 받은 이력 넷을 재생함
 - 못 함: 전용 워커의 활동을 `task.v1`로 부른 실제 서버 실행. 선언형과 에이전트는 `tests/e2e`의 가짜 모델과 런처로만 실행. 서버에서 일어난 Continue-As-New, mTLS 서버와 운영 DB 역할로 띄운 워크플로 워커
 - 확인: 가짜 Slack과 GitHub 서버, 실제 Postgres에서 출력과 승인된 리뷰를 한 번만 게시. 올린 리뷰의 id를 실행 기록의 `bot.external_ref`에 남김. 서명 없는 승인 문서, 다른 방과 PR, 비밀값, 허용 도메인 밖 링크의 검사를 하나씩 빼면 테스트가 실패
-- 확인: 가짜 Slack 서버에서 승인 카드를 승인 방에 한 번만 올리고, 카드의 글이나 버튼이 제안의 내용과 다르면 올리지 않음. 검사를 하나씩 빼면 테스트가 실패
+- 확인: 가짜 Slack 서버에서 승인 카드를 승인 방에 한 번만 올리고, 카드의 글이나 버튼이 제안의 내용과 다르거나 요청자가 온톨로지의 제안과 다르면 올리지 않음. 검사를 하나씩 빼면 테스트가 실패
 - 확인: 실제 Postgres에서 워커 역할이 남긴 예산 초과를 게시기 역할로 읽어 가짜 Slack에 한 번 올림. 속도 제한에 걸린 알림은 다시 보냄. 권한과 검사를 하나씩 빼면 테스트가 실패
 - 확인: 가짜 Slack과 온톨로지에서 방의 모두가 볼 수 있음, 일부만 볼 수 있음, 무응답의 세 경우. 방에 올리는 것은 첫째뿐이고 나머지는 요청자의 개인 메시지와 방의 한 줄. 검사를 하나씩 빼면 테스트가 실패
 - 확인: 도구가 돌려준 객체를 다 모았다고 알 수 없는 답은 온톨로지가 모두 볼 수 있다고 답해도 방에 올라가지 않음. 도구를 부르지 않은 답은 방에 올라감. `kind`, 정의의 도구, 출처, 결과의 형식을 보는 코드를 하나씩 빼면 테스트가 실패

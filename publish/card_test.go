@@ -61,11 +61,29 @@ func gateCard(t *testing.T, from task.Task, reason string) ApprovalCard {
 	return c
 }
 
+// proposed는 온톨로지가 gateCard의 제안에 답하는 상태다. more는 제안한 봇과 요청자다.
+func proposed(t *testing.T, more string) *Decisions {
+	t.Helper()
+	return decisionsOf(t, "prop-0001", http.StatusOK, `{"proposal_id":"prop-0001","status":"pending"`+more+`}`)
+}
+
+// editCard는 카드의 글에서 old를 text로 바꾼다.
+func editCard(old, text string) func(*ApprovalCard) {
+	return func(c *ApprovalCard) {
+		for _, b := range c.Message.Blocks {
+			if b.Text != nil {
+				b.Text.Text = strings.ReplaceAll(b.Text.Text, old, text)
+			}
+		}
+	}
+}
+
 func cardPublisher(t *testing.T, slack *server) (*Publisher, task.Task) {
 	t.Helper()
 	p := publisher(t, map[string]string{"work-bot": workBot}, fakeInbox{slackEvent("Ev1", room)}, slack, nil)
 	p.Slack["approval"] = &Slack{token: func() (string, error) { return "approval-token", nil }, client: slack.Client(), url: slack.URL}
 	p.ApprovalRoom = approvalRoom
+	p.Decisions = proposed(t, `,"requested_by":"bot:work-bot","on_behalf_of":"person:alice"`)
 	return p, tasks(t, p)[0]
 }
 
@@ -118,15 +136,7 @@ func TestPublishCard(t *testing.T) {
 func TestPublishCard_Forged(t *testing.T) {
 	slack := serve(t, func(http.ResponseWriter, request) { t.Error("거부할 카드를 올림") })
 	p, from := cardPublisher(t, slack)
-	edit := func(old, text string) func(*ApprovalCard) {
-		return func(c *ApprovalCard) {
-			for _, b := range c.Message.Blocks {
-				if b.Text != nil {
-					b.Text.Text = strings.ReplaceAll(b.Text.Text, old, text)
-				}
-			}
-		}
-	}
+	edit := editCard
 	for name, change := range map[string]func(*ApprovalCard){
 		"카드에 보이는 저장소":  edit(repo, "ai-workkit/other"),
 		"카드의 제목 인자":    edit("느린 엔드포인트", "문서 오타"),
@@ -162,6 +172,62 @@ func TestPublishCard_Forged(t *testing.T) {
 	}
 }
 
+// 카드 해시에 들지 않는 요청자는 온톨로지가 접수한 제안과 견준다. 확인하지 못한 카드도 올리지 않는다.
+func TestPublishCard_Requester(t *testing.T) {
+	alice := `,"requested_by":"bot:work-bot","on_behalf_of":"person:alice"`
+	for name, c := range map[string]struct {
+		card      string // 카드에 적힌 요청자
+		decisions *Decisions
+	}{
+		"카드에 다른 사람":     {"person:bob", proposed(t, alice)},
+		"카드에 봇":         {"bot:work-bot", proposed(t, alice)},
+		"사람이 없는 제안에 사람": {"person:alice", proposed(t, `,"requested_by":"bot:work-bot","on_behalf_of":""`)},
+		"다른 봇의 제안":      {"person:alice", proposed(t, `,"requested_by":"bot:other","on_behalf_of":"person:alice"`)},
+		"옛 온톨로지":        {"person:alice", proposed(t, ``)},
+		"요청자만 없음":       {"bot:work-bot", proposed(t, `,"requested_by":"bot:work-bot"`)},
+		"제안한 봇만 없음":     {"person:alice", proposed(t, `,"on_behalf_of":"person:alice"`)},
+		"모르는 제안":        {"person:alice", decisionsOf(t, "prop-0001", http.StatusNotFound, `{"code":"unknown_proposal"}`)},
+		"다른 제안의 답":      {"person:alice", decisionsOf(t, "prop-0001", http.StatusOK, `{"proposal_id":"prop-0002","status":"pending"`+alice+`}`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			slack := serve(t, func(http.ResponseWriter, request) { t.Error("거부할 카드를 올림") })
+			p, from := cardPublisher(t, slack)
+			p.Decisions = c.decisions
+			sent := gateCard(t, from, "이유")
+			editCard("person:alice", c.card)(&sent)
+			_, err := p.PublishCard(t.Context(), sent)
+			wantRule(t, err, ruleCard)
+		})
+	}
+}
+
+// 예약 실행처럼 사람이 없는 제안의 요청자는 봇이다.
+func TestPublishCard_RequesterBot(t *testing.T) {
+	slack := serve(t, func(w http.ResponseWriter, _ request) {
+		answerSlack(w, `{"ok":true,"channel":"C0APPROVE","ts":"3.000003"}`)
+	})
+	p, from := cardPublisher(t, slack)
+	p.Decisions = proposed(t, `,"requested_by":"bot:work-bot","on_behalf_of":""`)
+	c := gateCard(t, from, "이유")
+	editCard("person:alice", "bot:work-bot")(&c)
+	if ref, err := p.PublishCard(t.Context(), c); err != nil || ref != "C0APPROVE/3.000003" {
+		t.Errorf("%q %v", ref, err)
+	}
+}
+
+// 온톨로지가 잠시 답하지 못하면 카드를 올리지 않고 다시 시도한다.
+func TestPublishCard_RequesterUnavailable(t *testing.T) {
+	slack := serve(t, func(http.ResponseWriter, request) { t.Error("확인하지 못한 카드를 올림") })
+	p, from := cardPublisher(t, slack)
+	p.Decisions = decisionsOf(t, "prop-0001", http.StatusServiceUnavailable, `{"code":"proposal_unavailable"}`)
+	env := new(testsuite.WorkflowTestSuite).NewTestActivityEnvironment()
+	p.Register(env)
+	_, err := env.ExecuteActivity(CardActivity, gateCard(t, from, "이유"))
+	if app := appError(err); app == nil || app.Type() != ErrTypeUnavailable || app.NonRetryable() {
+		t.Errorf("오류 %v", err)
+	}
+}
+
 func TestPublishCard_Refuses(t *testing.T) {
 	slack := serve(t, func(http.ResponseWriter, request) { t.Error("거부할 카드를 올림") })
 	p, from := cardPublisher(t, slack)
@@ -189,8 +255,9 @@ func TestPublishCard_Refuses(t *testing.T) {
 	_, err = p.PublishCard(t.Context(), gateCard(t, from, "이유"))
 	wantRule(t, err, ruleBot)
 
-	// 승인 방이나 승인 앱의 토큰이 없으면 다른 앱으로 올리지 않는다. 설정을 고치면 다시 올릴 수 있다.
+	// 온톨로지 설정이 없으면 요청자를 확인할 수 없고, 승인 방이나 승인 앱의 토큰이 없으면 다른 앱으로 올리지 않는다. 설정을 고치면 다시 올릴 수 있다.
 	for _, change := range []func(*Publisher){
+		func(p *Publisher) { p.Decisions = nil },
 		func(p *Publisher) { p.ApprovalRoom = "" },
 		func(p *Publisher) { delete(p.Slack, "approval") },
 	} {
