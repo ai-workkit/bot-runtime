@@ -377,6 +377,7 @@ go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontol
 | 에이전트 워커 `worker`(`agent` 큐) | 샌드박스 안에서만 부름 | 예산 DB 계정, 런처에 넘길 모델 자격 증명(`AGENT_PASS_ENV`), 큰 이벤트 본문의 객체 저장소 읽기 계정 | CLI 출력 |
 | 샌드박스 안 에이전트 | 있음 | 모델 자격 증명만(bot-guard 런처가 나머지 환경 변수 제거) | 이벤트 본문, 저장소 코드, 웹 페이지, 읽기 전용 도구의 결과 |
 | 게시기 `outbox` | 없음 | Slack 봇 토큰(`chat:write`, 답을 올리는 앱은 `channels:read`·`groups:read`·`users:read`·`im:write`), GitHub 댓글 토큰, 온톨로지 room-check·제안 상태 읽기 호출 키, 온톨로지 `publisher` 호출 키(승인된 리뷰의 실행 결과 기록) | 워커 출력 `output.v1`(검사 통과분만 게시), 승인 카드(다시 만든 것과 같을 때만), 워커가 남긴 예산 알림 행(봇 id와 이유만), 관문이 넘긴 버튼 결과와 `response_url`(Slack 주소만), 관문이 채운 승인 문서(서명 검증 전까지) |
+| 전용 워커(화면 QA). 코드는 ui-qa 저장소, 아직 배포하지 않음 | 없음 | Temporal 코덱 키, 자기 자리의 임대만 늘리는 DB 계정(`slot_renew` 하나, 표 권한 없음) | 이벤트 본문, 웹 페이지 |
 | 예산 API `budget-api` | 없음 | 예산 DB 계정 | GitHub Actions의 OIDC 토큰(서명 검증 전까지), 봇이 보낸 실행 id와 모델 이름, 토큰 수 |
 | bot-approval | 없음 | 승인 서명 키 | 제안, 버튼 콜백 |
 | bot-guard 실행기 | 없음 | 저장소·권한을 좁힌 변경 토큰 | 승인 문서(서명 검증 전까지) |
