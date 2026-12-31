@@ -375,7 +375,7 @@ go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontol
 
 - 게시 대상은 원래 이벤트의 방·스레드·PR로만 정한다. 워커 출력이 대상을 바꿀 수 없다
 - 정의의 `actions`에 없는 동작은 런타임이 bot-approval로 보내지 않는다
-- 이 표를 바꾸는 변경은 사람 리뷰 두 명을 거친다
+- 이 표를 바꾸는 변경은 만들지 않은 다른 세션이 끝까지 다시 읽고 저장소 소유자가 허락한 뒤에 병합한다
 
 ## 경계 프로토콜
 
