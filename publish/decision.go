@@ -3,6 +3,7 @@ package publish
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/ai-workkit/bot-runtime/budget"
 	"github.com/ai-workkit/bot-runtime/internal/signedhttp"
+	"github.com/ai-workkit/bot-runtime/publish/document"
 )
 
 // 제안의 상태. StatusPending과 StatusApproved만 바뀔 수 있다.
@@ -33,9 +35,10 @@ var statuses = []string{StatusPending, StatusApproved, StatusRejected, StatusExp
 // 기다리는 동안 봇이 차단되면 budget.Blocked다.
 const (
 	ErrTypeUndecided     = "decision_pending"      // 아직 끝나지 않음. 기한이 지나면 오류 없이 끝나므로 실행의 오류로 나오지 않는다
-	ErrTypeStatus        = "decision_unavailable"  // 온톨로지가 답하지 못함
+	ErrTypeStatus        = "decision_unavailable"  // 온톨로지나 DB가 답하지 못함
 	ErrTypeStatusRefused = "decision_refused"      // 모르는 제안이거나 온톨로지가 받지 않는 요청
 	ErrTypeStatusAnswer  = "decision_answer"       // 답이 이 제안의 것이 아니거나 모르는 상태
+	ErrTypeNoDocument    = "decision_document"     // 승인됐지만 승인 게이트가 문서를 내주지 않음
 	ErrTypeNoOntology    = "decision_unconfigured" // 게시기에 온톨로지 설정이 없음
 )
 
@@ -53,6 +56,8 @@ type Waiting struct {
 	BotID      string    `json:"bot_id"`
 	ProposalID string    `json:"proposal_id"`
 	ExpiresAt  time.Time `json:"expires_at"`
+	// Document면 승인된 뒤 승인 문서까지 기다린다. 게시기가 실행하는 액션이다.
+	Document bool `json:"document,omitempty"`
 }
 
 // Decision은 제안이 끝난 상태다. 기한이 지나도록 끝나지 않았으면 StatusPending이나 StatusApproved다.
@@ -60,6 +65,7 @@ type Decision struct {
 	Status   string `json:"status"`
 	Refusal  string `json:"refusal,omitempty"`  // 거부하거나 실패한 이유. 형식을 모르는 값은 비운다
 	Executed bool   `json:"executed,omitempty"` // 실행기가 결과를 남겼다. 실패한 실행도 든다
+	Document bool   `json:"document,omitempty"` // 승인 문서가 있다. ApprovedActivity가 제안 id로 읽는다
 }
 
 // AwaitDecision은 워크플로에서 제안이 끝나거나 기한이 지날 때까지 기다린다.
@@ -105,9 +111,30 @@ func (p *Publisher) decide(ctx context.Context, w Waiting) (Decision, error) {
 		return got, nil
 	case p.Blocked(ctx, w.BotID):
 		return Decision{}, undecidable(budget.Blocked, "제안을 기다리는 동안 봇 %s이 차단됨", w.BotID)
+	case w.Document && got.Status == StatusApproved:
+		ready, err := p.document(ctx, w.ProposalID)
+		if err != nil || ready {
+			got.Document = ready
+			return got, err
+		}
 	}
 	return Decision{}, temporal.NewApplicationErrorWithOptions("제안이 아직 끝나지 않음: "+got.Status, ErrTypeUndecided,
 		temporal.ApplicationErrorOptions{Category: temporal.ApplicationErrorCategoryBenign}) // 기다리는 것은 오류 로그와 지표에 남기지 않는다
+}
+
+// document는 승인 문서가 왔는지 본다. 없으면 관문에 부탁해 두고 다음에 다시 본다.
+func (p *Publisher) document(ctx context.Context, proposalID string) (bool, error) {
+	a, err := p.Documents.Read(ctx, proposalID)
+	if errors.Is(err, document.ErrNotReady) {
+		err = p.Documents.Request(ctx, proposalID)
+	}
+	switch {
+	case err != nil:
+		return false, temporal.NewApplicationErrorWithCause("승인 문서 확인", ErrTypeStatus, err)
+	case a.Code != "":
+		return false, undecidable(ErrTypeNoDocument, "승인된 제안 %s의 승인 문서를 받을 수 없음: %s", proposalID, a.Code)
+	}
+	return len(a.Envelope) > 0, nil
 }
 
 // refusalRE는 온톨로지의 거부 코드와 오류 코드의 형식이다.
@@ -150,5 +177,5 @@ func (d *Decisions) status(ctx context.Context, id string) (Decision, error) {
 	if !refusalRE.MatchString(answer.Refusal) {
 		answer.Refusal = ""
 	}
-	return Decision{answer.Status, answer.Refusal, answer.Execution != nil}, nil
+	return Decision{Status: answer.Status, Refusal: answer.Refusal, Executed: answer.Execution != nil}, nil
 }

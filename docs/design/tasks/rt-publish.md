@@ -10,7 +10,7 @@
 | 항목 | 맡는 이슈 |
 |---|---|
 | `publish.output`을 부르는 워크플로 | [task.v1 워크플로](rt-task-workflow.md) |
-| 승인된 뒤 `publish.approved`를 부르는 일 | #29의 남은 부분 |
+| 승인된 뒤 `publish.approved`를 부르는 워크플로 | [task.v1 워크플로](rt-task-workflow.md#승인된-리뷰) |
 | 기록을 내보내는 일 | [실행 기록](rt-record.md)(#30). 게시기는 리뷰의 id를 넘김 |
 | `dismiss_review_comment`(되돌리기) | 아래 「남은 것」 |
 | 배포 차트 | bot-deploy |
@@ -23,7 +23,7 @@
 | 활동 | 받는 값 | 승인 문서 | 올리는 곳 |
 |---|---|---|---|
 | `publish.output` | `task.Task`, `task.Output` | 필요 없음 | 작업을 부른 Slack 방·스레드(근거에 따라 [요청자의 개인 메시지](#방의-공개-범위)), GitHub 이슈·PR의 댓글 |
-| `publish.approved` | `publish.Approved` | v2 봉투가 있어야 함 | PR 리뷰 하나(`post_review_comment`) |
+| `publish.approved` | `publish.Approved` | v2 봉투가 있어야 함. 워크플로는 제안 ID만 넘김([아래](#승인-문서를-받는-길)) | PR 리뷰 하나(`post_review_comment`) |
 | `publish.card` | `publish.ApprovalCard` | 필요 없음 | 설정한 승인 방의 승인 카드 하나([아래](#승인-카드)) |
 | `publish.decision` | `publish.Waiting` | 필요 없음 | 없음. 온톨로지에서 [제안의 상태](rt-task-workflow.md#결정을-기다림)를 읽음 |
 
@@ -146,6 +146,37 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 - 허용하는 액션과 버전은 `publish.ReviewDefinition`에 고정함. 발급 쪽이 보낸 정의를 쓰면 카드에 보인 설명과 실행이 달라질 수 있음. `registry/actions.json`의 버전과 다르면 `TestReviewDefinition_Registered`가 실패하고, 그때 두 곳을 함께 고침
 - 첨부는 GitHub 리뷰 생성 API의 `comments` 배열 JSON. 필드는 `path`, `start_line`, `start_side`, `line`, `side`, `body`
 
+### 승인 문서를 받는 길
+
+`Approved.ProposalID`가 있으면 게시기가 승인 문서를 DB의 `approval_document`에서 읽음. 봉투를 직접 넘기는 `Approved.Envelope`과 함께 쓸 수 없음
+
+1. `publish.decision`이 온톨로지에서 `approved`를 읽으면 제안 ID를 표에 넣음
+2. 관문이 2초마다 답이 없는 행의 ID로 bot-approval의 `GET /v1/approvals/{id}/envelope`를 불러 봉투나 끝난 이유를 채움
+3. 다음 `publish.decision`이 봉투가 온 것을 보고 끝남. 결과에는 있다는 표시만 있고 봉투는 없음
+4. `publish.approved`가 표의 봉투를 읽어 위의 확인을 모두 거침. 봉투의 `proposal_id`가 부른 제안과 다르면 거부
+
+| 안 | 판단 |
+|---|---|
+| 워커나 게시기가 승인 게이트를 부름 | 쓰지 않음. 그 API의 `runtime` 키로는 아무 Slack 사용자의 클릭이나 만들 수 있음 |
+| 관문이 Temporal 활동으로 돌려줌 | 쓰지 않음. 관문에 Temporal 접속과 페이로드 키가 생기고 봉투가 실행 이력에 남음 |
+| 관문이 문서를 내주는 HTTP 주소를 엶 | 쓰지 않음. 키 하나와 서비스 사이의 연결이 새로 생김 |
+| DB의 표로 넘김(채택) | 이미 있는 두 역할의 DB 접속과 관문의 키만 씀 |
+
+- 이 길로 관문이 하는 일은 승인 문서 읽기 하나. 요청에서 받는 것은 형식을 표의 `CHECK`로 확인한 제안 ID뿐이고, 경로는 코드에 고정함
+- 관문은 표에 봉투를 넣기만 하고 읽지 못함. 부탁은 게시기만 만들고, 게시기는 봉투를 써넣지 못함
+- 관문이나 DB가 봉투를 바꿔도 게시기의 서명 확인에 걸림. 막을 수 있는 것은 게시뿐임
+
+| 승인 게이트의 답 | 처리 |
+|---|---|
+| 200 | 봉투를 바이트 그대로 채움. 비었거나 16KiB를 넘으면 오류 |
+| 409 `not_signed` | 다음에 다시 읽음 |
+| 400 `bad_request`, 404 `unknown_proposal`·`no_envelope`, 410 `expired` | 이유를 채움. 실행은 `decision_document`로 끝남 |
+| 503, 연결 실패, 그 밖. `code`가 없는 404(API가 꺼짐)도 같음 | 로그를 남기고 다시 읽음. 이어지면 간격을 1분까지 늘림 |
+
+- 봉투에는 이유와 인자가 있어 로그와 오류에 적지 않음
+- 게시기가 부탁한 지 1시간이 지난 행을 10분마다 지움. 봉투는 승인 뒤 30분 안에 만료됨
+- 2초, 1분, 10분은 설계 값이고 측정값이 아님
+
 ## 승인 카드
 
 승인 게이트가 접수 응답으로 준 `message`를 승인 방(`PUBLISHER_APPROVAL_CHANNEL`)에 `approval` 앱으로 올림. 게이트는 다른 앱에서 온 버튼을 거부함
@@ -252,9 +283,10 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | 종류 | 뜻 | 재시도 |
 |---|---|---|
 | `decision_pending` | 제안이 아직 끝나지 않음 | 함 |
-| `decision_unavailable` | 응답 없음, 5xx, 429, 408 | 함 |
+| `decision_unavailable` | 응답 없음, 5xx, 429, 408. 승인 문서 표를 읽지 못함 | 함 |
 | `decision_refused` | 그 밖의 4xx와 리다이렉트. 404는 온톨로지가 모르는 제안 | 안 함 |
 | `decision_answer` | 모르는 상태이거나 다른 제안의 답 | 안 함 |
+| `decision_document` | 승인됐지만 승인 게이트가 문서를 내주지 않음. 문구에 게이트의 코드가 있음 | 안 함 |
 | `decision_unconfigured` | 게시기에 온톨로지 설정이 없음 | 안 함 |
 | `bot_blocked` | 기다리는 동안 봇이 차단됨 | 안 함 |
 
@@ -284,6 +316,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | `inbox`, `bot_block` | `SELECT` |
 | `budget_notice` | `SELECT`, `UPDATE (sent_at)` |
 | `button_reply` | `SELECT`, `DELETE` |
+| `approval_document` | `SELECT`, `INSERT (proposal_id)`, `DELETE` |
 | Slack 봇 토큰 | `chat:write`. `chat`, `notify` 앱은 방의 구성원과 개인 메시지에 `channels:read`, `groups:read`, `users:read`, `im:write`도 |
 | 온톨로지 | 호출자 `bot-runtime`의 키. `POST /v1/authz/room-check`와 `GET /v1/proposals/{id}/status`를 부름 |
 | GitHub 토큰 | 이슈와 PR의 쓰기 |
@@ -309,6 +342,10 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | 요청자가 없으면 거부하고 받을 사람을 고르지 않음 | `TestPublishOutput_AudienceWithoutRequester` |
 | 개인 메시지와 방의 한 줄을 한 번씩만 보냄 | `TestPublishOutput_Audience`, `TestPublishOutput_AudienceRetries` |
 | 1회 실행 | `TestPublishApproved_Once`, `TestPublishApproved_NonceOnce`, `TestOnce_Outcomes`, `TestOnce_RecordsAfterCancel`, `TestOnce_OneClaims`(통합), `TestPublishApproved_NonceOncePostgres`(통합), `TestPublishOutput_Postgres`(통합) |
+| 표의 승인 문서도 서명, 제안 ID, 첨부를 확인하고 한 번만 올림 | `TestPublishApproved_FromDocuments` |
+| 승인된 뒤에만 문서를 부탁하고, 문서가 올 때까지 다시 읽음 | `TestDecisions_Document` |
+| 관문이 문서를 다시 읽거나 게시기가 써넣지 못함, 제안 ID의 형식 | `TestStore`, `TestStore_Roles`(통합, `publish/document`) |
+| 관문이 읽는 경로와 호출자, 끝난 답과 다시 읽을 답 | `TestDocuments_Fetch`(`gateway/slack/approvalgate`), `TestFillDocuments_Backoff`, `TestLoadConfig_Documents`(`cmd/gateway`) |
 | 첨부 해시와 개수 | `TestPublishApproved_Attachment`, `TestPublishApproved_Rules` |
 | 올린 리뷰의 id를 실행 기록에 남김. 다시 읽기에 실패한 실행도 같음 | `TestPublishApproved_RecordsReviewID` |
 | 온톨로지에 남긴 id가 올린 리뷰의 id와 같음. 확정한 결과만 보냄, 남기지 못하면 성공으로 끝내지 않음 | `TestExecutions_ReviewID`, `TestExecutions_OnlySettled`, `TestExecutions_Failures`, `TestExecutions_MismatchRetried`, `TestNewExecutions`, `TestExecutions`(`cmd/publisher`) |
@@ -320,7 +357,6 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 
 ## 남은 것
 
-- `publish.approved`를 부르는 흐름(#29)
 - 도구를 쓰는 에이전트와 처리기의 답을 방에 올리는 일. 에이전트는 bot-guard 프록시가 부른 도구와 객체를 워커에 알려 줘야 하고, 처리기는 런타임이 주는 도구 클라이언트가 있어야 함
 - 등록부의 도구를 거치지 않고 읽은 글. 샌드박스 정책이 열어 준 파일과 도메인, 처리기가 자기 클라이언트로 읽고 출처를 적지 않은 글은 게시기가 알지 못함
 - 카드에 적힌 요청자가 접수한 값과 같은지 확인하는 일. 제안을 읽는 온톨로지 API는 승인 게이트만 부를 수 있음

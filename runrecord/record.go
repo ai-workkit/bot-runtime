@@ -57,7 +57,7 @@ func Execute(ctx workflow.Context, t task.Task, run func(workflow.Context) (json
 	var r record.Run
 	var err error
 	if runErr != nil { // 앞 활동의 기록과 실패한 활동이 오류에 담은 기록을 함께 남긴다
-		part, err = Merge(part, partOf(runErr))
+		part, err = Merge(part, PartOf(runErr))
 	}
 	if err == nil {
 		// 시작 시각은 Temporal의 실행 목록과 같은 값이라야 대사의 하루 경계가 맞는다.
@@ -92,8 +92,8 @@ func write(ctx workflow.Context, r record.Run) error {
 	return workflow.ExecuteActivity(ctx, activityName, Partial{Run: data}).Get(ctx, nil)
 }
 
-// partOf는 실패한 활동이 오류 details에 넣은 기록을 찾는다. 없으면 nil이다.
-func partOf(err error) jsontext.Value {
+// PartOf는 실패한 활동이 오류 details에 넣은 기록을 찾는다. 없으면 nil이다.
+func PartOf(err error) jsontext.Value {
 	var app *temporal.ApplicationError
 	if !errors.As(err, &app) || !app.HasDetails() {
 		return nil

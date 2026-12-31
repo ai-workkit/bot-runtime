@@ -33,6 +33,7 @@ import (
 
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/publish/document"
 	"github.com/ai-workkit/bot-runtime/runrecord"
 	"github.com/ai-workkit/bot-runtime/task"
 )
@@ -89,6 +90,12 @@ type events interface {
 	Read(ctx context.Context, after int64, limit int) (inbox.Page, error)
 }
 
+// documents는 승인 문서를 관문에 부탁하고 읽는다.
+type documents interface {
+	Request(ctx context.Context, proposalID string) error
+	Read(ctx context.Context, proposalID string) (document.Answer, error)
+}
+
 // Publisher는 게시 활동이다. ApprovalRoom부터의 공개 필드를 뺀 나머지는 모두 필수다.
 type Publisher struct {
 	Index    *dispatch.Index
@@ -111,6 +118,8 @@ type Publisher struct {
 	Executions *Executions
 	// Decisions는 제안이 끝났는지 온톨로지에서 읽는다. nil이면 제안을 낸 실행이 실패한다.
 	Decisions *Decisions
+	// Documents는 관문이 채운 승인 문서다. nil이면 제안 id로 리뷰를 올리지 못한다.
+	Documents documents // *document.Store
 
 	now func() time.Time // nil이면 time.Now
 }

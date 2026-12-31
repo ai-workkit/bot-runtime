@@ -17,7 +17,9 @@ import (
 
 	"github.com/ai-workkit/bot-runtime/gateway"
 	"github.com/ai-workkit/bot-runtime/gateway/github"
+	"github.com/ai-workkit/bot-runtime/gateway/slack/approvalgate"
 	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/publish/document"
 	"github.com/ai-workkit/bot-runtime/publish/reply"
 )
 
@@ -43,6 +45,8 @@ type config struct {
 	traces string // span을 보낼 전체 주소
 	hooks  []gateway.Webhook
 	slack  []slackApp
+	// documents는 승인 게이트 설정이 없으면 nil이다
+	documents *approvalgate.Documents
 
 	cleanEvery time.Duration // inbox를 정리하는 주기
 }
@@ -59,11 +63,13 @@ func loadConfig() (config, error) {
 	jira, jiraErr := jiraWebhook()
 	c.hooks = []gateway.Webhook{github, jira}
 	var slackErr, tracesErr error
-	c.slack, slackErr = slackApps()
+	approval, documents, approvalErr := approvalGate()
+	c.documents = documents
+	c.slack, slackErr = slackApps(approval)
 	if c.traces == "" {
 		tracesErr = fmt.Errorf("%s가 비어 있음", tracesEndpoint)
 	}
-	return c, errors.Join(passwordErr, githubErr, jiraErr, slackErr, tracesErr)
+	return c, errors.Join(passwordErr, githubErr, jiraErr, approvalErr, slackErr, tracesErr)
 }
 
 func githubWebhook() (gateway.Webhook, error) {
@@ -148,6 +154,13 @@ func serve(ctx context.Context, log *slog.Logger, cfg config) (err error) {
 			app.Replies = replies
 		}
 	}
+	var requested *document.Store
+	if cfg.documents != nil {
+		if requested, err = document.Open(ctx, cfg.dsn); err != nil {
+			return err
+		}
+		defer requested.Close()
+	}
 	server, err := gateway.NewServer(store, log, cfg.hooks...)
 	if err != nil {
 		return err
@@ -159,6 +172,9 @@ func serve(ctx context.Context, log *slog.Logger, cfg config) (err error) {
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	log.Info("수신 시작", "address", listener.Addr().String(), "slack_apps", len(cfg.slack))
+	if cfg.documents != nil {
+		defer startDocuments(ctx, log, requested, cfg.documents.Fetch)()
+	}
 	stopClean := startClean(ctx, log, store, cfg.cleanEvery)
 	defer stopClean()
 	stopSlack := startSlack(ctx, store, log, cfg.slack)

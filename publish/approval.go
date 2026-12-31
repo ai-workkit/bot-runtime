@@ -16,6 +16,7 @@ import (
 	"github.com/ai-workkit/bot-record/record"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ai-workkit/bot-runtime/publish/document"
 	"github.com/ai-workkit/bot-runtime/runrecord"
 	"github.com/ai-workkit/bot-runtime/task"
 )
@@ -53,9 +54,11 @@ func NewVerifier(keys map[string]string) (*signature.Verifier, error) {
 type Approved struct {
 	BotID string `json:"bot_id"`
 	// Task는 이 제안을 낸 실행이다. GitHub Actions에서 도는 봇만 비운다.
-	Task        *task.Task        `json:"task,omitempty"`
-	Envelope    []byte            `json:"envelope"`    // 승인 문서 v2 봉투의 바이트
-	Attachments map[string][]byte `json:"attachments"` // 이름 → 내용
+	Task *task.Task `json:"task,omitempty"`
+	// ProposalID가 있으면 승인 문서를 관문이 채운 표에서 읽는다. Envelope과 함께 쓰지 않는다.
+	ProposalID  string            `json:"proposal_id,omitempty"`
+	Envelope    []byte            `json:"envelope,omitempty"` // 승인 문서 v2 봉투의 바이트
+	Attachments map[string][]byte `json:"attachments"`        // 이름 → 내용
 }
 
 // PublishApproved는 서명된 승인 문서의 리뷰를 PR에 올리고 리뷰 id를 돌려준다.
@@ -66,11 +69,18 @@ func (p *Publisher) PublishApproved(ctx context.Context, a Approved) (string, er
 		now = p.now
 	}
 	started := now()
-	verified, err := p.Verifier.Verify(a.Envelope, started)
+	envelope, err := p.envelope(ctx, a)
+	if err != nil {
+		return "", err
+	}
+	verified, err := p.Verifier.Verify(envelope, started)
 	if err != nil {
 		return "", reject(ruleApproval, "%v", err)
 	}
 	doc := verified.Payload
+	if a.ProposalID != "" && doc.ProposalID != a.ProposalID {
+		return "", reject(ruleApproval, "다른 제안의 승인 문서")
+	}
 	if doc.Action != reviewAction {
 		return "", reject(ruleApproval, "게시기가 실행하지 않는 액션 %s", doc.Action)
 	}
@@ -112,6 +122,23 @@ func (p *Publisher) PublishApproved(ctx context.Context, a Approved) (string, er
 	runrecord.Set(ctx, record.Span{record.ProposalID: doc.ProposalID, runrecord.ExternalRef: id})
 	readback := p.GitHub.readback(ctx, target.Repository, target.Number, id, r)
 	return id, p.settle(ctx, verified, id, started, now(), readback)
+}
+
+// envelope는 서명을 확인하기 전의 승인 문서다.
+func (p *Publisher) envelope(ctx context.Context, a Approved) ([]byte, error) {
+	switch {
+	case a.ProposalID == "":
+		return a.Envelope, nil
+	case len(a.Envelope) > 0:
+		return nil, reject(ruleApproval, "제안 id와 승인 문서를 함께 받음")
+	case p.Documents == nil:
+		return nil, reject(ruleApproval, "승인 문서를 읽을 곳이 없음")
+	}
+	answer, err := p.Documents.Read(ctx, a.ProposalID)
+	if errors.Is(err, document.ErrNotReady) || err == nil && len(answer.Envelope) == 0 {
+		return nil, reject(ruleApproval, "제안 %s의 승인 문서가 없음", a.ProposalID)
+	}
+	return answer.Envelope, err
 }
 
 // reviewOf는 승인 문서와 첨부에서 리뷰를 만든다.

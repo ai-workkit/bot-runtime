@@ -38,21 +38,22 @@ var roles = []string{gatewayRole, dispatcherRole, workerRole, publisherRole, sha
 
 // tables는 public의 모든 표와 역할별 권한이다. 표를 더하면 여기에도 적어야 한다.
 var tables = map[string]map[string]string{
-	"inbox":           {gatewayRole: "INSERT", dispatcherRole: "SELECT", publisherRole: "SELECT"},
-	"inbox_dedupe":    {gatewayRole: "SELECT INSERT"},
-	"inbox_cursor":    {dispatcherRole: "SELECT UPDATE(last_id)"},
-	"inbox_duplicate": {gatewayRole: "SELECT INSERT UPDATE(count)"},
-	"gateway_receipt": {gatewayRole: "SELECT INSERT UPDATE(count)", dispatcherRole: "SELECT"},
-	"slot":            {workerRole: "SELECT INSERT DELETE UPDATE(running,expires_at)"},
-	"budget_day":      {workerRole: "SELECT INSERT UPDATE(bot_id,runs,tokens,cost_nano)"},
-	"budget_run":      {workerRole: "SELECT INSERT UPDATE(day)"},
-	"budget_call":     {workerRole: "SELECT INSERT UPDATE(tokens,cost_nano,settled)"},
-	"budget_notice":   {workerRole: "INSERT", publisherRole: "SELECT UPDATE(sent_at)"},
-	"bot_block":       {dispatcherRole: "SELECT", workerRole: "SELECT INSERT", publisherRole: "SELECT"},
-	"bot_cancel":      {},
-	"claim_object":    {},
-	"button_reply":    {gatewayRole: "INSERT", publisherRole: "SELECT DELETE"},
-	"publication":     {publisherRole: "SELECT INSERT DELETE UPDATE(external_ref,sent_at)"},
+	"inbox":             {gatewayRole: "INSERT", dispatcherRole: "SELECT", publisherRole: "SELECT"},
+	"inbox_dedupe":      {gatewayRole: "SELECT INSERT"},
+	"inbox_cursor":      {dispatcherRole: "SELECT UPDATE(last_id)"},
+	"inbox_duplicate":   {gatewayRole: "SELECT INSERT UPDATE(count)"},
+	"gateway_receipt":   {gatewayRole: "SELECT INSERT UPDATE(count)", dispatcherRole: "SELECT"},
+	"slot":              {workerRole: "SELECT INSERT DELETE UPDATE(running,expires_at)"},
+	"budget_day":        {workerRole: "SELECT INSERT UPDATE(bot_id,runs,tokens,cost_nano)"},
+	"budget_run":        {workerRole: "SELECT INSERT UPDATE(day)"},
+	"budget_call":       {workerRole: "SELECT INSERT UPDATE(tokens,cost_nano,settled)"},
+	"budget_notice":     {workerRole: "INSERT", publisherRole: "SELECT UPDATE(sent_at)"},
+	"bot_block":         {dispatcherRole: "SELECT", workerRole: "SELECT INSERT", publisherRole: "SELECT"},
+	"bot_cancel":        {},
+	"claim_object":      {},
+	"button_reply":      {gatewayRole: "INSERT", publisherRole: "SELECT DELETE"},
+	"approval_document": {gatewayRole: "SELECT(proposal_id,requested_at,answered_at) UPDATE(answered_at,envelope,code)", publisherRole: "SELECT DELETE INSERT(proposal_id)"},
+	"publication":       {publisherRole: "SELECT INSERT DELETE UPDATE(external_ref,sent_at)"},
 }
 
 // functions는 PUBLIC에서 거둔 함수와 그 함수를 실행하는 역할, 부르는 식이다.
@@ -188,22 +189,26 @@ func TestRoles_Denied(t *testing.T) {
 		for _, table := range slices.Sorted(maps.Keys(tables)) {
 			granted := strings.Fields(tables[table][role])
 			has := func(privilege string) bool { return slices.Contains(granted, privilege) }
-			updatable := ""
+			only := map[string]string{} // 열 단위 권한의 열
 			for _, p := range granted {
-				if list, ok := strings.CutPrefix(p, "UPDATE("); ok {
-					updatable = "," + strings.TrimSuffix(list, ")") + ","
+				if name, list, ok := strings.Cut(p, "("); ok {
+					only[name] = "," + strings.TrimSuffix(list, ")") + ","
 				}
 			}
 			for privilege, sql := range map[string]string{
 				"SELECT": "SELECT FROM %s", "INSERT": "INSERT INTO %s DEFAULT VALUES", "DELETE": "DELETE FROM %s",
 			} {
-				if !has(privilege) {
+				if !has(privilege) && only[privilege] == "" {
 					refuse(fmt.Sprintf(sql, table))
 				}
 			}
 			for _, column := range columns[table] {
-				if !strings.Contains(updatable, ","+column+",") {
-					refuse(fmt.Sprintf("UPDATE %s SET %s = DEFAULT", table, column))
+				for privilege, sql := range map[string]string{
+					"UPDATE": "UPDATE %s SET %s = DEFAULT", "SELECT": "SELECT %[2]s FROM %[1]s", "INSERT": "INSERT INTO %s (%s) VALUES (DEFAULT)",
+				} {
+					if !has(privilege) && !strings.Contains(only[privilege], ","+column+",") {
+						refuse(fmt.Sprintf(sql, table, column))
+					}
 				}
 			}
 			for _, sql := range []string{"TRUNCATE %s", "DROP TABLE %s CASCADE", "ALTER TABLE %s ADD COLUMN added integer"} {

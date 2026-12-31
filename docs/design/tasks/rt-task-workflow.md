@@ -14,7 +14,6 @@
 
 | 항목 | 맡는 이슈 |
 |---|---|
-| 승인된 리뷰를 `publish.approved`로 올리는 일 | #29의 남은 부분 |
 | `body_ref` 본문 읽기. 그때까지 활동이 거부하고 실행은 실패로 기록됨 | #20 |
 | 워커, 게시기 역할의 `GRANT` | #154 |
 | 전용 워커(`external.run`)의 코드 | #40 |
@@ -166,6 +165,19 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 - 실행 기록은 기다림이 끝난 뒤에 남음. `bot.latency_ms`에 기다린 시간이 들어감
 - 예약 봇이 승인을 기다리는 동안에는 [겹침 규칙](rt-schedule.md)이 다음 예약을 건너뜀. 길어도 제안의 기한에 15분을 더한 시간
 - 5초, 1.2배, 1분, 5분, 10분은 설계 값이고 측정값이 아님
+
+### 승인된 리뷰
+
+게시기가 실행하는 `post_review_comment`는 승인된 뒤 실행까지 이 워크플로가 부름
+
+1. `publish.decision`이 `approved`에 더해 승인 문서가 게시기에 온 것까지 기다림([길](rt-publish.md#승인-문서를-받는-길))
+2. `publish.approved`에 제안 ID, 작업, 첨부를 넘김. 승인 문서는 워크플로와 이력을 거치지 않음
+3. 올린 리뷰의 id를 그 제안의 단계에 `bot.external_ref`로 남김. 제안이 하나면 실행의 속성에도 있음. 올린 뒤에 실패한 실행도 같음
+
+- 기한까지 문서가 없으면 올리지 않고 `proposal_closed`. 이미 `executed`면 올리지 않고 성공
+- 상태를 `approved`로 읽은 것만으로 올리지 않음. 게시기가 문서의 서명, 기한, 대상, 첨부를 다시 확인하고 제안마다 한 번만 올림
+- 첨부는 이어진 실행에도 넘김. 넘기는 상태가 128KiB를 넘으면 `continue_state`로 실패함
+- 액션 목록(`registry/actions.json`)이 이 액션의 제안을 `review-bot`에만 허용함. 지금 그 봇은 GitHub Actions에서 돌아 이 길을 지나지 않음
 
 ### 정의를 읽는 규칙
 
@@ -337,6 +349,7 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 | 앞에서 실패해도 접수된 제안을 기다림, 여럿을 함께 기다림 | `TestRun_WaitsAfterFailure`, `TestRun_WaitsTogether` |
 | 넘긴 뒤 제안을 다시 내지 않고 결정을 기다림 | `TestRun_ContinuesWithProposals` |
 | 다시 읽는 횟수가 이력에 남지 않음 | `TestTask_RecordsHistory`(통합) |
+| 승인된 리뷰를 문서 없이 넘기고 올림, 올린 리뷰의 id를 실패해도 남김 | `TestRun_PostsApprovedReview`, `TestRun_ReviewNotPosted`, `TestRun_ReviewAmongProposals`, `TestTask_PostsApprovedReview`(통합) |
 | 기다리지 않던 실행의 이력을 재생함 | `TestRun_ReplaysHistory` |
 | 전용 워커의 `slot_lost` 뒤 자리를 다시 얻어 부름 | `TestRun_ExternalSlotLost` |
 | 다른 작업의 출력은 게시하지 않고 기록은 남김 | `TestRun_RejectsOutput` |
