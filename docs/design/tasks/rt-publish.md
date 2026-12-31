@@ -74,7 +74,7 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 
 | `kind` | 워커가 아는 것 | 방에 올라가는 답 |
 |---|---|---|
-| `declarative` | 도구를 워커가 직접 불러 결과를 모두 봄. `read_issue`는 `issue:<node_id>`, `read_pull_request`는 `pr:<저장소 node_id>#<번호>`를 결과에서 읽음 | 도구를 부르지 않았거나, 모든 결과에서 객체를 읽었고 온톨로지가 모두 볼 수 있다고 답함 |
+| `declarative` | 도구를 워커가 직접 불러 결과를 모두 봄. `read_issue`는 `issue:<node_id>`, `read_pull_request`는 `pr:<저장소 node_id>#<번호>`, 온톨로지 질의는 `objects[].id` 전부를 결과에서 읽음 | 도구를 부르지 않았거나, 모든 결과에서 객체를 읽었고 온톨로지가 모두 볼 수 있다고 답함 |
 | `agent` | 호출이 샌드박스 안에서 일어나 보지 못함. CLI가 표준 출력에 적은 호출은 에이전트가 고칠 수 있고, 프록시를 바로 부르면 남지 않음 | 정의에 도구가 없음 |
 | `handler` | 처리기가 자기 클라이언트로 읽어 보지 못함 | 정의에 도구가 없고 처리기가 `tool:` 출처를 적지 않음 |
 | `external` | 다른 저장소의 워커라 보지 못함 | 정의에 도구가 없음 |

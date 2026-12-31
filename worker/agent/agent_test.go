@@ -500,6 +500,7 @@ func TestNew_Rejects(t *testing.T) {
 		"도구가 없는데 프록시 주소 있음": {nil, policy(`"127.0.0.1:20950"`), "127.0.0.1:20950를 엶"},
 		"프록시 주소 둘":          {[]string{"tools: []", "tools: [read_issue]"}, policy(`"127.0.0.1:20950", "127.0.0.1:20951"`), "둘 이상"},
 		"TOML이 아닌 정책":       {nil, policy(`"example.com`), "strict.toml"},
+		"저장된 질의를 쓰는 정의":     {[]string{"tools: []", "tools: [board_issues]"}, policy(`"127.0.0.1:20950"`), "board_issues가 부르는 온톨로지 질의"},
 	} {
 		f := setup(t, scenario{}, c.replace...)
 		c.change(&f.config)
