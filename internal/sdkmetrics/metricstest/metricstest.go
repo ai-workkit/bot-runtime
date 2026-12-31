@@ -22,8 +22,8 @@ func FreeAddress(t testing.TB) string {
 	return l.Addr().String()
 }
 
-// scrape는 address의 /metrics에서 name으로 시작하고 labels를 모두 가진 줄을 돌려준다.
-func scrape(t testing.TB, address, name string, labels []string) (lines []string, err error) {
+// scrape는 address의 /metrics에서 prefix로 시작하고 labels를 모두 가진 줄을 돌려준다.
+func scrape(t testing.TB, address, prefix string, labels []string) (lines []string, err error) {
 	t.Helper()
 	r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+"/metrics", nil)
 	if err != nil {
@@ -43,7 +43,7 @@ func scrape(t testing.TB, address, name string, labels []string) (lines []string
 	}
 next:
 	for line := range strings.Lines(string(body)) {
-		if !strings.HasPrefix(line, name+"{") {
+		if !strings.HasPrefix(line, prefix) {
 			continue
 		}
 		for _, label := range labels {
@@ -62,10 +62,25 @@ func Await(t testing.TB, address, name string, labels ...string) {
 	var err error
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 		var lines []string
-		if lines, err = scrape(t, address, name, labels); len(lines) > 0 {
+		if lines, err = scrape(t, address, name+"{", labels); len(lines) > 0 {
 			return
 		}
 	}
-	all, _ := scrape(t, address, name, nil)
+	all, _ := scrape(t, address, name+"{", nil)
 	t.Errorf("%s에 라벨 %v가 있는 줄이 없음. 있는 줄: %q, 마지막 오류: %v", name, labels, all, err)
+}
+
+// Types는 address의 /metrics에 있는 지표의 이름과 종류다.
+func Types(t testing.TB, address string) map[string]string {
+	t.Helper()
+	lines, err := scrape(t, address, "# TYPE ", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	types := map[string]string{}
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		types[fields[2]] = fields[3]
+	}
+	return types
 }
