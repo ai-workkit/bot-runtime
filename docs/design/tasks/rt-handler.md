@@ -13,7 +13,7 @@
 | 동시 실행·하루 상한 | #22, #23 |
 | 처리기가 쓸 모델·도구 클라이언트 | 정해지지 않음. 선언형(#25)의 `model/`과 `guardproxy/`를 쓸 수 있음 |
 | 출력 게시 | #28 |
-| 제안을 정의의 `actions`와 대조하고 제출 | #29 |
+| 제안을 정의의 `actions`와 대조하고 제출 | [제안 제출](rt-propose.md) |
 | `record.Run` 기록 | [실행 기록](rt-record.md) |
 
 ## 인터페이스
@@ -60,7 +60,7 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 
 - 큐를 정하지 않아 워크플로의 큐에서 실행됨
 - `StartToCloseTimeout`은 `budget.timeout_seconds` + 1분, heartbeat 상한 30초, 최대 3회 시도
-- `Result.Proposals`는 정의의 `actions`와 대조하지 않은 값. #29가 대조한 뒤에 제출
+- `Result.Proposals`는 정의의 `actions`와 대조하지 않은 값. 디스패처가 대조한 뒤에 [제출](rt-propose.md)
 - 처리기가 도는 동안 활동이 10초마다 heartbeat를 보냄. 워커가 죽으면 30초 뒤 다른 워커가 받고, 워크플로의 취소가 처리기의 `ctx`에 닿음
 
 ## 워커 설정
