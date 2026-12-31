@@ -65,6 +65,7 @@ SDK가 내는 지표를 그대로 씀. 태그 `task_queue`로 큐를 나눔
 | `temporal_workflow_task_schedule_to_start_latency` | 워크플로 작업의 같은 시간 |
 
 - `cmd/worker`, `dispatcher run`, `cmd/publisher`가 각각 `WORKER_METRICS_ADDRESS`, `DISPATCHER_METRICS_ADDRESS`, `PUBLISHER_METRICS_ADDRESS`(기본 `0.0.0.0:9090`)의 `/metrics`에 Prometheus 형식으로 냄. 이름은 끝에 `_seconds`가 붙고 큐 이름의 `-`는 그대로 둠. 형식은 bot-deploy `docs/design/temporal.md`의 「워커가 맞출 것」을 따름
+- 같은 주소에 [GC 지표](rt-gw-record.md#gc-지표) 셋을 함께 냄
 - 지표에는 인증이 없음. 라벨에 네임스페이스, 큐, 워크플로와 활동의 종류가 있고 작업 본문은 없음. 접속은 배포의 네트워크 정책이 막음
 - 워커가 하나도 없는 큐에서는 기록되지 않음. 서버의 큐별 백로그 경보(bot-deploy#36)로 봄
 
@@ -115,6 +116,7 @@ Temporal 개발 서버(서버 1.32.3)에서 순서를 어겨 본 결과
 | 워커 프로세스가 빌드 id로 폴링하고 대기 시간을 냄 | `TestExampleBot_FromGatewayEvent`, `TestAgentWorker`(통합) |
 | 워커 프로세스의 배포 설정, 빈 빌드 id 거부 | `TestHandlerWorker_Queue`, `TestAgentOptions`, `TestRun_MissingSettings` |
 | 지표 이름과 큐 라벨, 주소를 열지 못하면 오류 | `TestServe`(`internal/sdkmetrics`) |
+| GC 지표를 같은 주소에 냄 | `TestServe_GCMetrics`(`internal/sdkmetrics`) |
 | 디스패처와 게시기가 SDK 지표를 냄 | `TestRunCommand_MetricsAndStopWaitsForActivity`, `TestRun_MetricsAndStopWaitsForActivity`(통합) |
 
 - 부하 테스트는 상한이 2인 `core` 큐에 끝나지 않는 활동 40건을 넣고 그동안 `domain-docs-team` 큐의 활동 20건을 한 건씩 실행함. 대기 시간 중앙값이 부하 전보다 100ms 넘게 늘면 실패

@@ -82,7 +82,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
 | `internal/signedhttp/` | 승인 게이트와 온톨로지에 요청을 보내는 클라이언트 | 있음. 관문, 게시기, 디스패처가 씀 |
 | `internal/oidcbearer/` | `Authorization`의 OIDC 토큰 확인 | 있음. codec-server와 예산 API가 씀 |
-| `internal/sdkmetrics/`, `internal/metricsserver/` | 워커, 디스패처, 게시기의 Temporal SDK 지표와 관문의 지표([계약](docs/design/tasks/rt-gw-record.md#지표))를 `/metrics`로 내기 | 있음 |
+| `internal/sdkmetrics/`, `internal/gcmetrics/`, `internal/metricsserver/` | 워커, 디스패처, 게시기의 Temporal SDK 지표, 관문의 지표([계약](docs/design/tasks/rt-gw-record.md#지표)), 모두의 GC 지표를 `/metrics`로 내기 | 있음 |
 | `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
 
 ## 관문

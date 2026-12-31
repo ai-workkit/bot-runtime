@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/gateway/slack"
 	"github.com/ai-workkit/bot-runtime/gateway/slack/approvalgate"
 	"github.com/ai-workkit/bot-runtime/gateway/slack/slacktest"
+	"github.com/ai-workkit/bot-runtime/internal/sdkmetrics/metricstest"
 )
 
 // receiver는 OTLP HTTP 수신기다. trace 이름별로 trace id와 span id를 모은다.
@@ -172,5 +174,22 @@ func TestRun_RequiresReceiptTable(t *testing.T) {
 	}
 	if ctx.Err() != nil {
 		t.Error("표가 없는데 수신을 시작함")
+	}
+}
+
+// 관문 프로세스가 내는 지표는 이것이 전부다. GC 지표의 이름은 ADR-0001 부록의 식과 같아야 한다.
+func TestRun_Metrics(t *testing.T) {
+	metrics := metricstest.FreeAddress(t)
+	t.Setenv(metricsAddress, metrics)
+	start(t, run)
+	want := map[string]string{
+		"bot_gateway_received_total":                "counter",
+		"bot_gateway_ack_seconds":                   "histogram",
+		"go_sched_pauses_total_gc_seconds":          "histogram",
+		"go_cpu_classes_gc_total_cpu_seconds_total": "counter",
+		"go_cpu_classes_total_cpu_seconds_total":    "counter",
+	}
+	if got := metricstest.Types(t, metrics); !maps.Equal(got, want) {
+		t.Errorf("지표 %v, 기대값 %v", got, want)
 	}
 }

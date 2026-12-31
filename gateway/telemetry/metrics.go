@@ -58,7 +58,9 @@ func (m *metrics) end(source string, result daily.Result, took time.Duration) {
 	}
 }
 
-// Metrics는 관문 지표를 Prometheus 형식으로 답한다.
-func (r *Recorder) Metrics() http.Handler {
-	return promhttp.HandlerFor(r.metrics.registry, promhttp.HandlerOpts{})
+// Metrics는 관문 지표와 more를 Prometheus 형식으로 답한다.
+func (r *Recorder) Metrics(more ...prometheus.Collector) http.Handler {
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(more...)
+	return promhttp.HandlerFor(prometheus.Gatherers{r.metrics.registry, registry}, promhttp.HandlerOpts{})
 }

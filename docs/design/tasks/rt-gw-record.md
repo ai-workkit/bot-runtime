@@ -99,6 +99,21 @@ SELECT source, sum(count) AS received,
 | 거절 | `sum by (source, result) (rate(bot_gateway_received_total{result=~"rejected_.*"}[5m]))` |
 | ack p99 | `histogram_quantile(0.99, sum by (source, le) (rate(bot_gateway_ack_seconds_bucket[5m])))` |
 
+### GC 지표
+
+관문, 디스패처, 워커, 게시기가 자기 `/metrics`에 함께 냄(`internal/gcmetrics`). [ADR-0001](../../decisions/0001-언어-선택.md)의 다시 볼 조건 2(GC가 요청 p99에 보임)를 판정할 때 씀
+
+| 이름 | 종류 | 뜻 |
+|---|---|---|
+| `go_sched_pauses_total_gc_seconds` | histogram | GC가 프로세스를 멈춘 시간 |
+| `go_cpu_classes_gc_total_cpu_seconds_total` | counter | GC가 쓴 CPU 시간의 추정치 |
+| `go_cpu_classes_total_cpu_seconds_total` | counter | 프로세스가 쓸 수 있던 CPU 시간(`GOMAXPROCS` × 지난 시간)의 추정치 |
+
+- 이름표가 없음. 프로세스 하나에 시계열 12개
+- 다른 Go 런타임 지표는 내지 않음. `NewGoCollector`가 옵션과 관계없이 내는 goroutine 수 등은 따로 뺌
+- 멈춤의 구간 경계는 `client_golang`이 정하고 약 11배씩 벌어짐(0.08ms, 0.9ms, 10ms, 117ms). p99는 자릿수만 봄
+- CPU 시간 둘은 서로 나눌 때만 씀. 나눈 값은 실제로 쓴 CPU가 아니라 쓸 수 있던 CPU에서 GC가 차지한 비율
+
 ## 대사
 
 - `daily.Calls`가 bot-record `reconcile.CallCounter`. 출처마다 받은 수를 `gateway-<출처>`로 돌려줌
@@ -134,9 +149,11 @@ SELECT source, sum(count) AS received,
 | 지표의 이름, 이름표, 구간 | `TestMetrics_Names` |
 | 결과마다 하나로 세고, 성공으로 답한 것만 ack 시간에 넣음 | `TestMetrics_CountsResultsAndAcks` |
 | 지표 주소를 열지 못하면 시작하지 않음 | `TestServeMetrics` |
+| GC 지표는 고른 셋만 내고 GC마다 멈춤을 셈 | `TestNew`(`internal/gcmetrics`) |
+| 관문 프로세스가 내는 지표의 전부 | `TestRun_Metrics` |
 | 표가 없으면 시작하지 않음 | `TestRun_RequiresReceiptTable` |
 
-- `TestRun_RecordsReconcile`, `TestRun_RequiresReceiptTable`, `TestCalls_ReconcileInput`, `TestFlush_NeverDecreases`는 실제 Postgres를 쓰고 `make itest`가 실행
+- `TestRun_RecordsReconcile`, `TestRun_RequiresReceiptTable`, `TestRun_Metrics`, `TestCalls_ReconcileInput`, `TestFlush_NeverDecreases`는 실제 Postgres를 쓰고 `make itest`가 실행
 
 ## 남은 것
 

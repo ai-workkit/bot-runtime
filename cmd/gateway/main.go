@@ -19,6 +19,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/gateway/github"
 	"github.com/ai-workkit/bot-runtime/gateway/slack/approvalgate"
 	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/internal/gcmetrics"
 	"github.com/ai-workkit/bot-runtime/publish/document"
 	"github.com/ai-workkit/bot-runtime/publish/reply"
 )
@@ -138,7 +139,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, records.close()) }()
-	stopMetrics, err := serveMetrics(records.Metrics())
+	stopMetrics, err := serveMetrics(records.Metrics(gcmetrics.New()))
 	if err != nil {
 		return err
 	}
