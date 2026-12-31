@@ -45,6 +45,7 @@ type Index struct {
 	schedules []Schedule
 	queues    map[string]string             // 봇 id → task queue 이름
 	bots      map[string]*botdef.Definition // 봇 id → 켜진 정의
+	versions  map[string]string             // 봇 id → 켜진 정의의 botdef.Version
 }
 
 // Schedules는 켜진 정의의 예약 트리거다.
@@ -53,8 +54,11 @@ func (x *Index) Schedules() []Schedule { return x.schedules }
 // Bot은 켜진 정의다. config.<이름>은 설정 값으로 바꾼 뒤다. 없거나 꺼졌으면 nil이다.
 func (x *Index) Bot(id string) *botdef.Definition { return x.bots[id] }
 
+// Version은 켜진 정의의 botdef.Version이다. 없거나 꺼졌으면 빈 값이다.
+func (x *Index) Version(id string) string { return x.versions[id] }
+
 func newIndex(defs []*botdef.Definition, versions map[string]string, s Settings) (*Index, error) {
-	x := &Index{targets: map[key][]target{}, queues: map[string]string{}, bots: map[string]*botdef.Definition{}}
+	x := &Index{targets: map[key][]target{}, queues: map[string]string{}, bots: map[string]*botdef.Definition{}, versions: map[string]string{}}
 	var errs []error
 	for _, def := range defs {
 		if !def.Enabled {
@@ -80,6 +84,7 @@ func (x *Index) add(def *botdef.Definition, version string, s Settings) error {
 	}
 	x.queues[def.ID] = queue
 	x.bots[def.ID] = def
+	x.versions[def.ID] = version
 	for _, t := range def.Triggers {
 		to := target{def: def, version: version, app: t.App}
 		var appID string

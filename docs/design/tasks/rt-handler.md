@@ -28,6 +28,7 @@ type ProposedAction struct {
 	Params       map[string]any
 	Reason       string
 	EvidenceRefs []string
+	Attachments  []Attachment // Name, Content. 타입이 attachment인 파라미터가 Name으로 가리킴
 }
 ```
 
@@ -38,7 +39,7 @@ type ProposedAction struct {
 - 같은 작업으로 두 번 이상 불릴 수 있음. 바깥에 남기는 일은 `t.TaskID`로 중복을 막음
 - 봇 고유 속성은 `runrecord.Set(ctx, ...)`으로 [실행 기록](rt-record.md#활동이-남기는-값)에 더함. 결과의 `run`이나 오류의 details로 나감
 - 처리기가 따로 띄운 고루틴의 패닉은 활동이 잡지 못하고 워커 프로세스가 끝남
-- `ProposedAction`의 네 필드는 #29가 정한 것. bot-record의 `record.ProposedAction`은 `params`가 없어 액션을 실행할 값을 담지 못함
+- `ProposedAction`의 필드는 온톨로지 제안 API의 본문과 같음([제안 제출](rt-propose.md)). bot-record의 `record.ProposedAction`은 `params`가 없어 액션을 실행할 값을 담지 못함
 
 ## 처리기를 더하는 순서
 
