@@ -30,6 +30,8 @@ func TestWarnings(t *testing.T) {
 		{"업무 책임자 없음", func(t *testing.T, dir string) { edit(t, dir, doc, owner, "") }, day("2027-01-01T00:00:00Z"), "/business_owner: 이 봇이 아직 필요한지"},
 		{"재확인 날짜 없음", func(t *testing.T, dir string) { edit(t, dir, doc, date, "") }, day("2027-01-01T00:00:00Z"), "/review_by: 재확인 날짜가 없음"},
 		{"꺼진 정의도 알림", func(t *testing.T, dir string) { edit(t, dir, doc, "enabled: true", "enabled: false") }, day("2028-01-01T00:00:00Z"), "/review_by: 재확인 날짜 2027-06-30이 지남"},
+		{"다시 부를 수 없는 토큰 상한", tokens(doc, "60000", "33023"), day("2027-01-01T00:00:00Z"), "/budget/max_tokens_per_run: 33023이면 "},
+		{"입력을 빼면 다시 부를 수 있는 상한", tokens(doc, "60000", "33024"), day("2027-01-01T00:00:00Z"), ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := copyExamples(t)
@@ -52,6 +54,25 @@ func TestWarnings(t *testing.T) {
 				t.Errorf("경고 %q, 기대값 %q", got, want)
 			}
 		})
+	}
+}
+
+func tokens(file, old, limit string) func(*testing.T, string) {
+	return func(t *testing.T, dir string) {
+		edit(t, dir, file, "max_tokens_per_run: "+old, "max_tokens_per_run: "+limit)
+	}
+}
+
+// 모델이 없는 정의의 0과, 실행 전체를 예약해 상한을 올려도 다시 부르지 못하는 에이전트에는 알리지 않는다.
+func TestWarnings_TokensOnlyDeclarative(t *testing.T) {
+	dir := copyExamples(t)
+	tokens("code-research/bot.yaml", "400000", "1000")(t, dir)
+	defs, invalid, err := Lint(dir)
+	if err != nil || len(invalid) > 0 {
+		t.Fatal(invalid, err)
+	}
+	if got := Warnings(dir, defs, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)); len(got) > 0 {
+		t.Errorf("경고 %q", got)
 	}
 }
 
