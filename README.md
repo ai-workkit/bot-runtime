@@ -430,12 +430,12 @@ make itest
 
 ## DB 역할
 
-- 관문, 디스패처, 워커, 게시기, 예산 API는 `bot_gateway`, `bot_dispatcher`, `bot_worker`, `bot_publisher`, `bot_budget_api`로 접속한다. 표와 열, 함수의 권한은 이 저장소의 마이그레이션이 준다([권한 표](docs/design/db-roles.md))
+- 관문, 디스패처, 워커, 게시기, 예산 API, 전용 워커는 `bot_gateway`, `bot_dispatcher`, `bot_worker`, `bot_publisher`, `bot_budget_api`, `bot_external_worker`로 접속한다. 표와 열, 함수의 권한은 이 저장소의 마이그레이션이 준다([권한 표](docs/design/db-roles.md))
 - 역할은 bot-deploy가 만든다. 역할이 없는 DB에는 마이그레이션이 적용되지 않는다
-- 로컬에서 `migrations/`를 직접 적용할 때는 superuser로 다섯 역할을 먼저 만든다. `make itest`와 CI는 스스로 만든다
+- 로컬에서 `migrations/`를 직접 적용할 때는 superuser로 여섯 역할을 먼저 만든다. `make itest`와 CI는 스스로 만든다
 
 ```sh
-for role in bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api; do psql -d postgres -c "CREATE ROLE $role"; done
+for role in bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api bot_external_worker; do psql -d postgres -c "CREATE ROLE $role"; done
 ```
 
 ## 통합 테스트

@@ -39,7 +39,9 @@
 | 함수 | 역할 |
 |---|---|
 | `inbox_add_partition(date)`, `inbox_expired_partitions()`, `inbox_drop_partition(date)`, `inbox_delete_expired_keys()` | `bot_gateway` |
-| `slot_renew(text, interval)` | `bot_worker` |
+| `slot_renew(text, interval)` | `bot_worker`, `bot_external_worker` |
+
+`bot_external_worker`(웹 페이지를 여는 전용 워커)는 표의 권한이 없고 이 함수 하나만 실행함
 
 코드가 쓰는 이유가 바로 보이지 않는 권한
 
@@ -61,7 +63,6 @@
 | 쓰는 코드 | 필요한 권한 | 지금 상태 |
 |---|---|---|
 | `dispatcher block`, `unblock`, `cancel` | `bot_block`의 `INSERT`, `UPDATE (released_by, released_at)`, `bot_cancel`의 `INSERT` | 운영자 역할이 없음. 비상 접속을 씀 |
-| 전용 작업 큐 워커 | `slot_renew`의 `EXECUTE` | 역할 `bot_external_worker`가 없음 |
 | `budget.Daily.Clean` | `budget_run`의 `DELETE` | 부르는 프로세스가 없음 |
 | `inbox`의 `ontology` 소비자 | `inbox` `SELECT`, `inbox_cursor` `SELECT`, `UPDATE (last_id)` | runtime DB에 그 역할이 없음 |
 
@@ -75,6 +76,7 @@
 | 주지 않은 문장, 표 삭제, 스키마 변경, 다른 프로세스의 표 거부 | `TestRoles_Denied` |
 | 관문, 디스패처의 코드가 자기 역할로 동작 | `TestRoles_Gateway`, `TestRoles_Dispatcher` |
 | 워커의 코드 | `TestRoles_Worker`(`budget`) |
+| 전용 워커가 임대를 갱신하고, 표 읽기와 `slot_acquire`, `bot_block_active`는 거부됨 | `TestSlotRenew_Privileges`(`budget`) |
 | 예산 API의 코드 | `TestRoles_BudgetAPI`(`budget`), `TestRun`(`cmd/budget-api`) |
 | 게시기의 코드 | `TestStore`(`publish/reply`, `publish/document`), `TestOnce_OneClaims`, `TestPublishOutput_Postgres`, `TestPostNotice_Postgres`(`publish`) |
 | 프로세스 실행 | `cmd/gateway`, `cmd/dispatcher`, `cmd/publisher`, `cmd/worker`, `tests/e2e`의 통합 테스트 |

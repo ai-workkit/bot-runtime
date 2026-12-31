@@ -2,7 +2,7 @@
 
 - 작업: `rt.uiqa.impl`(#40)
 - 앞 계약: [작업 메시지 task.v1과 output.v1](rt-task.md), [페이로드 암호화](rt-codec.md), [작업 큐](rt-queues.md), [실행 자리](rt-slots.md)
-- 코드: `testdata/external/`(골든 벡터), `task/external_test.go`, `migrations/0006_slot_renew.sql`, `budget/slots.go`
+- 코드: `testdata/external/`(골든 벡터), `task/external_test.go`, `migrations/0006_slot_renew.sql`, `migrations/0019_external_worker_grants.sql`, `budget/slots.go`
 - 확인 표시: 「시제품 확인」은 2026-12-24에 저장소 밖에서 이 계약대로 만든 TypeScript 워커와 Go 워크플로를 연결해 실행한 결과(Node 24.21.0, Temporal TypeScript SDK 1.28.0, Temporal 개발 서버 1.32.3, PostgreSQL 18.7, macOS). 화면 QA 대신 정해진 시간을 기다리는 활동을 씀. 시제품은 저장소에 넣지 않음
 
 ## 범위 밖
@@ -11,7 +11,7 @@
 |---|---|
 | TypeScript 워커의 코드와 CI | ai-workkit/ui-qa |
 | 워커 이미지, 차트 값, DB 역할 | bot-deploy |
-| 그 역할의 `GRANT` | 이 저장소의 마이그레이션([DB 역할과 권한](../db-roles.md)). 역할을 만든 뒤에 더함 |
+| 그 역할의 `GRANT` | 이 저장소의 마이그레이션([DB 역할과 권한](../db-roles.md)). 역할이 먼저 있어야 함 |
 | 하루 실행 수와 비용 상한의 구현 | #23([계약](rt-budget.md)) |
 | `record.Run`을 OTLP로 내보내기와 대사 | [실행 기록](rt-record.md) |
 
@@ -70,10 +70,11 @@ SELECT slot_renew('<holder>', interval '60 seconds')
 
 | 역할 | 권한 |
 |---|---|
-| 전용 워커 | `slot_renew(text, interval)`의 `EXECUTE` 하나 |
+| 전용 워커(`bot_external_worker`) | `slot_renew(text, interval)`의 `EXECUTE` 하나 |
 
 - 웹 페이지를 여는 프로세스라 `slot` 표의 권한을 주지 않음. 함수는 소유자 권한으로 실행되고 `PUBLIC`의 실행 권한은 회수함
 - `holder`는 무작위 값이라 다른 실행의 자리를 짐작해 갱신할 수 없음
+- 늘릴 길이(`lease`)에는 상한이 없음. 침해된 워커는 자기가 받은 자리를 계속 쥘 수 있고, 그만큼 전체 자리가 줄어듦
 
 ## 결과
 
@@ -179,5 +180,4 @@ TypeScript 워커는 `slot_renew`의 실행 권한만 가진 DB 역할로 접속
 - 이 활동을 부르는 코드는 [task.v1 워크플로](rt-task-workflow.md)에 있음. 전용 워커를 붙인 실행은 확인하지 못함
 - ui-qa 저장소의 TypeScript 워커
 - 정의 바꾸기
-- README 「권한 경계」 표에 이 워커를 더하는 일. 사람 리뷰 두 명이 필요한 변경. 갖는 비밀값은 코덱 키와 `slot_renew`만 부르는 DB 계정, 들어오는 신뢰할 수 없는 입력은 이벤트 본문과 웹 페이지
-- 실행이 대사에 잡히는지. 위 셋과 #30이 끝나야 확인할 수 있음
+- 실행이 대사에 잡히는지. 위 항목과 #30이 끝나야 확인할 수 있음

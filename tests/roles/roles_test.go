@@ -1,7 +1,7 @@
 //go:build integration
 
 // Package roles_test는 마이그레이션이 프로세스 역할에 준 권한을 확인한다. 표는 docs/design/db-roles.md.
-// 워커와 예산 API의 경로는 budget과 cmd/budget-api, 게시기의 경로는 publish의 통합 테스트가 그 역할로 접속해 확인한다.
+// 워커와 전용 워커, 예산 API의 경로는 budget과 cmd/budget-api, 게시기의 경로는 publish의 통합 테스트가 그 역할로 접속해 확인한다.
 package roles_test
 
 import (
@@ -32,10 +32,11 @@ const (
 	workerRole     = "bot_worker"
 	publisherRole  = "bot_publisher"
 	budgetRole     = "bot_budget_api"
-	sharedRole     = "bot_runtime" // 옮기는 동안 남는 옛 역할. 표와 함수의 권한이 없다
+	externalRole   = "bot_external_worker" // 표의 권한이 없다
+	sharedRole     = "bot_runtime"         // 옮기는 동안 남는 옛 역할. 표와 함수의 권한이 없다
 )
 
-var roles = []string{gatewayRole, dispatcherRole, workerRole, publisherRole, budgetRole, sharedRole}
+var roles = []string{gatewayRole, dispatcherRole, workerRole, publisherRole, budgetRole, externalRole, sharedRole}
 
 // tables는 public의 모든 표와 역할별 권한이다. 표를 더하면 여기에도 적어야 한다.
 var tables = map[string]map[string]string{
@@ -57,13 +58,16 @@ var tables = map[string]map[string]string{
 	"publication":       {publisherRole: "SELECT INSERT DELETE UPDATE(external_ref,sent_at)"},
 }
 
-// functions는 PUBLIC에서 거둔 함수와 그 함수를 실행하는 역할, 부르는 식이다.
-var functions = map[string]struct{ role, call string }{
-	"inbox_add_partition(date)":   {gatewayRole, "inbox_add_partition(current_date)"},
-	"inbox_expired_partitions()":  {gatewayRole, "inbox_expired_partitions()"},
-	"inbox_drop_partition(date)":  {gatewayRole, "inbox_drop_partition(current_date - 40)"},
-	"inbox_delete_expired_keys()": {gatewayRole, "inbox_delete_expired_keys()"},
-	"slot_renew(text,interval)":   {workerRole, "slot_renew('none', interval '1 second')"},
+// functions는 PUBLIC에서 거둔 함수와 그 함수를 실행하는 역할들, 부르는 식이다.
+var functions = map[string]struct {
+	roles []string
+	call  string
+}{
+	"inbox_add_partition(date)":   {[]string{gatewayRole}, "inbox_add_partition(current_date)"},
+	"inbox_expired_partitions()":  {[]string{gatewayRole}, "inbox_expired_partitions()"},
+	"inbox_drop_partition(date)":  {[]string{gatewayRole}, "inbox_drop_partition(current_date - 40)"},
+	"inbox_delete_expired_keys()": {[]string{gatewayRole}, "inbox_delete_expired_keys()"},
+	"slot_renew(text,interval)":   {[]string{workerRole, externalRole}, "slot_renew('none', interval '1 second')"},
 }
 
 const privilegesSQL = `
@@ -152,7 +156,7 @@ SELECT ARRAY(SELECT oid::regprocedure::text FROM pg_proc
 		}
 		var want []string
 		for name, f := range functions {
-			if f.role == role {
+			if slices.Contains(f.roles, role) {
 				want = append(want, name)
 			}
 		}
@@ -220,7 +224,7 @@ func TestRoles_Denied(t *testing.T) {
 		refuse("CREATE SCHEMA added")
 		refuse("ALTER FUNCTION slot_renew(text, interval) SECURITY INVOKER")
 		for _, f := range functions {
-			if f.role != role {
+			if !slices.Contains(f.roles, role) {
 				refuse("SELECT " + f.call)
 			}
 		}

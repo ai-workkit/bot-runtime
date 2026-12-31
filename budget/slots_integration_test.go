@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/testsuite"
@@ -316,9 +317,10 @@ func TestSlotHold_StopsWhenLost(t *testing.T) {
 	}
 }
 
-// 전용 워커의 역할은 slot 표의 권한 없이 slot_renew만 받는다.
+// 전용 워커의 역할은 slot 표의 권한 없이 slot_renew만 받는다. 그 역할로 접속해 임대를 늘리고 나머지는 거부되는지 본다.
 func TestSlotRenew_Privileges(t *testing.T) {
-	conn, err := pgx.Connect(t.Context(), testenv.Postgres(t, migrations))
+	db := testenv.Postgres(t, migrations)
+	conn, err := pgx.Connect(t.Context(), db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,6 +333,37 @@ func TestSlotRenew_Privileges(t *testing.T) {
 	}
 	if !asOwner || everyone {
 		t.Errorf("소유자 권한으로 실행 %v, 모두에게 실행 권한 %v. 기대값 true, false", asOwner, everyone)
+	}
+
+	if _, err := conn.Exec(t.Context(), `INSERT INTO slot (holder, bot_id, running, expires_at) VALUES
+		('held', 'a', true, now() + interval '10 seconds'), ('expired', 'a', true, now() - interval '1 second')`); err != nil {
+		t.Fatal(err)
+	}
+	external, err := pgx.Connect(t.Context(), testenv.As(t, db, "bot_external_worker"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = external.Close(context.Background()) }()
+	for holder, want := range map[string]bool{"held": true, "expired": false, "none": false} {
+		var renewed bool
+		if err := external.QueryRow(t.Context(), "SELECT slot_renew($1, interval '60 seconds')", holder).Scan(&renewed); err != nil || renewed != want {
+			t.Errorf("%s의 갱신 %v, %v. 기대값 %v", holder, renewed, err, want)
+		}
+	}
+	var extended int
+	if err := conn.QueryRow(t.Context(), "SELECT count(*) FROM slot WHERE expires_at > now() + interval '30 seconds'").Scan(&extended); err != nil || extended != 1 {
+		t.Errorf("임대가 늘어난 자리 %d개, %v. 기대값 1", extended, err)
+	}
+	// 아래 두 함수는 PUBLIC이 부를 수 있지만 부른 역할의 권한으로 돌아 표에서 막힌다.
+	for _, sql := range []string{
+		"SELECT holder FROM slot",
+		"SELECT slot_acquire('a', 'mine', 10, 10, interval '60 seconds')",
+		"SELECT * FROM bot_block_active(now())",
+	} {
+		_, err := external.Exec(t.Context(), sql)
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "42501" {
+			t.Errorf("%q 오류 %v, 기대값은 권한 없음", sql, err)
+		}
 	}
 }
 
