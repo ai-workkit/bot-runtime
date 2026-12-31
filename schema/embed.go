@@ -3,6 +3,11 @@ package schema
 
 import _ "embed"
 
+// BotV1은 bot.v1.json이다.
+//
+//go:embed bot.v1.json
+var BotV1 string
+
 // EventV1은 event.v1.json이다.
 //
 //go:embed event.v1.json

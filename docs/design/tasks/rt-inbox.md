@@ -175,7 +175,7 @@ SELECT * FROM inbox WHERE id > :after AND id <= :bound AND state = 'stored' ORDE
 var EventV1 string
 ```
 
-- `botdef`의 `schemaJSON` 사본을 옮기는 일은 #55, `task.v1`과 `output.v1`의 변수를 더하는 일은 #15
+- `botdef`의 스키마 사본은 #55에서 `schema.BotV1`로 옮김. `task.v1`과 `output.v1`의 변수를 더하는 일은 #15
 
 ### 패키지 `event`
 

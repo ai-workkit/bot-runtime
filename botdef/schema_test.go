@@ -3,6 +3,7 @@ package botdef
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,34 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.yaml.in/yaml/v4"
 )
 
-const (
-	schemaFile  = "../schema/bot.v1.json"
-	examplesDir = "../examples/bots"
-)
+const examplesDir = "../examples/bots"
 
 type doc = map[string]any
-
-// schemas는 원본 파일과 내장 상수에서 각각 컴파일한 스키마다. 모든 표를 둘 다에 돌린다.
-func schemas(t *testing.T) map[string]*jsonschema.Schema {
-	t.Helper()
-	data, err := os.ReadFile(schemaFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := map[string]*jsonschema.Schema{}
-	for name, text := range map[string]string{"file": string(data), "embedded": schemaJSON} {
-		s, err := compileSchema(text)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		out[name] = s
-	}
-	return out
-}
 
 func example(t *testing.T, id string) doc {
 	t.Helper()
@@ -155,32 +134,30 @@ type testCase struct {
 func run(t *testing.T, cases []testCase) {
 	t.Helper()
 	all := bases(t)
-	for source, schema := range schemas(t) {
-		for _, tc := range cases {
-			t.Run(source+"/"+tc.name, func(t *testing.T) {
-				d := all[tc.base]()
-				for path, value := range tc.edit {
-					set(t, d, path, value)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := all[tc.base]()
+			for path, value := range tc.edit {
+				set(t, d, path, value)
+			}
+			data, err := json.Marshal(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			def, err := Parse("bot.yaml", data)
+			if len(tc.want) == 0 {
+				if err != nil || def == nil {
+					t.Fatalf("통과해야 함: %v", err)
 				}
-				data, err := json.Marshal(d)
-				if err != nil {
-					t.Fatal(err)
+				return
+			}
+			got := problems(t, def, err)
+			for _, want := range tc.want {
+				if !slices.Contains(got, want) {
+					t.Errorf("%q 없음: %q", want, got)
 				}
-				def, err := parse(schema, "bot.yaml", data)
-				if len(tc.want) == 0 {
-					if err != nil || def == nil {
-						t.Fatalf("통과해야 함: %v", err)
-					}
-					return
-				}
-				got := problems(t, def, err)
-				for _, want := range tc.want {
-					if !slices.Contains(got, want) {
-						t.Errorf("%q 없음: %q", want, got)
-					}
-				}
-			})
-		}
+			}
+		})
 	}
 }
 
@@ -201,16 +178,6 @@ func problems(t *testing.T, def *Definition, err error) []string {
 		out = append(out, p.Path+" "+p.Keyword)
 	}
 	return out
-}
-
-func TestEmbeddedSchemaMatchesFile(t *testing.T) {
-	data, err := os.ReadFile(schemaFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(data) != schemaJSON {
-		t.Fatal("botdef의 schemaJSON이 schema/bot.v1.json과 다름")
-	}
 }
 
 func TestExamplesPass(t *testing.T) {
@@ -347,12 +314,24 @@ func TestRequiredFields(t *testing.T) {
 		{"temporal", "external"},
 		{"temporal", "external/runs_on"},
 		{"actions", "external/workflow"},
+		{"declarative", "models/0/provider"},
+		{"declarative", "models/0/name"},
+		{"declarative", "triggers/0/app"},
+		{"declarative", "triggers/0/events"},
+		{"declarative", "triggers/0/filter/channels"},
+		{"handler", "triggers/0/events"},
 		{"handler", "triggers/0/filter"},
+		{"handler", "triggers/0/filter/repositories"},
 		{"handler", "triggers/1/name"},
 		{"handler", "triggers/1/cron"},
 		{"handler", "triggers/1/timezone"},
 		{"handler", "triggers/1/missed_run"},
+		{"handler", "triggers/1/post_to/app"},
+		{"handler", "triggers/1/post_to/channel"},
+		{"jira", "triggers/0/events"},
 		{"jira", "triggers/0/filter"},
+		{"jira", "triggers/0/filter/projects"},
+		{"button", "triggers/0/app"},
 		{"button", "triggers/0/action_ids"},
 	} {
 		cases = append(cases, testCase{c.base + "/" + c.path, c.base, map[string]any{c.path: remove}, []string{"/" + c.path + " required"}})
@@ -481,6 +460,16 @@ func TestJiraAndButtonPass(t *testing.T) {
 	}
 }
 
+// aliasBomb은 아홉 배로 펼쳐지는 별칭을 일곱 번 겹친 문서다.
+func aliasBomb() string {
+	text := "a0: &a0 [1, 1, 1, 1, 1, 1, 1, 1, 1]\n"
+	for i := range 7 {
+		item := fmt.Sprintf("*a%d, ", i)
+		text += fmt.Sprintf("a%d: &a%d [%s]\n", i+1, i+1, strings.TrimSuffix(strings.Repeat(item, 9), ", "))
+	}
+	return text
+}
+
 func TestYAMLRejected(t *testing.T) {
 	for name, text := range map[string]string{
 		"빈 문서":    "",
@@ -491,6 +480,10 @@ func TestYAMLRejected(t *testing.T) {
 		"문법 오류":   "id: [abc\n",
 		"nan":     "max_cost_per_day: .nan\n",
 		"inf":     "max_cost_per_day: .inf\n",
+		"null 키":  "~: abc\n",
+		"자기 별칭":   "tools: &a [*a]\n",
+		"별칭 폭증":   aliasBomb(),
+		"깊은 중첩":   "tools: " + strings.Repeat("[", 20000) + strings.Repeat("]", 20000) + "\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			def, err := Parse("bot.yaml", []byte(text))
@@ -506,6 +499,124 @@ func TestYAMLRejected(t *testing.T) {
 			}
 		})
 	}
+}
+
+// YAML은 따옴표 없는 날짜를 시각으로 읽어 적은 글자와 다른 문자열이 된다. 적은 위치와 함께 거부한다.
+func TestYAMLDatesRejected(t *testing.T) {
+	data, err := os.ReadFile(examplesDir + "/doc-answer/bot.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := func(t *testing.T, old, new string) []byte {
+		t.Helper()
+		if !strings.Contains(string(data), old) {
+			t.Fatalf("예시에 %q가 없음", old)
+		}
+		return []byte(strings.Replace(string(data), old, new, 1))
+	}
+	const name, path = "name: example-model", "/models/0/name"
+	for _, c := range []struct {
+		name, old, new string
+		paths          []string
+	}{
+		{"날짜", name, "name: 2026-01-05", []string{path}},
+		{"한 자리 월과 일", name, "name: 2026-1-5", []string{path}},
+		{"시각", name, "name: 2026-01-05T10:00:00Z", []string{path}},
+		{"시각 태그", name, `name: !!timestamp "2026-01-05"`, []string{path}},
+		{"둘", "provider: example-provider\n    " + name, "provider: 2026-01-06\n    name: 2026-01-05", []string{path, "/models/0/provider"}},
+		{"별칭", "tools: []", "tools: [&day 2026-01-05, *day]", []string{"/tools/0", "/tools/1"}},
+		{"병합 키", name, "<<: {name: 2026-01-05}", []string{path}},
+		{"모르는 필드의 문자열이 아닌 키 아래", "tools: []", "tools: []\nextra: {1: {a/b: 2026-01-05}}", []string{"/extra/1/a~1b"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			def, err := Parse("bot.yaml", edit(t, c.old, c.new))
+			var invalid *InvalidError
+			if def != nil || !errors.As(err, &invalid) {
+				t.Fatalf("def = %+v, err = %v", def, err)
+			}
+			var paths []string
+			for _, p := range invalid.Problems {
+				if p.Code != CodeYAML || !strings.Contains(p.Reason, "따옴표") {
+					t.Errorf("Problem = %+v", p)
+				}
+				paths = append(paths, p.Path)
+			}
+			if !slices.Equal(paths, c.paths) {
+				t.Errorf("Path = %q, 기대 %q", paths, c.paths)
+			}
+		})
+	}
+	for _, quoted := range []string{`"2026-01-05"`, `'2026-01-05'`, "!!str 2026-01-05", "model-2026-01-05"} {
+		def, err := Parse("bot.yaml", edit(t, name, "name: "+quoted))
+		if err != nil {
+			t.Errorf("%s: %v", quoted, err)
+			continue
+		}
+		if want := strings.Trim(strings.TrimPrefix(quoted, "!!str "), `"'`); def.Models[0].Name != want {
+			t.Errorf("%s: Name = %q, 기대 %q", quoted, def.Models[0].Name, want)
+		}
+	}
+}
+
+// 별칭과 병합 키는 펼친 값으로 검사한다. 펼친 뒤에도 필수 필드와 모르는 필드 규칙이 그대로 걸린다.
+func TestYAMLAliasesAndMergeKeys(t *testing.T) {
+	data, err := os.ReadFile(examplesDir + "/doc-answer/bot.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const concurrency = "  max_concurrency: 4\n"
+	for _, c := range []struct {
+		name, old, new string
+		want           []string // 비면 통과
+		concurrency    int
+	}{
+		{"별칭 값", concurrency, "  max_concurrency: &n 4\n", nil, 4},
+		{"병합 키", concurrency, "  <<: {max_concurrency: 3}\n", nil, 3},
+		{"직접 적은 값이 병합 키보다 우선", concurrency, "  <<: {max_concurrency: 3}\n" + concurrency, nil, 4},
+		{"병합해도 빠진 필수 필드", concurrency, "  <<: {max_runs_per_day: 3}\n", []string{"/budget/max_concurrency required"}, 0},
+		{"병합으로 들어온 모르는 필드", concurrency, "  <<: {nope: 1}\n" + concurrency, []string{"/budget/nope additionalProperties"}, 0},
+		{"정의용 앵커를 둔 모르는 필드", "id: doc-answer\n", "x: &n 4\nid: doc-answer\n", []string{"/x additionalProperties"}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			text := strings.Replace(string(data), c.old, c.new, 1)
+			if text == string(data) {
+				t.Fatalf("예시에 %q가 없음", c.old)
+			}
+			def, err := Parse("bot.yaml", []byte(text))
+			if len(c.want) > 0 {
+				if got := problems(t, def, err); !slices.Equal(got, c.want) {
+					t.Errorf("Problems = %q, 기대 %q", got, c.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if def.Budget.MaxConcurrency != c.concurrency {
+				t.Errorf("MaxConcurrency = %d, 기대 %d", def.Budget.MaxConcurrency, c.concurrency)
+			}
+		})
+	}
+}
+
+// null은 필드를 뺀 것과 다르다. 선택 필드에 적어도 거부한다.
+func TestNullRejected(t *testing.T) {
+	var cases []testCase
+	for _, c := range []struct{ base, path, keyword string }{
+		{"declarative", "models/0/name", "type"},
+		{"declarative", "models/0/reasoning_effort", "type"},
+		{"declarative", "tools", "type"},
+		{"declarative", "budget", "type"},
+		{"declarative", "budget/timeout", "type"},
+		{"declarative", "budget/max_steps_per_run", "type"},
+		{"declarative", "triggers/0/filter", "type"},
+		{"declarative", "agent", "false"},
+		{"handler", "triggers/1/post_to", "type"},
+		{"agent", "agent", "type"},
+	} {
+		cases = append(cases, testCase{c.base + "/" + c.path, c.base, map[string]any{c.path: nil}, []string{"/" + c.path + " " + c.keyword}})
+	}
+	run(t, cases)
 }
 
 func TestAllProblemsReportedInOrder(t *testing.T) {

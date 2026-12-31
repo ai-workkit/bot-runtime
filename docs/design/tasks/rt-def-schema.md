@@ -197,6 +197,8 @@ func (e *InvalidError) Error() string // 문제마다 "파일: 경로: 이유" �
 
 1. 내장 스키마 컴파일. `sync.OnceValues`로 한 번만 실행
 2. `yaml.NewDecoder`로 문서 하나를 `any`로 읽음. 두 번째 `Decode`가 `io.EOF`가 아니면 거부
+   - 별칭과 병합 키(`<<`)는 펼친 값으로 읽음. 자기를 가리키는 별칭, 지나치게 불어나는 별칭, 10,000단계를 넘는 중첩은 YAML 라이브러리가 거부
+   - 따옴표 없는 날짜(`2026-01-05`)는 시각으로 읽혀 `2026-01-05T00:00:00Z`로 바뀌므로 자리마다 거부. 따옴표로 감싸면 적은 글자 그대로 읽음
 3. `encoding/json`으로 JSON 변환 뒤 `jsonschema.UnmarshalJSON`으로 다시 읽어 검사. 다른 언어 구현도 같은 JSON 값을 보게 됨
 4. `ValidationError`의 말단 원인만 모아 `Problem`으로 바꿈
    - 필수 누락은 빠진 필드마다 하나. `Path`는 빠진 필드의 경로(`/budget/timeout`)
@@ -207,8 +209,7 @@ func (e *InvalidError) Error() string // 문제마다 "파일: 경로: 이유" �
 
 ### 스키마 내장 방식
 
-- `go:embed`는 패키지 디렉터리 밖(`..`)을 가리킬 수 없어 `botdef`가 `schema/bot.v1.json`을 직접 내장하지 못함
-- `botdef/schema.go`의 상수 `schemaJSON`에 파일 내용을 그대로 넣음. 원본은 `schema/bot.v1.json`이고 `TestEmbeddedSchemaMatchesFile`이 바이트 단위로 비교. 스키마에 백틱을 쓰지 않으므로 raw string으로 들어감
+- `go:embed`는 패키지 디렉터리 밖(`..`)을 가리킬 수 없어 `schema/embed.go`가 `schema/bot.v1.json`을 `schema.BotV1`로 내장하고 `botdef`가 씀. 사본을 두지 않음(#55)
 - 실행할 때 파일에서 읽는 방식은 바이너리의 Go 타입과 스키마 버전이 어긋날 수 있고 느슨한 스키마로 바꿔 끼울 수 있어 쓰지 않음
 
 ### 의존성
@@ -226,13 +227,14 @@ func (e *InvalidError) Error() string // 문제마다 "파일: 경로: 이유" �
 | 상황 | 돌려주는 오류 | `Code` |
 |---|---|---|
 | YAML 문법 오류, 같은 키 두 번, 빈 문서, 문서 둘 이상 | `*InvalidError` | `yaml` |
-| JSON으로 옮길 수 없는 값(`.nan`, `.inf`) | `*InvalidError` | `yaml` |
+| JSON으로 옮길 수 없는 값(`.nan`, `.inf`, `null` 키) | `*InvalidError` | `yaml` |
+| 따옴표 없는 날짜 | `*InvalidError`. 찾은 자리를 모두 `Path`에 담음 | `yaml` |
 | 스키마 위반 | `*InvalidError`. 찾은 문제를 모두 담음 | `schema` |
 | 스키마는 통과했지만 Go 타입에 없는 필드이거나 값을 못 옮김 | `*InvalidError`. 스키마와 Go 타입이 어긋난 코드 결함 | `decode` |
 | 내장 스키마 컴파일 실패 | `*InvalidError`가 아닌 오류. 정의가 아니라 바이너리 결함이므로 구분 | 없음 |
 
 - 부르는 쪽 동작: `botdef lint`는 문제를 모두 출력하고 종료 코드 1(#2). 디스패처는 이전 정의를 유지하고 오류를 기록(#16)
-- 여러 문제가 있으면 한 번에 모두 보고. YAML 오류는 뒤 단계를 실행할 값이 없어 하나만 보고
+- 여러 문제가 있으면 한 번에 모두 보고. YAML 오류는 뒤 단계를 실행할 값이 없어 하나만 보고. 날짜는 모두 보고하고 스키마 검사는 하지 않음
 - `enabled: yes`는 문자열로 읽혀 `/enabled`의 `type` 위반이 됨
 
 ## 파일별 변경 목록
@@ -240,7 +242,7 @@ func (e *InvalidError) Error() string // 문제마다 "파일: 경로: 이유" �
 | 파일 | 변경 |
 |---|---|
 | `schema/bot.v1.json` | 새로 만듦. 부록 A를 그대로 씀 |
-| `botdef/schema.go` | 새로 만듦. 위 인터페이스와 `schemaJSON` |
+| `botdef/schema.go` | 새로 만듦. 위 인터페이스 |
 | `botdef/schema_test.go` | 새로 만듦. 아래 테스트 |
 | `examples/bots/doc-answer/bot.yaml`, `prompt.md` | 새로 만듦. 선언형 질문 답변(부록 B) |
 | `examples/bots/deploy-verify/bot.yaml` | 새로 만듦. 처리기형 배포 확인(부록 B) |
@@ -253,7 +255,7 @@ func (e *InvalidError) Error() string // 문제마다 "파일: 경로: 이유" �
 ## 테스트
 
 - 각 사례는 예시 정의를 읽어 한 곳만 바꾸고 `Path`와 `Keyword`를 함께 단언. 오류 발생만 확인하면 다른 이유로 실패한 사례가 통과함
-- `schema/bot.v1.json`에서 컴파일한 스키마와 `schemaJSON` 둘 다에 같은 표를 실행. 비공개 함수 `parse(스키마, file, data)`를 두고 `Parse`와 테스트가 같이 씀
+- 표는 공개 함수 `Parse`로 실행. 다른 스키마를 넣는 테스트만 비공개 함수 `parse(스키마, file, data)`를 씀
 
 ### 안전장치별 테스트
 
@@ -263,20 +265,23 @@ func (e *InvalidError) Error() string // 문제마다 "파일: 경로: 이유" �
 | `budget` 필수 | 최상위 `required`에서 `budget` 삭제, 또는 `budget.required`에서 필드 하나 삭제 | `TestBudgetRequired`. 하위 테스트로 `budget`과 필드 다섯 확인 |
 | 트리거 1개 이상 | `allOf` 첫 항목 `else`의 `minItems` 삭제 | `TestTriggersMinimum`. `declarative`, `handler`, `agent`, `external`+`temporal`, `external` 필드를 붙인 `handler`가 모두 `/triggers`의 `minItems`로 실패 |
 | Actions 예외 범위 | `allOf` 첫 항목 `then`의 `maxItems` 삭제 | `TestTriggersMinimum`의 Actions + 트리거 사례. 같은 테스트에서 Actions + `[]`는 통과 |
+| 따옴표 없는 날짜 거부 | `parse`에서 `dateProblems` 호출 삭제 | `TestYAMLDatesRejected` |
 
-- 빼는 변경은 `schema/bot.v1.json`과 `schemaJSON` 양쪽에 함께 적용. 한쪽만 바꾸면 `TestEmbeddedSchemaMatchesFile`이 먼저 실패해 안전장치 테스트를 확인한 것인지 구분되지 않음
+- 빼는 변경은 `schema/bot.v1.json`에 적용
+- 트리거 다섯 종류의 `required`에 있는 `source`는 하나만 빼면 실패하는 테스트가 없음. 바깥 `trigger`의 `required`가 같은 필드를 먼저 요구해 동작이 같음
 
 ### 나머지 테스트
 
 | 테스트 | 확인하는 것 |
 |---|---|
-| `TestEmbeddedSchemaMatchesFile` | `schemaJSON`과 파일의 바이트가 같음 |
 | `TestExamplesPass` | `examples/bots/*/bot.yaml`이 정확히 3개이고 모두 통과, `id`가 디렉터리 이름과 같음 |
-| `TestRequiredFields` | 최상위 필수 필드와 조건부 필수 필드(`prompt`, `entry`, `agent`, `external`, `external.workflow`, `filter`)를 하나씩 뺀 표 |
+| `TestRequiredFields` | 최상위와 중첩 필수 필드, 조건부 필수 필드(`prompt`, `entry`, `agent`, `external`, `external.workflow`, `filter`)를 하나씩 뺀 표 |
 | `TestConditionalFields` | `kind`에 맞지 않는 필드, 모델 유무와 토큰·비용의 관계, `publish: none`과 `max_chars`·`post_to`, Actions의 `publish`, `message.im`의 `filter` |
 | `TestValueRules` | `id` 2·3·40·41자와 하이픈·밑줄·줄바꿈, 파일 경로 탈출, `timeout` 경계, 방 id 직접 기입, `@every`와 `TZ=`, 따옴표 친 숫자 |
 | `TestJiraAndButtonPass` | 예시에 없는 `jira`, `button` 트리거가 Go 타입까지 옮겨짐 |
-| `TestYAMLRejected` | 빈 문서, 주석만 있는 문서, 중복 키, 문서 둘, 문법 오류, `.nan`이 `yaml` 코드로 거부 |
+| `TestYAMLRejected` | 빈 문서, 주석만 있는 문서, 중복 키, 문서 둘, 문법 오류, `.nan`, `null` 키, 자기 별칭, 별칭 폭증, 깊은 중첩이 `yaml` 코드로 거부 |
+| `TestYAMLAliasesAndMergeKeys` | 별칭과 병합 키를 펼친 값에 필수 필드와 모르는 필드 규칙이 걸림. 직접 적은 값이 병합한 값보다 우선 |
+| `TestNullRejected` | 필수·선택 필드의 `null`을 거부 |
 
 ## 검증 명령
 
