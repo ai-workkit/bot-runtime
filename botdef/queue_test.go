@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"testing"
+
+	"github.com/ai-workkit/bot-runtime/schema"
 )
 
 func bot(id, owner, tier, kind string, concurrency int) *Definition {
@@ -41,7 +43,7 @@ func TestQueue(t *testing.T) {
 
 // 스키마의 등급과 종류가 늘면 큐 규칙도 함께 정해야 한다.
 func TestQueue_CoversSchema(t *testing.T) {
-	var schema struct {
+	var doc struct {
 		Properties struct {
 			Tier, Kind struct{ Enum []string }
 			External   struct {
@@ -51,10 +53,10 @@ func TestQueue_CoversSchema(t *testing.T) {
 			}
 		}
 	}
-	if err := json.Unmarshal([]byte(schemaJSON), &schema); err != nil {
+	if err := json.Unmarshal([]byte(schema.BotV1), &doc); err != nil {
 		t.Fatal(err)
 	}
-	p := schema.Properties
+	p := doc.Properties
 	if len(p.Tier.Enum) == 0 || len(p.Kind.Enum) == 0 || len(p.External.Properties.RunsOn.Enum) == 0 {
 		t.Fatalf("스키마에서 enum을 읽지 못함: %+v", p)
 	}

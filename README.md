@@ -448,6 +448,7 @@ make itest
 - 확인: 골격에서 `gofmt -l .`(출력 없음), `go vet ./...`, `golangci-lint run ./...`(0 issues, v2.15.0), `go test -race ./...` 통과. Go 1.27.4, macOS 로컬
 - 확인: Go·Rust 최소 디스패처 스파이크 3회씩(ADR-0001 표). 맥 한 대 결과
 - 확인: `go test -race ./...`에서 `botdef.Parse`와 예시 3개 검사 통과. `additionalProperties: false`, `budget` 필수, 트리거 개수 제한을 하나씩 빼면 테스트가 실패
+- 확인: `schema/bot.v1.json`의 `required` 항목을 하나씩 빼면 `botdef` 테스트가 실패(`if` 조건과, 바깥 `trigger`가 같은 필드를 요구하는 트리거별 `source`는 빼고). 따옴표 없는 날짜를 자리와 함께 거부
 - 확인: `botdef lint examples/bots`가 정의 3개 통과. 의미 검사 규칙마다 통과·실패 테스트
 - 확인: 등록부 대조 규칙 네 개의 통과·실패 테스트. `botdef lint ./bots`가 정의 4개 통과
 - 못 함: `registry/tools.yaml`의 경로가 bot-guard 프록시 허용 목록에 있는지. 허용 목록이 아직 없음(ai-workkit/bot-guard#17)
