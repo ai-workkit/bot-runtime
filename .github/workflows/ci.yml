@@ -91,7 +91,7 @@ jobs:
           PGPASSWORD=postgres psql -qX -v ON_ERROR_STOP=1 -U postgres -d postgres \
             -c "CREATE ROLE runtime LOGIN PASSWORD 'runtime'" -c "CREATE DATABASE runtime OWNER runtime"
           # 권한 마이그레이션과 도구의 sql/roles/runtime.sql이 가리키는 서비스 역할. 운영에서는 bot-deploy가 만든다
-          for role in bot_approval bot_runtime bot_gateway bot_dispatcher bot_worker bot_publisher; do
+          for role in bot_approval bot_runtime bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api; do
             PGPASSWORD=postgres psql -qX -v ON_ERROR_STOP=1 -U postgres -d postgres -c "CREATE ROLE $role"
           done
           export MIGRATE_PASSWORD_FILE="$RUNNER_TEMP/migrate-password"

@@ -2,14 +2,15 @@
 
 - 작업: `rt.budget.impl`(#23)
 - 앞 계약: [봇 정의의 `budget`](rt-def-schema.md#budget), [동시 실행 상한](rt-slots.md)
-- 코드: `budget/daily.go`, `budget/api.go`(HTTP API), `migrations/0005_budget.sql`
+- 코드: `budget/daily.go`, `budget/api.go`(HTTP API), `cmd/budget-api/`(API를 띄우는 프로세스), `migrations/0005_budget.sql`
 
 ## 범위 밖
 
 | 항목 | 맡는 이슈 |
 |---|---|
 | 처리기 활동에 연결 | 정해지지 않음 |
-| HTTP API를 띄우는 프로세스, 부르는 쪽의 신원 확인(Actions OIDC) | #41 |
+| Actions 워크플로에서 토큰을 받아 API를 부르기 | review-bot |
+| 인터넷에서 API까지의 경로와 TLS, 요청 수 제한 | bot-deploy |
 | 알림을 알림 방에 올리는 게시기 | #28. [계약](rt-publish.md#예산-알림) |
 | 상한을 넘은 봇의 자동 멈춤과 해제 | #46. [계약](rt-killswitch.md#하루-비용-상한-자동-멈춤) |
 | 역할의 `GRANT`, 설정 파일 배포 | bot-deploy |
@@ -117,10 +118,54 @@ err := daily.Call(ctx, t.BotID, t.TaskID, budget.Call{
 | 상태 | `error` | 뜻 |
 |---|---|---|
 | 400 | `invalid_body` | JSON이 아님, 모르는 필드, 8KiB 초과 |
-| 401 | `unauthenticated` | 인증 실패 |
+| 401 | `unauthenticated` | 인증 실패. [부르는 쪽 확인](#부르는-쪽-확인)의 조건 하나라도 어긋남. 이유는 로그에만 적음 |
 | 403 | `budget_exceeded` | 상한을 넘음. `reason`에 이유 |
 | 422 | `budget_price_missing`, `budget_invalid_call`, `bot_blocked` 등 | 단가 없음, 시작하지 않은 실행, 이미 쓴 `call_id`, 새 실행이 차단된 봇 |
 | 503 | `unavailable` | DB 오류. 다시 시도 |
+
+## `cmd/budget-api`
+
+| 환경 변수 | 값 |
+|---|---|
+| `BUDGET_API_LISTEN_ADDRESS` | `:8080` 같은 주소. 기본값 없음 |
+| `BUDGET_API_DATABASE_PASSWORD_FILE` | DB 비밀번호 파일. 나머지 접속 정보는 `PGHOST` 같은 libpq 변수 |
+| `BUDGET_API_BUDGET_FILE` | [예산 설정 파일](#설정-파일). 워커와 같은 파일 |
+| `BOTS_DIR` | 정의 디렉터리들의 상위 디렉터리 |
+| `BUDGET_API_OIDC_ISSUER_URL` | 토큰 발급자. GitHub은 `https://token.actions.githubusercontent.com` |
+| `BUDGET_API_OIDC_AUDIENCE` | 토큰의 `aud`. 이 API에만 쓰는 값 |
+| `BUDGET_API_REPOSITORIES` | 봇의 워크플로를 부를 수 있는 저장소. `소유자/저장소`를 쉼표로 구분. 와일드카드 없음 |
+| `EGRESS_ALLOW` | 발급자의 호스트가 있어야 시작함([규칙](rt-egress.md)) |
+| `HTTPS_PROXY`, `NO_PROXY` | 관문과 같음 |
+
+- 위 일곱 가운데 하나라도 비면 주소를 열지 않고 빠진 이름을 모두 적은 뒤 종료 코드 2. 파일, 발급자, DB의 오류는 1
+- `GET /healthz`는 인증 없이 200. DB는 보지 않음
+- 평문 HTTP로 받음. TLS는 앞단 프록시가 종료
+- 시간 상한과 종료는 [codec-server](rt-codec.md#cmdcodec-server)와 같음
+
+### 부르는 쪽 확인
+
+GitHub Actions의 [OIDC 토큰](https://docs.github.com/en/actions/reference/security/oidc)을 `Authorization: Bearer`로 받음. 오래 쓰는 비밀값을 봇 저장소에 두지 않음
+
+| 확인 | 값 |
+|---|---|
+| 서명, `iss`, `aud`, `exp` | go-oidc가 발급자의 공개 키로 확인. codec-server와 같은 코드(`internal/oidcbearer`) |
+| `repository` | `BUDGET_API_REPOSITORIES`에 있음. 재사용 워크플로를 부른 저장소 |
+| `job_workflow_ref` | `@` 앞이 켜진 정의 하나의 `external.workflow`와 같음. 봇 id는 이 정의의 것 |
+
+- 정의는 요청마다 다시 읽음. 봇을 끄거나 정의를 지우면 다음 요청부터 거부. 켜진 정의 둘이 같은 워크플로를 쓰면 둘 다 거부
+- `@` 뒤는 `refs/…`이거나 커밋 SHA여야 하고 값은 보지 않음. 허용한 저장소에 쓸 수 있는 사람은 다른 커밋의 같은 워크플로로 그 봇의 예산을 쓸 수 있음. 포크의 PR은 토큰을 받지 못함
+- 토큰은 만료 전까지 여러 번 쓸 수 있음. 앞단 프록시의 로그에 `Authorization`을 남기지 않아야 함
+
+봇이 할 일
+
+- job에 `id-token: write`. PR 코드를 실행하는 job에는 주지 않음
+- `run_id`는 `<GITHUB_RUN_ID>-<GITHUB_RUN_ATTEMPT>`. 다시 돌린 실행도 하루 실행 수에 들어감
+- 모델을 부르기 전에 `runs`와 `calls`, 받은 뒤에 `usage`. 실행이 끝난 뒤 사용량만 보내면 상한을 지키지 못함
+
+`bots/review-bot`의 정의
+
+- `enabled: false`이고 `models`와 토큰, 비용이 비어 있음. 모델 제공자가 정해지지 않음(ai-workkit/review-bot#4)
+- 켜는 PR이 `models`, `max_tokens_per_run`, `max_cost_per_day`를 채우고 예산 설정 파일에 단가를 더함. 그 전에는 토큰이 맞아도 401
 
 ## 권한
 
@@ -128,7 +173,7 @@ err := daily.Call(ctx, t.BotID, t.TaskID, budget.Call{
 
 | 역할 | 권한 |
 |---|---|
-| 워커, API | `budget_day`, `budget_run`, `budget_call`의 `SELECT`, `INSERT`, `UPDATE`. `budget_notice`의 `SELECT`, `INSERT` |
+| 워커(`bot_worker`), API(`bot_budget_api`) | `budget_day`, `budget_run`, `budget_call`의 `SELECT`, `INSERT`, `UPDATE`. `budget_notice`의 `SELECT`, `INSERT` |
 | `SendNotices`를 부르는 게시기 | `budget_notice`의 `SELECT`, `UPDATE (sent_at)` |
 | `Clean`을 부르는 역할 | `budget_run`의 `SELECT`, `DELETE` |
 
@@ -148,3 +193,7 @@ err := daily.Call(ctx, t.BotID, t.TaskID, budget.Call{
 | 한 번만 알림 | `TestDaily_Notices`(통합) |
 | 다시 시도하지 않는 오류 | `TestDaily_UnknownBot` 등(통합) |
 | API 인증, 봇 id를 본문으로 받지 않음 | `TestAPI`, `TestAPI_Refuses`(통합) |
+| 발급자, 대상, 만료, 저장소, 워크플로 | `TestAuthenticator`(`cmd/budget-api`) |
+| 꺼진 봇과 겹친 워크플로 거부, 정의를 다시 읽음 | `TestAuthenticator_Definitions` |
+| 설정이 빠지면 열지 않음 | `TestRun_MissingSettings`, `TestRun_StartFailures` |
+| 거부한 요청을 세지 않음, 상한 초과 거부, 토큰이 로그에 없음 | `TestRun`(통합) |

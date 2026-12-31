@@ -67,7 +67,8 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에, 워커와 평가가 모델에, 게시기가 Slack과 GitHub에 씀 |
 | `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)), 봇 차단과 실행 취소([계약](docs/design/tasks/rt-killswitch.md)) | 있음. 시작한 실행은 `workflow/`의 `task.v1`이 받음 |
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. `dispatcher run`이 1분마다 맞춤 |
-| `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)), 하루 비용 상한에 닿은 봇의 자동 멈춤 | 있음. 선언형 활동이 자리의 임대를 갱신함. 워크플로가 실행마다 하루 실행 수를 셈. 선언형 활동이 모델 요청마다 비용을 예약하고 정산함. 에이전트 활동은 실행 전체를 예약하고 CLI가 알려 준 사용량으로 정산함. API를 띄우는 프로세스는 계획 |
+| `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)), 하루 비용 상한에 닿은 봇의 자동 멈춤 | 있음. 선언형 활동이 자리의 임대를 갱신함. 워크플로가 실행마다 하루 실행 수를 셈. 선언형 활동이 모델 요청마다 비용을 예약하고 정산함. 에이전트 활동은 실행 전체를 예약하고 CLI가 알려 준 사용량으로 정산함. API를 띄우는 프로세스는 `cmd/budget-api` |
+| `cmd/budget-api/` | GitHub Actions에서 도는 봇의 예산 예약과 정산을 받는 서버. OIDC 토큰의 워크플로로 봇을 정함([계약](docs/design/tasks/rt-budget.md#cmdbudget-api)) | 있음. 부르는 봇과 배포는 계획 |
 | `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)) | 있음 |
 | `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하고 정의의 도구를 `bot-guard mcp`로 연결하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음 |
 | `model/` | 모델 제공자 인터페이스와 Anthropic 구현([계약](docs/design/tasks/rt-decl.md#모델-제공자)) | 있음 |
@@ -77,9 +78,10 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `tests/e2e/`, `.github/workflows/probe-image.yml` | 이벤트에서 실행 기록까지의 통합 테스트, 배포한 스택에 예제 이벤트 1건을 보내는 [확인 이미지](docs/design/tasks/rt-record.md#스모크-확인-이미지) | 있음. bot-deploy 스모크 연결은 계획 |
 | `cmd/worker/` | 큐 하나를 받는 워커. `WORKER_MODE=workflow`면 `task.v1` 워크플로, 아니면 `agent` 큐는 에이전트 활동, `record` 큐는 실행 기록, 나머지는 처리기와 선언형 활동([워커](#워커)) | 있음 |
 | `publish/`, `cmd/publisher/` | 출력 검사, Slack 글·GitHub 댓글, 승인 카드와 승인된 리뷰의 게시, 방마다 모든 봇을 합친 끼어들기 상한, 예산 알림과 버튼 결과([계약](docs/design/tasks/rt-publish.md), [게시기](#게시기)) | 있음. 승인된 리뷰를 부르는 흐름은 계획 |
-| `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 선언형 정의와 평가 사례는 아직 없음 |
+| `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 5개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
 | `internal/signedhttp/` | 승인 게이트와 온톨로지에 요청을 보내는 클라이언트 | 있음. 관문, 게시기, 디스패처가 씀 |
+| `internal/oidcbearer/` | `Authorization`의 OIDC 토큰 확인 | 있음. codec-server와 예산 API가 씀 |
 | `internal/sdkmetrics/`, `internal/metricsserver/` | 워커, 디스패처, 게시기의 Temporal SDK 지표와 관문의 지표([계약](docs/design/tasks/rt-gw-record.md#지표))를 `/metrics`로 내기 | 있음 |
 | `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
 
@@ -375,6 +377,7 @@ go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontol
 | 에이전트 워커 `worker`(`agent` 큐) | 샌드박스 안에서만 부름 | 예산 DB 계정, 런처에 넘길 모델 자격 증명(`AGENT_PASS_ENV`), 큰 이벤트 본문의 객체 저장소 읽기 계정 | CLI 출력 |
 | 샌드박스 안 에이전트 | 있음 | 모델 자격 증명만(bot-guard 런처가 나머지 환경 변수 제거) | 이벤트 본문, 저장소 코드, 웹 페이지, 읽기 전용 도구의 결과 |
 | 게시기 `outbox` | 없음 | Slack 봇 토큰(`chat:write`, 답을 올리는 앱은 `channels:read`·`groups:read`·`users:read`·`im:write`), GitHub 댓글 토큰, 온톨로지 room-check·제안 상태 읽기 호출 키, 온톨로지 `publisher` 호출 키(승인된 리뷰의 실행 결과 기록) | 워커 출력 `output.v1`(검사 통과분만 게시), 승인 카드(다시 만든 것과 같을 때만), 워커가 남긴 예산 알림 행(봇 id와 이유만), 관문이 넘긴 버튼 결과와 `response_url`(Slack 주소만), 관문이 채운 승인 문서(서명 검증 전까지) |
+| 예산 API `budget-api` | 없음 | 예산 DB 계정 | GitHub Actions의 OIDC 토큰(서명 검증 전까지), 봇이 보낸 실행 id와 모델 이름, 토큰 수 |
 | bot-approval | 없음 | 승인 서명 키 | 제안, 버튼 콜백 |
 | bot-guard 실행기 | 없음 | 저장소·권한을 좁힌 변경 토큰 | 승인 문서(서명 검증 전까지) |
 
@@ -427,12 +430,12 @@ make itest
 
 ## DB 역할
 
-- 관문, 디스패처, 워커, 게시기는 `bot_gateway`, `bot_dispatcher`, `bot_worker`, `bot_publisher`로 접속한다. 표와 열, 함수의 권한은 이 저장소의 마이그레이션이 준다([권한 표](docs/design/db-roles.md))
+- 관문, 디스패처, 워커, 게시기, 예산 API는 `bot_gateway`, `bot_dispatcher`, `bot_worker`, `bot_publisher`, `bot_budget_api`로 접속한다. 표와 열, 함수의 권한은 이 저장소의 마이그레이션이 준다([권한 표](docs/design/db-roles.md))
 - 역할은 bot-deploy가 만든다. 역할이 없는 DB에는 마이그레이션이 적용되지 않는다
-- 로컬에서 `migrations/`를 직접 적용할 때는 superuser로 네 역할을 먼저 만든다. `make itest`와 CI는 스스로 만든다
+- 로컬에서 `migrations/`를 직접 적용할 때는 superuser로 다섯 역할을 먼저 만든다. `make itest`와 CI는 스스로 만든다
 
 ```sh
-for role in bot_gateway bot_dispatcher bot_worker bot_publisher; do psql -d postgres -c "CREATE ROLE $role"; done
+for role in bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api; do psql -d postgres -c "CREATE ROLE $role"; done
 ```
 
 ## 통합 테스트
@@ -469,7 +472,7 @@ make itest
 - 확인: `go test -race ./...`에서 `botdef.Parse`와 예시 3개 검사 통과. `additionalProperties: false`, `budget` 필수, 트리거 개수 제한을 하나씩 빼면 테스트가 실패
 - 확인: `schema/bot.v1.json`의 `required` 항목을 하나씩 빼면 `botdef` 테스트가 실패(`if` 조건과, 바깥 `trigger`가 같은 필드를 요구하는 트리거별 `source`는 빼고). 따옴표 없는 날짜를 자리와 함께 거부
 - 확인: `botdef lint examples/bots`가 정의 3개 통과. 의미 검사 규칙마다 통과·실패 테스트
-- 확인: 등록부 대조 규칙 네 개의 통과·실패 테스트. `botdef lint ./bots`가 정의 4개 통과
+- 확인: 등록부 대조 규칙 네 개의 통과·실패 테스트. `botdef lint ./bots`가 정의 5개 통과
 - 못 함: `registry/tools.yaml`의 경로가 bot-guard 프록시 허용 목록에 있는지. 허용 목록이 아직 없음(ai-workkit/bot-guard#17)
 - 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타 확인. 스키마와 `botdef lint` 모두 형식만 봄
 - 확인: `botdiff`의 상향 항목, 승인 조건, CODEOWNERS 대조를 하나씩 빼면 테스트가 실패
@@ -525,6 +528,8 @@ make itest
 - 못 함: ui-qa 저장소의 실제 TypeScript 워커와 대사(ai-workkit/bot-runtime#40)
 - 확인: 활동, 로컬 활동, 자식, 신호, 업데이트, 메모, 요약, Continue-As-New를 쓰는 워크플로의 히스토리를 코덱 없이 읽으면 검색 속성 말고는 모두 암호문
 - 확인: 키 교체를 거친 실행이 이어서 끝나고 그 히스토리가 재생됨. `codec/`과 `cmd/codec-server/`의 안전장치를 하나씩 빼면 테스트가 실패
+- 확인: 예산 API가 가짜 발급자의 토큰에서 발급자, 대상, 만료, 저장소, 워크플로가 하나라도 다르면 거부하고, 실제 Postgres에서 상한을 넘은 실행과 호출을 거부. 확인을 하나씩 빼면 테스트가 실패
+- 못 함: 실제 GitHub Actions 토큰으로 예산 API 호출. review-bot의 연결과 배포가 없음(#41)
 - 못 함: 사내 IdP의 토큰, 실제 Web UI와 CLI를 붙인 복호화(ai-workkit/bot-deploy#35)
 - 못 함: CI에서 TypeScript 구현으로 `testdata/codec/vectors.json` 실행(ai-workkit/bot-runtime#40)
 - 확인: 테스트용 프록시를 거친 HTTP/2 요청, 리디렉션, WebSocket 업그레이드. `netout/`의 안전장치를 하나씩 빼면 테스트가 실패

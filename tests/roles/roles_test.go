@@ -1,7 +1,7 @@
 //go:build integration
 
 // Package roles_test는 마이그레이션이 프로세스 역할에 준 권한을 확인한다. 표는 docs/design/db-roles.md.
-// 워커의 경로는 budget, 게시기의 경로는 publish의 통합 테스트가 그 역할로 접속해 확인한다.
+// 워커와 예산 API의 경로는 budget과 cmd/budget-api, 게시기의 경로는 publish의 통합 테스트가 그 역할로 접속해 확인한다.
 package roles_test
 
 import (
@@ -31,10 +31,11 @@ const (
 	dispatcherRole = "bot_dispatcher"
 	workerRole     = "bot_worker"
 	publisherRole  = "bot_publisher"
+	budgetRole     = "bot_budget_api"
 	sharedRole     = "bot_runtime" // 옮기는 동안 남는 옛 역할. 표와 함수의 권한이 없다
 )
 
-var roles = []string{gatewayRole, dispatcherRole, workerRole, publisherRole, sharedRole}
+var roles = []string{gatewayRole, dispatcherRole, workerRole, publisherRole, budgetRole, sharedRole}
 
 // tables는 public의 모든 표와 역할별 권한이다. 표를 더하면 여기에도 적어야 한다.
 var tables = map[string]map[string]string{
@@ -44,11 +45,11 @@ var tables = map[string]map[string]string{
 	"inbox_duplicate":   {gatewayRole: "SELECT INSERT UPDATE(count)"},
 	"gateway_receipt":   {gatewayRole: "SELECT INSERT UPDATE(count)", dispatcherRole: "SELECT"},
 	"slot":              {workerRole: "SELECT INSERT DELETE UPDATE(running,expires_at)"},
-	"budget_day":        {workerRole: "SELECT INSERT UPDATE(bot_id,runs,tokens,cost_nano)"},
-	"budget_run":        {workerRole: "SELECT INSERT UPDATE(day)"},
-	"budget_call":       {workerRole: "SELECT INSERT UPDATE(tokens,cost_nano,settled)"},
-	"budget_notice":     {workerRole: "INSERT", publisherRole: "SELECT UPDATE(sent_at)"},
-	"bot_block":         {dispatcherRole: "SELECT", workerRole: "SELECT INSERT", publisherRole: "SELECT"},
+	"budget_day":        {workerRole: "SELECT INSERT UPDATE(bot_id,runs,tokens,cost_nano)", budgetRole: "SELECT INSERT UPDATE(bot_id,runs,tokens,cost_nano)"},
+	"budget_run":        {workerRole: "SELECT INSERT UPDATE(day)", budgetRole: "SELECT INSERT UPDATE(day)"},
+	"budget_call":       {workerRole: "SELECT INSERT UPDATE(tokens,cost_nano,settled)", budgetRole: "SELECT INSERT UPDATE(tokens,cost_nano,settled)"},
+	"budget_notice":     {workerRole: "INSERT", budgetRole: "INSERT", publisherRole: "SELECT UPDATE(sent_at)"},
+	"bot_block":         {dispatcherRole: "SELECT", workerRole: "SELECT INSERT", budgetRole: "SELECT INSERT", publisherRole: "SELECT"},
 	"bot_cancel":        {},
 	"claim_object":      {dispatcherRole: "SELECT DELETE INSERT(key,namespace,workflow_id) UPDATE(history_gone,check_at)"},
 	"button_reply":      {gatewayRole: "INSERT", publisherRole: "SELECT DELETE"},

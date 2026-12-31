@@ -12,8 +12,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/internal/testenv"
 )
 
-// 워커의 역할로 자리를 얻어 갱신하고 반납하며, 실행을 세고 호출을 예약해 정산한다.
-// 상한에 닿으면 알림과 차단을 남기고 차단된 봇을 거부한다.
+// 워커의 역할로 자리를 얻어 갱신하고 반납하며, 실행을 세고 정산한다.
 func TestRoles_Worker(t *testing.T) {
 	owner := testenv.Postgres(t, migrations)
 	db := testenv.As(t, owner, "bot_worker")
@@ -34,6 +33,18 @@ func TestRoles_Worker(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	countsRuns(t, owner, db)
+}
+
+// 예산 API의 역할로도 세고 정산하며 차단을 남긴다.
+func TestRoles_BudgetAPI(t *testing.T) {
+	owner := testenv.Postgres(t, migrations)
+	countsRuns(t, owner, testenv.As(t, owner, "bot_budget_api"))
+}
+
+// countsRuns는 db의 역할로 실행을 세고 호출을 예약해 정산한다. 상한에 닿으면 알림과 차단을 남기고 차단된 봇을 거부한다.
+func countsRuns(t *testing.T, owner, db string) {
+	t.Helper()
 	daily := openDaily(t, db, &botdef.Budget{MaxRunsPerDay: 10, MaxCostPerDay: 0.02, MaxTokensPerRun: 100000})
 	for range 2 { // 둘째는 있는 하루 행을 잠근다
 		if err := daily.Start(t.Context(), "a", "run"); err != nil {

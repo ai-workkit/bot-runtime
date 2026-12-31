@@ -21,7 +21,7 @@
 | 큐 이름 계산 | #18 |
 | Schedule 등록과 놓친 실행 처리 | #31 |
 | 샌드박스 정책 내용 | #27, bot-guard#11 |
-| Actions 실행의 신원 확인과 사용량 보고 | #41 |
+| Actions 실행의 신원 확인과 사용량 보고 | #41([계약](rt-budget.md#부르는-쪽-확인)) |
 
 ## 정의 형식
 
@@ -116,7 +116,7 @@
 
 - 관문이 이벤트를 받지 않으므로 트리거가 비어 있음. `kind: external`이고 `external.runs_on: github_actions`인 정의만 `triggers: []`를 허용하고, 이 경우 트리거를 적으면 거부
 - `output.publish`는 `none`만 허용. 리뷰 댓글은 `post_review_comment` 제안 경로로 나감(ADR-0002)
-- `external.workflow`는 Actions OIDC 토큰의 `job_workflow_ref`에서 `@` 앞부분과 비교할 값. `workflow_call`로 불린 경우 `repository`는 부른 저장소를 가리켜 봇 신원으로 쓸 수 없음. 비교 구현은 #41
+- `external.workflow`는 Actions OIDC 토큰의 `job_workflow_ref`에서 `@` 앞부분과 비교할 값. `workflow_call`로 불린 경우 `repository`는 부른 저장소를 가리켜 봇 신원으로 쓸 수 없음. 비교는 [예산 API](rt-budget.md#부르는-쪽-확인)가 함
 
 ```yaml
 id: review-bot

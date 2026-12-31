@@ -256,3 +256,16 @@ func (d Definitions) botKind(_ context.Context, botID string) (string, error) {
 	}
 	return defs[at].Kind, nil
 }
+
+// Budget은 budget.OpenDaily에 넘길 함수다. 부를 때마다 정의를 다시 읽는다. 없는 봇이면 다시 시도하지 않는다.
+func (d Definitions) Budget(botID string) (botdef.Budget, error) {
+	defs, _, err := botdef.Lint(d.Dir)
+	if err != nil {
+		return botdef.Budget{}, err
+	}
+	at := slices.IndexFunc(defs, func(def *botdef.Definition) bool { return def.ID == botID })
+	if at < 0 {
+		return botdef.Budget{}, temporal.NewNonRetryableApplicationError("정의에 없는 봇: "+botID, ErrTypeDefinition, nil)
+	}
+	return defs[at].Budget, nil
+}

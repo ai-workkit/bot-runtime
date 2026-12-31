@@ -31,6 +31,7 @@
 /tests/ @dj258255
 /worker/ @dj258255
 /workflow/ @dj258255
+/cmd/budget-api/ @dj258255
 /cmd/codec-server/ @dj258255
 /cmd/dispatcher/ @dj258255
 /cmd/gateway/ @dj258255
@@ -43,5 +44,6 @@
 /bots/ @dj258255
 /bots/deploy-verify/ @dj258255
 /bots/ops-board/ @dj258255
+/bots/review-bot/ @dj258255
 /bots/ui-qa/ @dj258255
 /bots/work-bot/ @dj258255

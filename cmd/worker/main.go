@@ -27,6 +27,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/task"
 	"github.com/ai-workkit/bot-runtime/worker/agent"
 	"github.com/ai-workkit/bot-runtime/worker/declarative"
+	botworkflow "github.com/ai-workkit/bot-runtime/workflow"
 )
 
 // 선언형 정의가 있는 큐만 읽는 환경 변수. 앞의 둘은 비밀값 파일의 경로다. DB 비밀번호와 budgetFile은 에이전트와 워크플로 워커도 읽는다.
@@ -142,7 +143,7 @@ func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv 
 	if err != nil {
 		return nil, err
 	}
-	daily, err := budget.OpenDaily(ctx, dsn, prices, dailyLimits(botsDir))
+	daily, err := budget.OpenDaily(ctx, dsn, prices, botworkflow.Definitions{Dir: botsDir}.Budget)
 	if err != nil {
 		slots.Close()
 		return nil, err
