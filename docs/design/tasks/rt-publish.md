@@ -1,8 +1,8 @@
 # 출력 검사와 Slack·GitHub 게시
 
-- 작업: `rt.publish.impl`(#28), 방의 공개 범위 확인(#34, #178), 리뷰 id의 기록(#78)
+- 작업: `rt.publish.impl`(#28), 방의 공개 범위 확인(#34, #178), 리뷰 id의 기록(#78), 방의 끼어들기 상한(#35)
 - 앞 계약: [작업 메시지 task.v1과 output.v1](rt-task.md), [트리거 라우팅](rt-route.md), [무승인 동작 권한 회수](rt-killswitch.md#무승인-동작-권한-회수), [외부로 나가는 HTTP](rt-egress.md), [페이로드 암호화](rt-codec.md), [승인 문서 v2](https://github.com/ai-workkit/bot-approval)
-- 코드: `publish/`, `cmd/publisher/main.go`, `migrations/0009_publication.sql`, `migrations/0015_publication_refused.sql`, `migrations/0012_notice_grants.sql`
+- 코드: `publish/`, `cmd/publisher/main.go`, `migrations/0009_publication.sql`, `migrations/0015_publication_refused.sql`, `migrations/0012_notice_grants.sql`, `migrations/0017_interject_limit.sql`
 - 승인 카드의 화면과 버튼 값: bot-approval의 [게이트 API](https://github.com/ai-workkit/bot-approval/blob/main/docs/gate-api.md)와 `card` 패키지
 
 ## 범위 밖
@@ -83,6 +83,25 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 - 객체를 읽지 못한 결과: JSON이 아니거나 잘린 본문, id가 없거나 형식이 다름, 이슈 경로로 읽은 PR(저장소의 `node_id`가 없음), id를 읽는 법이 없는 도구. 하나라도 있으면 다 모은 것이 아님
 - 실패한 도구 호출은 상류의 글을 돌려주지 않아 근거로 세지 않음
 - 등록부에 도구를 더하면 `worker/declarative/evidence.go`에 id를 읽는 법도 더함. 빠뜨리면 그 도구를 쓴 답이 방에 올라가지 않음
+
+## 방의 끼어들기 상한
+
+부르지 않은 글에 봇이 답하는 것(`trigger`가 `interject`)을 방마다 모든 봇을 합쳐 하루에 정한 수까지만 올림. 방과 수는 [설정 파일](rt-route.md#설정-파일)의 `interject_rooms`
+
+| 설정 | 동작 |
+|---|---|
+| `interject_rooms`가 없음 | 막지도 세지도 않음. 게시기가 시작할 때 경고를 남김 |
+| 방이 목록에 있음 | 그 수까지 올림. 넘으면 올리지 않고 `limit_reached` |
+| 방이 목록에 없음(빈 목록 포함) | 끼어들지 않음. `limit_reached` |
+
+- 대상은 Slack 방의 답뿐. `app_mention`, 개인 메시지, 예약, 승인 카드, GitHub 댓글은 세지도 막지도 않음
+- `trigger`와 방은 게시기가 이벤트에서 다시 만든 작업의 값. 워커가 적은 값은 쓰지 않음
+- 하루는 UTC. 예산과 같은 경계
+- 세는 것은 `publication`의 행. 올린 글, 보내는 중인 글, 올라갔는지 모르는 글이 들어감. 보내지 않은 것이 확실하면 행이 지워져 자리가 돌아옴
+- 방마다 잠근 뒤 세고 넣으므로 게시기나 봇이 여럿이어도 상한을 넘지 않음. Slack을 부르는 동안에는 잠그지 않음
+- 근거 때문에 요청자의 개인 메시지로 간 답도 하나로 셈. 방에 「개인 메시지로 보냄」 한 줄이 남음
+- 상한에 걸린 글은 버림. 다음 날 다시 올리지 않음. 실행은 실패로 끝나고 기록의 `bot.error_type`이 `limit_reached`, `bot.channel_id`가 그 방
+- 봇은 이미 실행된 뒤라 모델 비용은 듦. 게시만 막음
 
 ## 글 검사
 
@@ -300,6 +319,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND r
 | `publish_unconfirmed` | 리뷰를 올렸지만 다시 읽지 못함. 문구에 리뷰 id가 있음 | 실패에 따라 다름 |
 | `publish_unrecorded` | 리뷰를 올렸지만 온톨로지에 결과를 남기지 못함. 문구에 리뷰 id가 있음 | 연결 실패, 5xx, 429만 함 |
 | `publish_unavailable` | 게시 전의 DB, GitHub, 온톨로지 읽기 실패 | 함 |
+| `limit_reached` | [방의 끼어들기 상한](#방의-끼어들기-상한)에 닿았거나 끼어들기를 허용하지 않은 방 | 안 함 |
 
 `publish.decision`의 종류
 
@@ -379,10 +399,14 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND r
 | 다시 읽기의 실패를 보내기의 거부와 나눔 | `TestPublishApproved_ReadbackFailure`, `TestPublishApproved_ReadbackRecovers`, `TestPublishApproved_PostRefused` |
 | 올린 뒤의 시도가 막혀도 리뷰 id를 남김 | `TestPublishApproved_BlockedAfterPost`, `TestPublishApproved_HeartbeatTemporal`(통합) |
 | 속도 제한 | `TestSlack_Failures`, `TestGitHub_Failures`, `TestActivities_ErrorTypes` |
+| 봇 여럿의 끼어들기를 방마다 합쳐 막음. 부른 답과 다른 방은 관계없음 | `TestPublishOutput_InterjectLimitCountsAllBots`, `TestPublishOutput_InterjectRoomNotAllowed`, `TestPublishOutput_InterjectUnconfigured` |
+| 동시 게시, 날짜 경계, 실패한 글의 자리 | `TestOnce_InterjectLimit`(통합), `TestPublishOutput_InterjectConcurrent`, `TestPublishOutput_InterjectFailures` |
 | 권한 회수 | `TestPublishOutput_ChecksBody`, `TestPublishApproved_BotAndRevoked`, `TestPublishOutput_Postgres`(통합) |
 
 ## 남은 것
 
+- 사람 한 명에게 가는 승인 요청, 리뷰 댓글, 알림을 합친 하루 예산(#35의 추가 요구사항)
+- 상한에 닿은 방의 실행을 시작하지 않아 모델 비용을 아끼는 일
 - 도구를 쓰는 에이전트와 처리기의 답을 방에 올리는 일. 에이전트는 bot-guard 프록시가 부른 도구와 객체를 워커에 알려 줘야 하고, 처리기는 런타임이 주는 도구 클라이언트가 있어야 함
 - 등록부의 도구를 거치지 않고 읽은 글. 샌드박스 정책이 열어 준 파일과 도메인, 처리기가 자기 클라이언트로 읽고 출처를 적지 않은 글은 게시기가 알지 못함
 - 카드에 적힌 필요한 승인 수와 기한이 접수한 값과 같은지 확인하는 일

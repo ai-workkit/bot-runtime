@@ -94,6 +94,9 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 	if p.Executions == nil {
 		log.Warn("승인된 리뷰의 결과를 온톨로지에 남기지 않음. " + executionKeyFile + "이 비어 있음")
 	}
+	if _, limited := p.Index.InterjectLimit(""); !limited {
+		log.Warn("부르지 않은 글에 올리는 답을 방마다 세지 않음. 설정에 interject_rooms가 없음")
+	}
 	password, err := readSecret(env[databasePassword])
 	if err != nil {
 		return err

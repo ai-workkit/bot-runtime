@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -19,6 +20,8 @@ import (
 type Settings struct {
 	SlackApps map[string]string   `json:"slack_apps"` // 용도 이름(chat, approval, notify) → Slack 앱 id
 	Values    map[string][]string `json:"values"`     // 정의의 config.<이름> → 값
+	// InterjectRooms는 부르지 않은 글에 봇이 답해도 되는 방과 모든 봇을 합친 하루 상한이다. nil이면 막지도 세지도 않는다.
+	InterjectRooms map[string]int `json:"interject_rooms"`
 }
 
 // key는 색인의 키다. app은 Slack 앱 id이고 다른 출처는 비운다.
@@ -46,7 +49,15 @@ type Index struct {
 	queues    map[string]string             // 봇 id → task queue 이름
 	bots      map[string]*botdef.Definition // 봇 id → 켜진 정의
 	versions  map[string]string             // 봇 id → 켜진 정의의 botdef.Version
+	interject map[string]int                // 끼어들어도 되는 방 → 하루 상한. nil이면 설정하지 않음
 	large     bool                          // 128KiB를 넘는 본문도 작업으로 만든다
+}
+
+var roomRE = regexp.MustCompile(`^[CG][A-Z0-9]{1,31}$`)
+
+// InterjectLimit은 부르지 않은 글에 room에서 답할 수 있는 하루 수다. 설정에 없는 방은 0이다. 상한을 설정하지 않았으면 limited가 false다.
+func (x *Index) InterjectLimit(room string) (limit int, limited bool) {
+	return x.interject[room], x.interject != nil
 }
 
 // Schedules는 켜진 정의의 예약 트리거다.
@@ -60,7 +71,13 @@ func (x *Index) Version(id string) string { return x.versions[id] }
 
 func newIndex(defs []*botdef.Definition, versions map[string]string, s Settings) (*Index, error) {
 	x := &Index{targets: map[key][]target{}, queues: map[string]string{}, bots: map[string]*botdef.Definition{}, versions: map[string]string{}}
+	x.interject = s.InterjectRooms
 	var errs []error
+	for room, limit := range s.InterjectRooms {
+		if !roomRE.MatchString(room) || limit < 1 {
+			errs = append(errs, fmt.Errorf("dispatch: 설정의 interject_rooms: %q의 상한 %d. Slack 방 id와 1 이상의 수여야 함", room, limit))
+		}
+	}
 	for _, def := range defs {
 		if !def.Enabled {
 			continue

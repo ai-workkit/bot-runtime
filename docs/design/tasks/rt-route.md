@@ -25,13 +25,16 @@
     "doc_answer_rooms": ["C0EXAMPLE"],
     "deploy_config_repositories": ["example-org/deploy"],
     "deploy_report_room": ["C0REPORT"]
-  }
+  },
+  "interject_rooms": {"C0EXAMPLE": 5}
 }
 ```
 
 - `slack_apps`: 정의의 `app`(용도 이름) → Slack 앱 id. 이벤트의 `app`과 비교
 - `values`: 정의의 `config.<이름>` → 값 목록. `filter`, `post_to.channel`, `output.link_hosts`에 적용
   - `config.` 뒤에 점이 더 있으면 호스트 이름으로 봄(`config.example.com`)
+- `interject_rooms`: 부르지 않은 글에 봇이 답해도 되는 방 id → 모든 봇을 합친 하루 상한(1 이상). [게시기](rt-publish.md#방의-끼어들기-상한)가 씀. 빼면 막지 않음
+  - 디스패처와 게시기를 이 필드를 아는 이미지로 바꾼 뒤에 넣음. 옛 이미지는 모르는 필드라 시작하지 않음
 - 켜진 정의가 쓰는 이름이 설정에 없거나 `post_to.channel`의 값이 하나가 아니면 읽기 실패. 꺼진 정의는 확인하지 않음
 - 빈 목록은 받을 방이 없다는 뜻
 

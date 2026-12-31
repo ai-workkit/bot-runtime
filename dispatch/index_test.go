@@ -100,6 +100,12 @@ func TestOpenDefinitions_Rejects(t *testing.T) {
 		{"설정의 모르는 필드", func(t *testing.T, _, settings string) {
 			edit(t, settings, `"slack_apps"`, `"slack_teams": {}, "slack_apps"`)
 		}, "slack_teams"},
+		{"끼어들기 상한이 0", func(t *testing.T, _, settings string) {
+			edit(t, settings, `"slack_apps"`, `"interject_rooms": {"C0ROOM": 0}, "slack_apps"`)
+		}, "interject_rooms"},
+		{"끼어들 방이 이름", func(t *testing.T, _, settings string) {
+			edit(t, settings, `"slack_apps"`, `"interject_rooms": {"general": 3}, "slack_apps"`)
+		}, "interject_rooms"},
 		{"설정의 중복 키", func(t *testing.T, _, settings string) {
 			edit(t, settings, `"code_research_rooms"`, `"doc_answer_rooms"`)
 		}, "duplicate"},

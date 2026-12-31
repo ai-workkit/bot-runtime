@@ -144,6 +144,7 @@ type memory struct {
 	mu     sync.Mutex
 	refs   map[string]string
 	nonces map[string]string // nonce → key
+	rooms  map[string]string // key → 끼어든 방
 	fail   error             // Sent가 돌려줄 오류
 
 	refused map[string]string // key → 올리지 않는 이유
