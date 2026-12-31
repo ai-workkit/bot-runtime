@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"crypto/x509"
 	"fmt"
 	"log/slog"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/gateway"
 	"github.com/ai-workkit/bot-runtime/gateway/slack"
 	"github.com/ai-workkit/bot-runtime/gateway/slack/approvalgate"
+	"github.com/ai-workkit/bot-runtime/internal/signedhttp"
 	"github.com/ai-workkit/bot-runtime/netout"
 )
 
@@ -74,13 +74,8 @@ func slackInteractive() (slack.Interactive, error) {
 		}
 		approval = &approvalgate.Config{URL: address, Key: key}
 		if path := os.Getenv(approvalCAFile); path != "" {
-			pem, err := os.ReadFile(path)
-			if err != nil {
+			if approval.Roots, err = signedhttp.Roots(path); err != nil {
 				return slack.Interactive{}, fmt.Errorf("%s: %w", approvalCAFile, err)
-			}
-			approval.Roots = x509.NewCertPool()
-			if !approval.Roots.AppendCertsFromPEM(pem) {
-				return slack.Interactive{}, fmt.Errorf("%s: %s에 인증서가 없음", approvalCAFile, path)
 			}
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ai-workkit/bot-approval/card"
@@ -37,11 +38,12 @@ type Slack struct {
 	token  Token
 	client *http.Client
 	url    string
+	people sync.Map // 사용자 id → `slack:<팀>/<사용자>`. 봇은 빈 글자. 바뀌지 않는 값이라 지우지 않는다
 }
 
 // NewSlack의 client는 netout.New가 만든 것이다.
 func NewSlack(token Token, client *http.Client) *Slack {
-	return &Slack{token, withoutRedirects(client), SlackURL}
+	return &Slack{token: token, client: withoutRedirects(client), url: SlackURL}
 }
 
 // withoutRedirects는 리디렉션을 따라가지 않는 사본이다. 301을 따라가면 POST가 GET으로 바뀌어 올린 것처럼 보인다.
@@ -71,24 +73,41 @@ func (s *Slack) post(ctx context.Context, target task.Target, body string) (stri
 
 func (s *Slack) send(ctx context.Context, message slackMessage) (string, error) {
 	var answer struct {
-		OK      bool   `json:"ok"`
-		Error   string `json:"error"`
+		slackAnswer
 		Channel string `json:"channel"`
 		TS      string `json:"ts"`
 	}
 	header, err := call(ctx, s.client, s.token, http.MethodPost, s.url, message, &answer)
-	switch {
-	case err != nil:
+	if err != nil {
 		return "", err
-	case answer.OK && answer.TS != "":
-		return answer.Channel + "/" + answer.TS, nil
-	case answer.OK || answer.Error == "" || answer.Error == "internal_error" || answer.Error == "fatal_error":
-		// Slack은 이 두 오류에서 일부가 처리됐을 수 있다고 적었다.
-		return "", fmt.Errorf("%w: Slack 응답 %q", errUnknown, answer.Error)
 	}
-	limited := answer.Error == "ratelimited" || answer.Error == "rate_limited"
-	return "", &sendError{
-		err: fmt.Errorf("publish: Slack이 거부함: %s", answer.Error), retry: limited || answer.Error == "service_unavailable", after: retryAfter(header),
+	if err := answer.failure(header); err != nil {
+		return "", err
+	}
+	if answer.TS == "" {
+		return "", fmt.Errorf("%w: Slack 응답에 ts가 없음", errUnknown)
+	}
+	return answer.Channel + "/" + answer.TS, nil
+}
+
+// slackAnswer는 Slack의 모든 응답에 있는 결과다.
+type slackAnswer struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error"`
+}
+
+// failure는 거부된 응답의 오류다. 받아들여졌으면 nil이다.
+func (a slackAnswer) failure(header http.Header) error {
+	switch {
+	case a.OK:
+		return nil
+	case a.Error == "" || a.Error == "internal_error" || a.Error == "fatal_error":
+		// Slack은 이 두 오류에서 일부가 처리됐을 수 있다고 적었다.
+		return fmt.Errorf("%w: Slack 응답 %q", errUnknown, a.Error)
+	}
+	limited := a.Error == "ratelimited" || a.Error == "rate_limited"
+	return &sendError{
+		err: fmt.Errorf("publish: Slack이 거부함: %s", a.Error), retry: limited || a.Error == "service_unavailable", after: retryAfter(header),
 	}
 }
 

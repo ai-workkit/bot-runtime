@@ -77,6 +77,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `publish/`, `cmd/publisher/` | 출력 검사, Slack 글·GitHub 댓글, 승인 카드와 승인된 리뷰의 게시, 예산 알림과 버튼 결과([계약](docs/design/tasks/rt-publish.md), [게시기](#게시기)) | 있음. 승인 카드와 승인된 리뷰를 부르는 흐름은 계획 |
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
+| `internal/signedhttp/` | 승인 게이트와 온톨로지에 서명한 요청을 보내는 클라이언트 | 있음. 관문과 게시기가 씀 |
 | `internal/sdkmetrics/` | 워커, 디스패처, 게시기의 Temporal SDK 지표를 `/metrics`로 내기 | 있음 |
 | `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
 
@@ -307,12 +308,15 @@ go run ./cmd/worker
 | `PUBLISHER_APPROVAL_KEYS_FILE` | 승인 문서의 공개 키. `{"<key_id>": "<base64url 공개 키>"}` |
 | `PUBLISHER_APPROVAL_CHANNEL` | 선택. 승인 카드를 올릴 방의 id. 있으면 `approval` 앱의 토큰도 있어야 시작한다. 비면 카드를 올리지 못한다 |
 | `PUBLISHER_NOTICE_CHANNEL` | 선택. [예산 알림](docs/design/tasks/rt-publish.md#예산-알림)을 올릴 방의 id. 있으면 `notify` 앱의 토큰도 있어야 시작한다. 비면 알림을 올리지 않는다 |
+| `PUBLISHER_ONTOLOGY_URL` | 선택. [방의 공개 범위](docs/design/tasks/rt-publish.md#방의-공개-범위)를 묻는 온톨로지 주소. `https`만 받고 루프백 주소만 `http` 허용. 비면 근거가 있는 답을 방에 올리지 않고 요청자에게만 보낸다 |
+| `PUBLISHER_ONTOLOGY_KEY_FILE` | 온톨로지의 `bot-runtime` 호출자 키 파일(16진 64자). 주소가 있으면 필수 |
+| `PUBLISHER_ONTOLOGY_CA_FILE` | 온톨로지 인증서를 확인할 CA(PEM). 비면 시스템 인증서 |
 | `PUBLISHER_METRICS_ADDRESS` | 선택. [SDK 지표](docs/design/tasks/rt-queues.md#큐-대기-시간)를 `/metrics`로 낼 주소. 기본 `0.0.0.0:9090`. 열지 못하면 시작하지 않는다 |
 | `EGRESS_ALLOW` | `slack.com,api.github.com,hooks.slack.com`이 있어야 시작한다 |
 | `HTTPS_PROXY`, `NO_PROXY` | 관문과 같음 |
 
 - 멈추라는 신호를 받으면 보내던 게시를 1분까지 끝내고 기록한다. 보내던 알림도 1분까지 기다린다
-- 표의 변수가 비면 시작하지 않는다. `PUBLISHER_APPROVAL_CHANNEL`, `PUBLISHER_NOTICE_CHANNEL`, `PUBLISHER_METRICS_ADDRESS`, `HTTPS_PROXY`, `NO_PROXY`는 선택이고, `TEMPORAL_TLS_*`는 모두 비우면 평문이다
+- 표의 변수가 비면 시작하지 않는다. `PUBLISHER_APPROVAL_CHANNEL`, `PUBLISHER_NOTICE_CHANNEL`, `PUBLISHER_ONTOLOGY_*`, `PUBLISHER_METRICS_ADDRESS`, `HTTPS_PROXY`, `NO_PROXY`는 선택이고, `TEMPORAL_TLS_*`는 모두 비우면 평문이다
 - 결과를 알 수 없는 게시는 다시 보내지 않는다. 남은 행을 찾고 정리하는 방법은 [계약](docs/design/tasks/rt-publish.md#한-번만-올리기)에 있다
 
 ## 고정 사례 평가
@@ -532,6 +536,8 @@ make itest
 - 확인: 가짜 Slack과 GitHub 서버, 실제 Postgres에서 출력과 승인된 리뷰를 한 번만 게시. 올린 리뷰의 id를 실행 기록의 `bot.external_ref`에 남김. 서명 없는 승인 문서, 다른 방과 PR, 비밀값, 허용 도메인 밖 링크의 검사를 하나씩 빼면 테스트가 실패
 - 확인: 가짜 Slack 서버에서 승인 카드를 승인 방에 한 번만 올리고, 카드의 글이나 버튼이 제안의 내용과 다르면 올리지 않음. 검사를 하나씩 빼면 테스트가 실패
 - 확인: 실제 Postgres에서 워커 역할이 남긴 예산 초과를 게시기 역할로 읽어 가짜 Slack에 한 번 올림. 속도 제한에 걸린 알림은 다시 보냄. 권한과 검사를 하나씩 빼면 테스트가 실패
+- 확인: 가짜 Slack과 온톨로지에서 방의 모두가 볼 수 있음, 일부만 볼 수 있음, 무응답의 세 경우. 방에 올리는 것은 첫째뿐이고 나머지는 요청자의 개인 메시지와 방의 한 줄. 검사를 하나씩 빼면 테스트가 실패
+- 못 함: 실제 온톨로지 API와 Slack 워크스페이스로 방의 공개 범위 확인
 - 못 함: 실제 승인 게이트가 돌려준 카드로 게시. 카드를 넘기는 흐름(ai-workkit/bot-runtime#29)이 아직 없음
 - 못 함: 실제 Slack 앱과 GitHub 토큰으로 게시, 실제 속도 제한 응답, bot-approval이 발급한 문서로 게시, 리뷰 id를 온톨로지 `Execution` 객체로 옮기는 일(ai-workkit/ontology#31)
 - 확인: 한 작업 큐를 상한까지 채워도 다른 큐의 대기 시간이 그대로이고, 새 버전을 배포해도 시작한 실행은 이전 버전의 워커가 끝냄. 모르는 큐 이름 거부, 동시 활동 상한, 버전 고정을 하나씩 빼면 테스트가 실패

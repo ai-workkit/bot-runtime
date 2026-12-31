@@ -64,7 +64,7 @@ func gateCard(t *testing.T, from task.Task, reason string) ApprovalCard {
 func cardPublisher(t *testing.T, slack *server) (*Publisher, task.Task) {
 	t.Helper()
 	p := publisher(t, map[string]string{"work-bot": workBot}, fakeInbox{slackEvent("Ev1", room)}, slack, nil)
-	p.Slack["approval"] = &Slack{func() (string, error) { return "approval-token", nil }, slack.Client(), slack.URL}
+	p.Slack["approval"] = &Slack{token: func() (string, error) { return "approval-token", nil }, client: slack.Client(), url: slack.URL}
 	p.ApprovalRoom = approvalRoom
 	return p, tasks(t, p)[0]
 }
