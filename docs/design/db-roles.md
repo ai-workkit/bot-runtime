@@ -28,7 +28,7 @@
 | `budget_day` | | | `SELECT`, `INSERT`, `UPDATE (bot_id, runs, tokens, cost_nano)` | |
 | `budget_run` | | | `SELECT`, `INSERT`, `UPDATE (day)` | |
 | `budget_call` | | | `SELECT`, `INSERT`, `UPDATE (tokens, cost_nano, settled)` | |
-| `budget_notice` | | | `INSERT` | |
+| `budget_notice` | | | `INSERT` | `SELECT`, `UPDATE (sent_at)` |
 | `bot_block` | | `SELECT` | `SELECT`, `INSERT` | `SELECT` |
 | `bot_cancel` | | | | |
 | `claim_object` | | | | |
@@ -45,6 +45,7 @@
 - 디스패처의 `inbox` `SELECT`: 읽기와 커서 상한 트리거
 - `budget_day`의 `UPDATE (bot_id)`: 하루 행을 잠그는 `ON CONFLICT DO UPDATE`
 - `budget_run`의 `UPDATE (day)`: `SELECT ... FOR UPDATE`는 열 하나의 `UPDATE` 권한이 있어야 함. 코드는 값을 고치지 않음
+- `budget_notice`의 게시기 `UPDATE (sent_at)`: 보낸 시각을 적고, 보내는 동안 `FOR UPDATE SKIP LOCKED`로 잠금
 - `slot`의 워커 권한: `slot_acquire`는 부른 역할의 권한으로 돎
 
 `bot_runtime`은 표와 함수의 권한이 없음. bot-deploy [bot_runtime에서 옮기기](https://github.com/ai-workkit/bot-deploy/blob/main/docs/design/roles.md#bot_runtime에서-옮기기)의 역할 표대로 접속과 `USAGE`만 둠
@@ -56,7 +57,6 @@
 | `dispatcher block`, `unblock`, `cancel` | `bot_block`의 `INSERT`, `UPDATE (released_by, released_at)`, `bot_cancel`의 `INSERT` | 운영자 역할이 없음. 비상 접속을 씀 |
 | 전용 작업 큐 워커 | `slot_renew`의 `EXECUTE` | 역할 `bot_external_worker`가 없음 |
 | `budget.Daily.Clean` | `budget_run`의 `DELETE` | 부르는 프로세스가 없음 |
-| `budget.Daily.SendNotices` | `budget_notice`의 `SELECT`, `UPDATE (sent_at)` | 부르는 프로세스가 없음 |
 | `claim.Store` | `claim_object`의 `SELECT`, `INSERT`, `UPDATE`, `DELETE` | 부르는 프로세스가 없음 |
 | `inbox`의 `ontology` 소비자 | `inbox` `SELECT`, `inbox_cursor` `SELECT`, `UPDATE (last_id)` | runtime DB에 그 역할이 없음 |
 
@@ -70,5 +70,5 @@
 | 주지 않은 문장, 표 삭제, 스키마 변경, 다른 프로세스의 표 거부 | `TestRoles_Denied` |
 | 관문, 디스패처의 코드가 자기 역할로 동작 | `TestRoles_Gateway`, `TestRoles_Dispatcher` |
 | 워커의 코드 | `TestRoles_Worker`(`budget`) |
-| 게시기의 코드 | `TestOnce_OneClaims`, `TestPublishOutput_Postgres`(`publish`) |
+| 게시기의 코드 | `TestOnce_OneClaims`, `TestPublishOutput_Postgres`, `TestPostNotice_Postgres`(`publish`) |
 | 프로세스 실행 | `cmd/gateway`, `cmd/dispatcher`, `cmd/publisher`, `cmd/worker`, `tests/e2e`의 통합 테스트 |

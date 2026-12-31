@@ -8,6 +8,8 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
@@ -72,6 +74,68 @@ func TestRun_StartsAndStops(t *testing.T) {
 	if err := run(t.Context(), getenv(env), slog.New(slog.DiscardHandler), stop); err == nil || !strings.Contains(err.Error(), metricsAddress) {
 		t.Errorf("이미 쓰는 지표 주소: 오류 %v", err)
 	}
+}
+
+// 알림 방이 있으면 남은 예산 알림을 읽어 Slack으로 보낸다. 가짜 프록시가 연결을 거절해 Slack에는 닿지 않는다.
+func TestRun_SendsNotices(t *testing.T) {
+	testenv.Temporal(t)
+	db := testenv.Postgres(t, "../../migrations")
+	env := runSettings(t, db)
+	hosts := make(chan string, 16)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hosts <- r.Method + " " + r.Host
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer proxy.Close()
+	t.Setenv("HTTPS_PROXY", proxy.URL)
+	t.Setenv("NO_PROXY", "")
+	conn, err := pgx.Connect(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	if _, err := conn.Exec(t.Context(), "INSERT INTO budget_notice (bot_id, day, reason) VALUES ('work-bot', current_date, 'daily_runs')"); err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan any)
+	close(stop)
+	for want, room := range []string{"", "C0NOTICE"} { // 방이 없으면 보내지 않고, 있으면 한 번 보낸다
+		env[noticeRoom] = room
+		if err := run(t.Context(), getenv(env), slog.New(slog.DiscardHandler), stop); err != nil {
+			t.Fatal(err)
+		}
+		if len(hosts) != want {
+			t.Fatalf("알림 방 %q: 연결 %d번, 기대값 %d", room, len(hosts), want)
+		}
+	}
+	if got := <-hosts; got != "CONNECT slack.com:443" {
+		t.Errorf("연결 %s", got)
+	}
+	var sent bool
+	if err := conn.QueryRow(t.Context(), "SELECT sent_at IS NOT NULL FROM budget_notice").Scan(&sent); err != nil || sent {
+		t.Errorf("보내지 못한 알림을 보낸 것으로 적음: %v %v", sent, err)
+	}
+}
+
+// runSettings는 bot_publisher 역할로 db에 접속하는 설정이다.
+func runSettings(t *testing.T, db string) map[string]string {
+	t.Helper()
+	u, err := url.Parse(testenv.As(t, db, "bot_publisher"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	password, _ := u.User.Password()
+	for name, value := range map[string]string{
+		"PGHOST": u.Hostname(), "PGPORT": u.Port(), "PGUSER": u.User.Username(),
+		"PGDATABASE": strings.TrimPrefix(u.Path, "/"), "PGSSLMODE": "disable",
+	} {
+		t.Setenv(name, value)
+	}
+	env := settings(t)
+	env[temporalAddress], env[temporalNamespace] = os.Getenv("ITEST_TEMPORAL_ADDRESS"), "default"
+	env[codec.KeyringFileEnv] = file(t, `{"write":"a","keys":{"a":"`+base64.StdEncoding.EncodeToString(make([]byte, 32))+`"}}`)
+	env[databasePassword], env[metricsAddress] = file(t, password), "127.0.0.1:0"
+	return env
 }
 
 // SDK 지표를 내고, 멈추라는 신호를 받아도 보내던 게시의 활동은 끝내고 결과를 보낸다.

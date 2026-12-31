@@ -86,7 +86,7 @@ type events interface {
 	Read(ctx context.Context, after int64, limit int) (inbox.Page, error)
 }
 
-// Publisher는 게시 활동이다. ApprovalRoom을 뺀 공개 필드는 모두 필수다.
+// Publisher는 게시 활동이다. ApprovalRoom과 NoticeRoom을 뺀 공개 필드는 모두 필수다.
 type Publisher struct {
 	Index    *dispatch.Index
 	Inbox    events // *inbox.Store
@@ -98,6 +98,8 @@ type Publisher struct {
 	Allow func(ctx context.Context, botID string, approvers []string) error
 	// ApprovalRoom은 승인 카드를 올리는 방이다. 비면 카드를 올리지 못한다.
 	ApprovalRoom string
+	// NoticeRoom은 예산 알림을 올리는 방이다. 비면 알림을 올리지 못한다.
+	NoticeRoom string
 
 	now func() time.Time // nil이면 time.Now
 }

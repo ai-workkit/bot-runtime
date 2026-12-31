@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/ai-workkit/bot-runtime/codec"
 	"github.com/ai-workkit/bot-runtime/netout"
@@ -117,4 +121,34 @@ func TestSlackRoom(t *testing.T) {
 			t.Errorf("%q %s: %q %v", c.value, c.app, room, err)
 		}
 	}
+}
+
+// 하던 일은 멈추라는 신호를 받아도 끝낸다. 중간에 끊으면 올라간 알림을 보낸 것으로 적지 못해 다시 올린다.
+func TestRepeat(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var logs strings.Builder
+		var calls, finished int
+		stop := repeat(time.Minute, slog.New(slog.NewTextHandler(&logs, nil)), "시험", func(ctx context.Context) error {
+			calls++
+			time.Sleep(10 * time.Second)
+			if ctx.Err() == nil {
+				finished++
+			}
+			return errors.New("못 보냄")
+		})
+		time.Sleep(125 * time.Second) // 0, 60, 120초에 시작하고 셋째는 아직 도는 중이다
+		stop()
+		if calls != 3 || finished != 3 || strings.Count(logs.String(), "시험 실패") != 3 || !strings.Contains(logs.String(), "못 보냄") {
+			t.Errorf("부른 수 %d, 끝낸 수 %d, 로그 %s", calls, finished, logs.String())
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		stop := repeat(time.Hour, slog.New(slog.DiscardHandler), "시험", func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+		synctest.Wait()
+		stop()
+		if waited := time.Since(start); waited != stopTimeout {
+			t.Errorf("끝나지 않는 일을 %s 기다림", waited)
+		}
+	})
 }

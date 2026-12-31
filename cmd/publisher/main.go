@@ -19,6 +19,7 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
+	"github.com/ai-workkit/bot-runtime/budget"
 	"github.com/ai-workkit/bot-runtime/codec"
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/inbox"
@@ -38,6 +39,7 @@ const (
 	githubToken       = "PUBLISHER_GITHUB_TOKEN_FILE"
 	approvalKeys      = "PUBLISHER_APPROVAL_KEYS_FILE"
 	approvalRoom      = "PUBLISHER_APPROVAL_CHANNEL" // 선택. 승인 카드를 올릴 방
+	noticeRoom        = "PUBLISHER_NOTICE_CHANNEL"   // 선택. 예산 알림을 올릴 방
 	metricsAddress    = "PUBLISHER_METRICS_ADDRESS"  // 선택. 비우면 sdkmetrics.DefaultAddress
 )
 
@@ -61,6 +63,9 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 		return err
 	}
 	if p.ApprovalRoom, err = slackRoom(getenv, approvalRoom, p, "approval"); err != nil {
+		return err
+	}
+	if p.NoticeRoom, err = slackRoom(getenv, noticeRoom, p, "notify"); err != nil {
 		return err
 	}
 	password, err := readSecret(env[databasePassword])
@@ -102,10 +107,55 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 	defer c.Close()
 	w := worker.New(c, publish.TaskQueue, worker.Options{
 		DisableWorkflowWorker: true,
-		WorkerStopTimeout:     time.Minute, // 보내던 게시를 끝내고 기록한다
+		WorkerStopTimeout:     stopTimeout, // 보내던 게시를 끝내고 기록한다
 	})
 	p.Register(w)
+	if p.NoticeRoom == "" {
+		log.Warn("예산 알림을 올리지 않음. " + noticeRoom + "이 비어 있음")
+	} else {
+		// 알림만 읽는다. 실행과 호출을 세는 메서드에 필요한 단가와 상한은 넘기지 않는다.
+		daily, err := budget.OpenDaily(ctx, dsn, nil, nil)
+		if err != nil {
+			return err
+		}
+		defer daily.Close()
+		stop := repeat(noticeEvery, log, "예산 알림", func(ctx context.Context) error { return daily.SendNotices(ctx, p.PostNotice) })
+		defer stop()
+	}
 	return w.Run(interrupt)
+}
+
+// 측정값이 아닌 설계 값이다.
+const (
+	noticeEvery = time.Minute
+	stopTimeout = time.Minute // 멈추라는 신호를 받은 뒤 보내던 것을 끝낼 시간
+)
+
+// repeat는 work를 바로 한 번, 그 뒤 every마다 부른다. 돌려준 함수는 하던 work를 stopTimeout까지 기다리고 멈춘다.
+func repeat(every time.Duration, log *slog.Logger, what string, work func(context.Context) error) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	quit, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(every)
+		defer ticker.Stop()
+		for {
+			if err := work(ctx); err != nil {
+				log.Error(what+" 실패", "error", err.Error())
+			}
+			select {
+			case <-quit:
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return func() {
+		close(quit)
+		defer time.AfterFunc(stopTimeout, cancel).Stop()
+		<-done
+		cancel()
+	}
 }
 
 // offline은 파일과 환경 변수만으로 정할 수 있는 부분을 만든다.

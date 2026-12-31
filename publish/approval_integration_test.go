@@ -19,6 +19,8 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/budget"
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/event"
 	"github.com/ai-workkit/bot-runtime/inbox"
@@ -226,5 +228,50 @@ func TestPublishApproved_HeartbeatTemporal(t *testing.T) {
 	}
 	if n, claims := len(s.posts()), ledger.claims.Load(); n != 1 || claims != 2 {
 		t.Errorf("리뷰 %d개, 게시 기록 읽기 %d번", n, claims)
+	}
+}
+
+// 워커가 남긴 초과를 게시기의 역할로 읽어 한 번만 올린다.
+func TestPostNotice_Postgres(t *testing.T) {
+	db := testenv.Postgres(t, "../migrations")
+	limits := func(string) (botdef.Budget, error) { return botdef.Budget{MaxRunsPerDay: 1}, nil }
+	config := new(budget.Config)
+	counted, err := budget.OpenDaily(t.Context(), testenv.As(t, db, "bot_worker"), config, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer counted.Close()
+	if err := counted.Start(t.Context(), "answer-bot", "one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := counted.Start(t.Context(), "answer-bot", "two"); err == nil {
+		t.Fatal("상한을 넘은 실행을 시작함")
+	}
+	daily, err := budget.OpenDaily(t.Context(), testenv.As(t, db, "bot_publisher"), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer daily.Close()
+	var fail atomic.Bool
+	fail.Store(true)
+	slack := serve(t, func(w http.ResponseWriter, r request) {
+		if fail.Load() {
+			limited(w, r)
+			return
+		}
+		answerSlack(w, `{"ok":true,"channel":"C0NOTICE","ts":"1.000001"}`)
+	})
+	p := noticePublisher(t, slack)
+	if err := daily.SendNotices(t.Context(), p.PostNotice); err == nil {
+		t.Error("보내지 못한 알림에 오류가 없음")
+	}
+	fail.Store(false)
+	for range 2 {
+		if err := daily.SendNotices(t.Context(), p.PostNotice); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := slack.posts(); len(got) != 2 || !strings.Contains(got[1].body, "하루 실행 수 상한") {
+		t.Errorf("요청 %+v", got)
 	}
 }

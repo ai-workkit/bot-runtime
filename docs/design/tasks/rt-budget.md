@@ -10,7 +10,7 @@
 |---|---|
 | [에이전트 활동](rt-agent.md)과 처리기 활동에 연결 | 정해지지 않음 |
 | HTTP API를 띄우는 프로세스, 부르는 쪽의 신원 확인(Actions OIDC) | #41 |
-| 알림을 담당 팀에 보내는 게시기 | #28 |
+| 알림을 알림 방에 올리는 게시기 | #28. [계약](rt-publish.md#예산-알림) |
 | 상한을 넘은 봇의 자동 멈춤과 해제 | #46. [계약](rt-killswitch.md#하루-비용-상한-자동-멈춤) |
 | 역할의 `GRANT`, 설정 파일 배포 | bot-deploy |
 
@@ -129,7 +129,7 @@ err := daily.Call(ctx, t.BotID, t.TaskID, budget.Call{
 | 역할 | 권한 |
 |---|---|
 | 워커, API | `budget_day`, `budget_run`, `budget_call`의 `SELECT`, `INSERT`, `UPDATE`. `budget_notice`의 `SELECT`, `INSERT` |
-| `SendNotices`를 부르는 역할 | `budget_notice`의 `SELECT`, `UPDATE` |
+| `SendNotices`를 부르는 게시기 | `budget_notice`의 `SELECT`, `UPDATE (sent_at)` |
 | `Clean`을 부르는 역할 | `budget_run`의 `SELECT`, `DELETE` |
 
 ## 안전장치별 테스트
