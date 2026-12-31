@@ -2,7 +2,7 @@
 
 - 작업: `rt.gw-record.impl`(#13)
 - 앞 계약: [웹훅 관문](rt-github.md), [Jira](rt-jira.md), [Slack Socket Mode](rt-slack-socket.md), [Slack 버튼](rt-slack-interact.md), [event.v1과 inbox](rt-inbox.md), [bot-record의 span 계약](https://github.com/ai-workkit/bot-record/blob/main/docs/design/otel-span.md)
-- 코드: `gateway/telemetry/`(span), `gateway/daily/`(집계와 대사 입력), `migrations/0003_gateway_receipt.sql`, `cmd/gateway/record.go`(연결)
+- 코드: `gateway/telemetry/`(span과 지표), `gateway/daily/`(집계와 대사 입력), `migrations/0003_gateway_receipt.sql`, `cmd/gateway/record.go`(연결)
 
 ## 결과
 
@@ -76,6 +76,29 @@ SELECT source, sum(count) AS received,
   FROM gateway_receipt WHERE day = :day GROUP BY source;
 ```
 
+## 지표
+
+`GATEWAY_METRICS_ADDRESS`의 `/metrics`에 Prometheus 형식으로 냄. 이름, 이름표, 구간은 대시보드와 경보가 읽으므로 바꾸면 bot-deploy도 바꿔야 함
+
+| 이름 | 종류 | 이름표 | 뜻 |
+|---|---|---|---|
+| `bot_gateway_received_total` | counter | `source`, `result` | 받아서 끝낸 요청과 envelope 수. `result`는 [결과](#결과)의 값 |
+| `bot_gateway_ack_seconds` | histogram | `source` | 받은 때부터 성공으로 답할 때까지의 시간. 시작과 끝은 span과 같은 시각 |
+
+- `source`는 `slack`, `github`, `jira`. 봇은 관문이 아니라 디스패처가 정하므로 봇 이름표가 없음. Slack 앱, 사용자, 채널, 저장소는 넣지 않음
+- 시계열은 처음부터 0으로 냄. 없다가 1로 생기면 Prometheus의 `increase`가 그 한 건을 놓침
+- ack 시간에는 출처에 성공으로 답한 것만 넣음. `error`, `rejected_signature`, 웹훅의 `rejected_size`는 빠짐. 저장하지 않고 끝나는 거절을 섞으면 p99가 실제보다 짧게 보임. 기한을 넘긴 저장도 `error`라 빠지므로 p99는 `error` 수와 함께 봄
+- 구간(초): 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10. 3은 Slack, 10은 GitHub이 응답을 기다리는 시간. 나머지는 측정값이 아닌 설계 값
+- 프로세스마다 0부터 셈. 하루 수는 `gateway_receipt`를 씀
+- 주소를 비우면 열지 않음. 열지 못하면 관문이 시작하지 않음
+
+| 볼 것 | 식 |
+|---|---|
+| 출처별 수신 | `sum by (source) (rate(bot_gateway_received_total[5m]))` |
+| 중복 | `sum by (source) (rate(bot_gateway_received_total{result="duplicate"}[5m]))` |
+| 거절 | `sum by (source, result) (rate(bot_gateway_received_total{result=~"rejected_.*"}[5m]))` |
+| ack p99 | `histogram_quantile(0.99, sum by (source, le) (rate(bot_gateway_ack_seconds_bucket[5m])))` |
+
 ## 대사
 
 - `daily.Calls`가 bot-record `reconcile.CallCounter`. 출처마다 받은 수를 `gateway-<출처>`로 돌려줌
@@ -108,6 +131,9 @@ SELECT source, sum(count) AS received,
 | UTC 하루 경계 | `TestFlush_DayBoundary`, `TestReceipt_CountsOnReceivedDay`, `TestCalls_ReconcileInput` |
 | 코드와 표의 결과 목록 일치 | `TestResults_MatchMigration` |
 | 대사 불일치와 빈 날 | `TestCalls_ReconcileInput` |
+| 지표의 이름, 이름표, 구간 | `TestMetrics_Names` |
+| 결과마다 하나로 세고, 성공으로 답한 것만 ack 시간에 넣음 | `TestMetrics_CountsResultsAndAcks` |
+| 지표 주소를 열지 못하면 시작하지 않음 | `TestServeMetrics` |
 | 표가 없으면 시작하지 않음 | `TestRun_RequiresReceiptTable` |
 
 - `TestRun_RecordsReconcile`, `TestRun_RequiresReceiptTable`, `TestCalls_ReconcileInput`, `TestFlush_NeverDecreases`는 실제 Postgres를 쓰고 `make itest`가 실행
@@ -115,5 +141,6 @@ SELECT source, sum(count) AS received,
 ## 남은 것
 
 - 하루 한 번 대사를 돌리는 프로세스의 배포. 기대 목록과 대사 명령은 [실행 기록](rt-record.md#대사)에 있음
-- Slack 재연결 횟수는 로그에만 있음. 지표를 내보내는 경로가 없음
+- Slack 재연결 횟수는 로그에만 있음
+- 지표를 모으는 설정과 대시보드. bot-deploy의 Prometheus가 관문의 포트를 읽어야 함
 - 지난 `gateway_receipt` 행의 삭제. 관문 프로세스 하나가 하루에 만드는 행은 많아야 24개

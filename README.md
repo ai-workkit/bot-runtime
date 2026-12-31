@@ -80,7 +80,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
 | `internal/signedhttp/` | 승인 게이트와 온톨로지에 요청을 보내는 클라이언트 | 있음. 관문, 게시기, 디스패처가 씀 |
-| `internal/sdkmetrics/` | 워커, 디스패처, 게시기의 Temporal SDK 지표를 `/metrics`로 내기 | 있음 |
+| `internal/sdkmetrics/`, `internal/metricsserver/` | 워커, 디스패처, 게시기의 Temporal SDK 지표와 관문의 지표([계약](docs/design/tasks/rt-gw-record.md#지표))를 `/metrics`로 내기 | 있음 |
 | `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
 
 ## 관문
@@ -92,6 +92,7 @@ Slack은 앱마다 Socket Mode 연결을 하나 열어 받고, 이벤트를 inbo
 | 환경 변수 | 값 |
 |---|---|
 | `GATEWAY_LISTEN` | 받을 주소. 기본값 `127.0.0.1:8080` |
+| `GATEWAY_METRICS_ADDRESS` | Prometheus 지표를 낼 주소. 예: `0.0.0.0:9090`. 비면 열지 않음. 웹훅 주소와 달라야 함([지표](docs/design/tasks/rt-gw-record.md#지표)) |
 | `GATEWAY_DATABASE_PASSWORD_FILE` | DB 비밀번호 파일 |
 | `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, `PGSSLMODE` | 나머지 DB 접속 정보. 운영의 `PGSSLMODE`는 `verify-full` |
 | `GATEWAY_GITHUB_SECRET_FILE` | GitHub 웹훅 비밀값 파일 |

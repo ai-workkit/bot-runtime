@@ -3,8 +3,6 @@ package sdkmetrics
 
 import (
 	"log/slog"
-	"net"
-	"net/http"
 	"time"
 
 	prom "github.com/prometheus/client_golang/prometheus"
@@ -12,6 +10,8 @@ import (
 	"github.com/uber-go/tally/v4/prometheus"
 	"go.temporal.io/sdk/client"
 	sdktally "go.temporal.io/sdk/contrib/tally"
+
+	"github.com/ai-workkit/bot-runtime/internal/metricsserver"
 )
 
 // DefaultAddress는 bot-deploy의 Prometheus가 모으는 포트다.
@@ -20,10 +20,6 @@ const DefaultAddress = "0.0.0.0:9090"
 // Serve는 SDK 지표를 address의 /metrics에 낸다. 주소를 열지 못하면 오류다.
 // 이름과 라벨은 bot-deploy docs/design/temporal.md 「워커가 맞출 것」을 따른다. 경보와 대시보드가 이 이름을 읽는다.
 func Serve(address string) (metrics client.MetricsHandler, stop func(), err error) {
-	listener, err := net.Listen("tcp", address)
-	if err != nil {
-		return nil, nil, err
-	}
 	reporter := prometheus.NewReporter(prometheus.Options{
 		Registerer:       prom.NewRegistry(),
 		DefaultTimerType: prometheus.HistogramTimerType,
@@ -37,19 +33,13 @@ func Serve(address string) (metrics client.MetricsHandler, stop func(), err erro
 		CachedReporter: reporter, Separator: prometheus.DefaultSeparator, SanitizeOptions: &sanitize,
 	}, time.Second)
 
-	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", reporter.HTTPHandler())
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if err := server.Serve(listener); err != http.ErrServerClosed {
-			slog.Error("지표 서버가 멈춤", "err", err)
-		}
-	}()
-	return sdktally.NewMetricsHandler(sdktally.NewPrometheusNamingScope(scope)), func() {
-		_ = server.Close()
+	stopServer, err := metricsserver.Serve(address, reporter.HTTPHandler())
+	if err != nil {
 		_ = closer.Close()
-		<-done
+		return nil, nil, err
+	}
+	return sdktally.NewMetricsHandler(sdktally.NewPrometheusNamingScope(scope)), func() {
+		stopServer()
+		_ = closer.Close()
 	}, nil
 }
