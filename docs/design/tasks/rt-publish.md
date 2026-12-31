@@ -131,6 +131,12 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 - 방을 비우면 올리지 않고 시작할 때 경고를 남김. 나중에 방을 정하면 쌓인 알림이 모두 올라감. 지난 알림이 필요 없으면 먼저 `UPDATE budget_notice SET sent_at = now() WHERE sent_at IS NULL`
 - 1분은 설계 값이고 측정값이 아님
 
+## 버튼의 결과
+
+관문이 `button_reply`에 넣은 승인 버튼의 결과를 1초마다 읽어 누른 사람에게 보냄. 규칙과 주소 확인은 [버튼 계약](rt-slack-interact.md#누른-사람에게-보이는-결과)
+
+- 봇의 게시가 아니라 `publication`과 글 검사를 거치지 않음. 글은 코드에 적은 것뿐
+
 ## 리뷰 id의 기록
 
 `publish.approved`가 실행 기록에 더하는 속성. ontology의 `review_of_pr` 규칙은 이 id와 제안으로 `dismiss_review_comment`의 리뷰를 확인함
@@ -207,6 +213,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | `publication` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
 | `inbox`, `bot_block` | `SELECT` |
 | `budget_notice` | `SELECT`, `UPDATE (sent_at)` |
+| `button_reply` | `SELECT`, `DELETE` |
 | Slack 봇 토큰 | `chat:write` |
 | GitHub 토큰 | 이슈와 PR의 쓰기 |
 
@@ -239,7 +246,6 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 - `publish.card`와 `publish.approved`를 부르는 흐름(#29)
 - 카드에 적힌 요청자가 접수한 값과 같은지 확인하는 일. 제안을 읽는 온톨로지 API는 승인 게이트만 부를 수 있음
 - 온톨로지 `Execution` 객체. ontology에 실행 기록을 받는 API가 없어 `bot.external_ref`가 `Execution.external_ref`로 옮겨지지 않음. 그때까지 `review_of_pr`은 모든 제안을 거부함
-- 버튼 거부 이유를 `response_url`로 보여 주는 일
 - 워커가 예약 시각을 꾸미면 새 `task_id`가 되어 예약의 방에 한 번 더 올릴 수 있음. 방은 바뀌지 않음
 - `head_sha`가 PR의 지금 head인지는 서명 전에만 확인함. 서명 뒤 새 커밋이 올라오면 리뷰는 승인한 커밋에 달림
 - `dismiss_review_comment` 실행. `registry/actions.json`에는 있고 게시기에는 없음

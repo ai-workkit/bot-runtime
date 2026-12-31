@@ -138,7 +138,7 @@ func TestRun_SlackButtons(t *testing.T) {
 	press := func(envelope, action, ack string, want int) {
 		t.Helper()
 		c.Send(t, fmt.Sprintf(`{"type":"interactive","envelope_id":%q,"payload":{"type":"block_actions","api_app_id":"A0EXAMPLE",`+
-			`"team":{"id":"T0"},"user":{"id":"U0CLICK"},"actions":[{"action_id":%q,"value":"%s:prop-0001","action_ts":"1800000000.000100"}]}}`,
+			`"team":{"id":"T0"},"user":{"id":"U0CLICK"},"response_url":"https://hooks.slack.com/actions/T0/1/abc","actions":[{"action_id":%q,"value":"%s:prop-0001","action_ts":"1800000000.000100"}]}}`,
 			envelope, action, strings.Repeat("ab", 32)))
 		if got := c.Ack(4 * time.Second); got != ack {
 			t.Errorf("%s: ack %q, 기대값 %q", envelope, got, ack)
@@ -155,6 +155,21 @@ func TestRun_SlackButtons(t *testing.T) {
 		if got := <-clicks; got.UserID != "U0CLICK" || got.ProposalID != "prop-0001" {
 			t.Errorf("게이트가 받은 클릭 %+v", got)
 		}
+	}
+	// 결과는 ack 뒤에 넣는다.
+	var saved string
+	for range 50 {
+		if err := db.QueryRow(t.Context(), `SELECT coalesce(string_agg(outcome || code || approvals || required || response_url, ' ' ORDER BY id), '')
+			FROM button_reply`).Scan(&saved); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(saved, " ") {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if want := "00https://hooks.slack.com/actions/T0/1/abc recorded12https://hooks.slack.com/actions/T0/1/abc"; saved != want {
+		t.Errorf("게시기에 넘긴 결과 %q, 기대값 %q", saved, want)
 	}
 	press("e-unknown", "deploy_now", "", 0)
 	press("e-adopt", "adopt", "e-adopt", 1)

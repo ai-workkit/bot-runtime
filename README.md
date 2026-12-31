@@ -74,7 +74,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `runrecord/`, `cmd/reconcile-expect/` | 실행마다 `record.Run` 기록, 정의 목록에서 대사 기대 목록 만들기와 하루치 대사([계약](docs/design/tasks/rt-record.md)) | 있음. 대사를 하루 한 번 돌리는 프로세스는 계획 |
 | `tests/e2e/`, `.github/workflows/probe-image.yml` | 이벤트에서 실행 기록까지의 통합 테스트, 배포한 스택에 예제 이벤트 1건을 보내는 [확인 이미지](docs/design/tasks/rt-record.md#스모크-확인-이미지) | 있음. bot-deploy 스모크 연결은 계획 |
 | `cmd/worker/` | 큐 하나를 받는 워커. `WORKER_MODE=workflow`면 `task.v1` 워크플로, 아니면 `agent` 큐는 에이전트 활동, `record` 큐는 실행 기록, 나머지는 처리기와 선언형 활동([워커](#워커)) | 있음 |
-| `publish/`, `cmd/publisher/` | 출력 검사, Slack 글·GitHub 댓글, 승인 카드와 승인된 리뷰의 게시([계약](docs/design/tasks/rt-publish.md), [게시기](#게시기)) | 있음. 승인 카드와 승인된 리뷰를 부르는 흐름은 계획 |
+| `publish/`, `cmd/publisher/` | 출력 검사, Slack 글·GitHub 댓글, 승인 카드와 승인된 리뷰의 게시, 예산 알림과 버튼 결과([계약](docs/design/tasks/rt-publish.md), [게시기](#게시기)) | 있음. 승인 카드와 승인된 리뷰를 부르는 흐름은 계획 |
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
 | `internal/sdkmetrics/` | 워커, 디스패처, 게시기의 Temporal SDK 지표를 `/metrics`로 내기 | 있음 |
@@ -84,7 +84,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 
 `POST /webhooks/github`와 `POST /webhooks/jira`로 받은 웹훅의 서명과 허용 목록을 확인하고 inbox에 커밋한 뒤에만 성공으로 답한다. GitHub은 202, Jira는 200이다. 나머지 응답 코드는 [GitHub](docs/design/tasks/rt-github.md#처리-순서)과 [Jira](docs/design/tasks/rt-jira.md#응답) 계약에 있다.
 
-Slack은 앱마다 Socket Mode 연결을 하나 열어 받고, 이벤트를 inbox에 커밋한 뒤에만 ack한다. 연결과 재연결 규칙은 [계약](docs/design/tasks/rt-slack-socket.md)에 있다. 승인 버튼은 bot-approval의 승인 게이트로 넘기고 기록 버튼은 inbox에 넣는다. 승인이 반영되지 않았거나 모르는 버튼이면 ack하지 않아 누른 사람에게 Slack의 오류가 보인다([버튼 계약](docs/design/tasks/rt-slack-interact.md)).
+Slack은 앱마다 Socket Mode 연결을 하나 열어 받고, 이벤트를 inbox에 커밋한 뒤에만 ack한다. 연결과 재연결 규칙은 [계약](docs/design/tasks/rt-slack-socket.md)에 있다. 승인 버튼은 bot-approval의 승인 게이트로 넘기고 기록 버튼은 inbox에 넣는다. 승인이 반영되지 않았거나 모르는 버튼이면 ack하지 않아 누른 사람에게 Slack의 오류가 보인다. 승인 진행 수나 거부 이유는 게시기가 누른 사람에게만 보이는 글로 보낸다([버튼 계약](docs/design/tasks/rt-slack-interact.md)).
 
 | 환경 변수 | 값 |
 |---|---|
@@ -308,7 +308,7 @@ go run ./cmd/worker
 | `PUBLISHER_APPROVAL_CHANNEL` | 선택. 승인 카드를 올릴 방의 id. 있으면 `approval` 앱의 토큰도 있어야 시작한다. 비면 카드를 올리지 못한다 |
 | `PUBLISHER_NOTICE_CHANNEL` | 선택. [예산 알림](docs/design/tasks/rt-publish.md#예산-알림)을 올릴 방의 id. 있으면 `notify` 앱의 토큰도 있어야 시작한다. 비면 알림을 올리지 않는다 |
 | `PUBLISHER_METRICS_ADDRESS` | 선택. [SDK 지표](docs/design/tasks/rt-queues.md#큐-대기-시간)를 `/metrics`로 낼 주소. 기본 `0.0.0.0:9090`. 열지 못하면 시작하지 않는다 |
-| `EGRESS_ALLOW` | `slack.com,api.github.com`이 있어야 시작한다 |
+| `EGRESS_ALLOW` | `slack.com,api.github.com,hooks.slack.com`이 있어야 시작한다 |
 | `HTTPS_PROXY`, `NO_PROXY` | 관문과 같음 |
 
 - 멈추라는 신호를 받으면 보내던 게시를 1분까지 끝내고 기록한다. 보내던 알림도 1분까지 기다린다
@@ -476,7 +476,8 @@ make itest
 - 못 함: 실제 GitHub 웹훅과 `ping` 수신, 실제 전송 기록의 재생, 경계 프록시를 거친 수신
 - 확인: 가짜 Socket Mode 서버에서 저장 전 ack 금지, 2초 기한, 토큰과 `ticket`의 로그 노출, 연결 교체를 하나씩 깨면 테스트가 실패. 실제 Postgres에서 재전송이 한 행이고 DB가 멈추면 ack하지 않음
 - 확인: 가짜 Socket Mode 서버에서 모르는 버튼 거부, 승인 게이트의 거부·실패·시간 초과 때 ack 금지를 하나씩 빼면 테스트가 실패. 실제 Postgres에서 승인 버튼은 inbox에 남지 않고 기록 버튼은 다시 와도 한 행
-- 못 함: 실제 Slack 앱에서 버튼을 눌렀을 때의 오류 표시와 재전송(ai-workkit/bot-runtime#6), 거부 이유를 `response_url`로 보여 주는 일(ai-workkit/bot-runtime#28)
+- 확인: 승인 버튼의 결과를 관문 역할로 넣고 게시기 역할로 읽어 한 번만 보내고 지움. 게시기는 `hooks.slack.com`에만 연결. 주소 검사와 권한을 하나씩 빼면 테스트가 실패
+- 못 함: 실제 Slack 앱에서 버튼을 눌렀을 때의 오류 표시와 재전송(ai-workkit/bot-runtime#6), 실제 `response_url`에 보낸 글
 - 못 함: 실제 Slack 앱의 Socket Mode 연결, 재전송, 연결 갱신. Slack 앱이 없음(ai-workkit/bot-runtime#6)
 - 확인: 수신 span에 본문·토큰 없음, 결과의 합과 받은 수와 span 수의 일치, 내보내기가 멈췄을 때의 응답. 관련 코드를 하나씩 빼면 테스트가 실패. 실제 Postgres와 가짜 OTLP 수신기에서 bot-record `reconcile`의 불일치 0건
 - 못 함: 실제 Collector와 Langfuse로 보낸 관문 span의 대사, 하루 한 번 돌리는 대사 프로세스

@@ -37,6 +37,7 @@ type conn struct {
 	log      *slog.Logger
 
 	interactive Interactive
+	replies     Replies
 }
 
 type envelope struct {

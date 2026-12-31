@@ -26,6 +26,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/internal/sdkmetrics"
 	"github.com/ai-workkit/bot-runtime/netout"
 	"github.com/ai-workkit/bot-runtime/publish"
+	"github.com/ai-workkit/bot-runtime/publish/reply"
 )
 
 // 환경 변수. _FILE과 _FILES는 비밀값이나 설정 파일의 경로다.
@@ -58,7 +59,7 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 	if err != nil {
 		return err
 	}
-	p, err := offline(env)
+	p, replier, err := offline(env)
 	if err != nil {
 		return err
 	}
@@ -122,12 +123,20 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 		stop := repeat(noticeEvery, log, "예산 알림", func(ctx context.Context) error { return daily.SendNotices(ctx, p.PostNotice) })
 		defer stop()
 	}
+	replies, err := reply.Open(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer replies.Close()
+	stop := repeat(replyEvery, log, "버튼 결과 보내기", func(ctx context.Context) error { return replies.Send(ctx, replier.Post) })
+	defer stop()
 	return w.Run(interrupt)
 }
 
 // 측정값이 아닌 설계 값이다.
 const (
 	noticeEvery = time.Minute
+	replyEvery  = time.Second // 누른 사람이 기다린다
 	stopTimeout = time.Minute // 멈추라는 신호를 받은 뒤 보내던 것을 끝낼 시간
 )
 
@@ -159,30 +168,30 @@ func repeat(every time.Duration, log *slog.Logger, what string, work func(contex
 }
 
 // offline은 파일과 환경 변수만으로 정할 수 있는 부분을 만든다.
-func offline(env map[string]string) (*publish.Publisher, error) {
+func offline(env map[string]string) (*publish.Publisher, *publish.Replier, error) {
 	defs, err := dispatch.OpenDefinitions(env[botsDir], env[settingsFile])
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	keysJSON, err := os.ReadFile(env[approvalKeys])
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var keys map[string]string
 	if err := json.Unmarshal(keysJSON, &keys); err != nil {
-		return nil, fmt.Errorf("%s: %w", approvalKeys, err)
+		return nil, nil, fmt.Errorf("%s: %w", approvalKeys, err)
 	}
 	verifier, err := publish.NewVerifier(keys)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", approvalKeys, err)
+		return nil, nil, fmt.Errorf("%s: %w", approvalKeys, err)
 	}
-	external, err := netout.New(publish.SlackURL, publish.GitHubURL)
+	external, err := netout.New(publish.SlackURL, publish.GitHubURL, reply.BaseURL)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	github, err := tokenFile(env[githubToken], "")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	p := &publish.Publisher{
 		Index: defs.Index(), Verifier: verifier,
@@ -191,15 +200,15 @@ func offline(env map[string]string) (*publish.Publisher, error) {
 	for item := range strings.SplitSeq(env[slackTokens], ",") {
 		app, path, ok := strings.Cut(strings.TrimSpace(item), "=")
 		if !ok || p.Slack[app] != nil || app != "chat" && app != "approval" && app != "notify" {
-			return nil, fmt.Errorf("%s: %q는 <chat|approval|notify>=<파일> 형식이고 앱마다 하나여야 함", slackTokens, item)
+			return nil, nil, fmt.Errorf("%s: %q는 <chat|approval|notify>=<파일> 형식이고 앱마다 하나여야 함", slackTokens, item)
 		}
 		token, err := tokenFile(path, "xoxb-")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		p.Slack[app] = publish.NewSlack(token, external)
 	}
-	return p, nil
+	return p, publish.NewReplier(external), nil
 }
 
 var roomRE = regexp.MustCompile(`^[CG][A-Z0-9]{1,31}$`)
