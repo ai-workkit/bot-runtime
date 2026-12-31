@@ -48,5 +48,5 @@ macOS arm64, PostgreSQL 18, Temporal 개발 서버 1.32.3. Temporal 중단은 �
 - Postgres 주 노드 전환. DB가 멈췄을 때 관문이 ack하지 않는 것은 `cmd/gateway`의 통합 테스트가 본다
 - 1시간 넘는 Temporal 중단. 작업의 `deadline`은 받은 시각에 1시간과 정의의 `timeout`을 더한 값이라, 그보다 오래 멈추면 그동안 받은 이벤트는 시간 초과로 끝난다
 - 게시기의 강제 종료. 보내는 중에 죽으면 올라갔는지 알 수 없어 다시 보내지 않는다(`publish_unknown`)
-- 기록 워커의 강제 종료. 대기열에 있던 기록이 사라지는 것을 확인했고 고치지 않았다. 활동 `runrecord.write`는 span을 메모리의 대기열에 넣으면 성공으로 끝난다
+- 기록 워커의 강제 종료. `cmd/worker`의 통합 테스트 `TestRecordWorker_KilledKeepsRecords`가 본다
 - 실행당 토큰 상한이 작은 봇. 워커가 모델을 부르다 죽으면 예약한 토큰을 모두 쓴 것으로 센다. `max_tokens_per_run`이 30000인 정의에서는 다시 부른 활동이 `budget_exceeded`로 끝나 답이 올라가지 않는 것을 확인했고 고치지 않았다. 이 테스트의 정의는 100000이다
