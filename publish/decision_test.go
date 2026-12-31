@@ -18,8 +18,13 @@ import (
 	"github.com/ai-workkit/bot-runtime/internal/signedhttp"
 )
 
-// decisions는 status와 body로 답하는 가짜 온톨로지를 읽는 활동이다.
+// decisions는 제안 p-1의 상태를 물으면 status와 body로 답하는 가짜 온톨로지를 읽는다.
 func decisions(t *testing.T, status int, body string) *Decisions {
+	t.Helper()
+	return decisionsOf(t, "p-1", status, body)
+}
+
+func decisionsOf(t *testing.T, id string, status int, body string) *Decisions {
 	t.Helper()
 	key, err := reqauth.ParseKey(strings.Repeat("0b", 32))
 	if err != nil {
@@ -28,7 +33,7 @@ func decisions(t *testing.T, status int, body string) *Decisions {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, err := io.ReadAll(r.Body)
 		caller, denied := reqauth.Verify(map[string][]reqauth.Key{"bot-runtime": {key}}, r, data, time.Now())
-		if got := r.Method + " " + r.URL.Path; err != nil || denied != nil || caller != "bot-runtime" || len(data) != 0 || got != "GET /v1/proposals/p-1/status" {
+		if got := r.Method + " " + r.URL.Path; err != nil || denied != nil || caller != "bot-runtime" || len(data) != 0 || got != "GET /v1/proposals/"+id+"/status" {
 			t.Errorf("요청 %s, 호출자 %q, 본문 %d바이트, %v %v", got, caller, len(data), err, denied)
 		}
 		w.WriteHeader(status)

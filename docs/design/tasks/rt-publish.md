@@ -184,12 +184,15 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 - 디스패처가 온톨로지에서 받은 `message`와 자기가 낸 제안의 내용(액션, 버전, 대상, 인자, 이유, 묶인 커밋, 첨부의 해시)을 [제출 결과](rt-propose.md#결과)에 담고, 워크플로가 그대로 넘김
 - 게시기는 `message`를 믿지 않음. 제안의 내용과 bot-approval에 고정된 액션 정의로 카드를 다시 만들어 글자 하나라도 다르면 `card` 거부
   - 버튼 값의 카드 해시는 화면에 보인 내용의 해시가 됨. 워커가 다른 제안의 버튼을 붙이면 게시기가 거부하고, 제안의 내용을 통째로 꾸미면 게이트가 `card_mismatch`로 거부함
-- 카드 해시에 들지 않는 요청자, 필요한 승인 수, 기한은 `message`의 값을 형식만 보고 씀. 게이트는 이 값을 읽지 않고 접수 때 저장한 값으로 판단함
+- 카드 해시에 들지 않는 요청자는 온톨로지의 제안 상태 API가 준 `on_behalf_of`(빈 글자면 `requested_by`)와 견줌. 다르거나 제안한 봇이 작업의 봇이 아니면 `card` 거부. 작업의 요청자는 `slack:<팀>/<사용자>`라 카드의 `person:<id>`와 바로 견줄 수 없음
+  - 모르는 제안이거나 온톨로지가 두 값을 주지 않으면 `card` 거부. 확인하지 못한 요청자를 승인자에게 보이지 않음. 온톨로지가 잠시 답하지 못하면 다시 시도함
+  - 배포 순서: 두 값을 주는 온톨로지를 먼저, 게시기를 나중에. 거꾸로 하거나 온톨로지만 되돌리면 승인 카드가 올라가지 않고, 접수된 제안은 기한까지 기다리다 실패함
+- 필요한 승인 수와 기한은 `message`의 값을 형식만 보고 씀. 게이트는 카드의 요청자, 승인 수, 기한을 읽지 않고 접수 때 저장한 값으로 판단함
 - 작업은 다른 활동처럼 inbox의 이벤트나 예약에서 다시 확인하고, 액션은 봇의 켜진 정의의 `actions`에 있어야 함
 - 카드의 글에서 비밀값과 인코딩된 긴 문자열을 찾으면 거부. 카드는 고칠 수 없어 지우고 올리지 않음
 - 무승인 동작 권한을 회수한 봇의 카드는 올리지 않음. 카드 게시에는 사람의 승인이 없음
 - 제안마다 한 번. 키는 `card:<proposal_id>`
-- 방이나 `approval` 앱의 토큰이 설정에 없으면 `publish_refused`. 다른 앱이나 작업의 방으로 올리지 않음
+- 방, `approval` 앱의 토큰, 온톨로지가 설정에 없으면 `publish_refused`. 다른 앱이나 작업의 방으로 올리지 않음
 
 ## 예산 알림
 
@@ -296,7 +299,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND r
 | `publish_readback` | 올린 리뷰가 보낸 것과 다름 | 안 함 |
 | `publish_unconfirmed` | 리뷰를 올렸지만 다시 읽지 못함. 문구에 리뷰 id가 있음 | 실패에 따라 다름 |
 | `publish_unrecorded` | 리뷰를 올렸지만 온톨로지에 결과를 남기지 못함. 문구에 리뷰 id가 있음 | 연결 실패, 5xx, 429만 함 |
-| `publish_unavailable` | 게시 전의 DB나 GitHub 읽기 실패 | 함 |
+| `publish_unavailable` | 게시 전의 DB, GitHub, 온톨로지 읽기 실패 | 함 |
 
 `publish.decision`의 종류
 
@@ -353,6 +356,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND r
 | 길이 상한 | `TestCheck_Length` |
 | 미리보기 끄기 | `TestSlack_Request` |
 | 승인 카드가 제안의 내용과 같음 | `TestPublishCard_Forged`, `TestCardDefinitions_Registered` |
+| 승인 카드의 요청자와 제안한 봇이 접수된 제안과 같음. 확인하지 못하면 올리지 않음 | `TestPublishCard_Requester`, `TestPublishCard_RequesterBot`, `TestPublishCard_RequesterUnavailable` |
 | 승인 카드의 앱, 방, 봇의 액션, 비밀값, 제안마다 한 번 | `TestPublishCard`, `TestPublishCard_Refuses`, `TestSlackRoom`(`cmd/publisher`) |
 | 예산 알림의 앱, 방, 글의 형식, 실패한 알림을 다시 보냄 | `TestPostNotice`, `TestPostNotice_Refuses`, `TestPostNotice_Postgres`(통합), `TestRun_SendsNotices`(통합, `cmd/publisher`) |
 | 멈출 때 보내던 알림을 끝냄 | `TestRepeat`(`cmd/publisher`) |
@@ -381,7 +385,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND r
 
 - 도구를 쓰는 에이전트와 처리기의 답을 방에 올리는 일. 에이전트는 bot-guard 프록시가 부른 도구와 객체를 워커에 알려 줘야 하고, 처리기는 런타임이 주는 도구 클라이언트가 있어야 함
 - 등록부의 도구를 거치지 않고 읽은 글. 샌드박스 정책이 열어 준 파일과 도메인, 처리기가 자기 클라이언트로 읽고 출처를 적지 않은 글은 게시기가 알지 못함
-- 카드에 적힌 요청자가 접수한 값과 같은지 확인하는 일. 제안을 읽는 온톨로지 API는 승인 게이트만 부를 수 있음
+- 카드에 적힌 필요한 승인 수와 기한이 접수한 값과 같은지 확인하는 일
 - 실제 온톨로지에 실행 결과를 남기는 일은 확인하지 못함. 온톨로지가 `post_review_comment` 제안을 아직 접수하지 않아(`gate:bound_sha_unsupported`) 남길 제안이 없음
 - 워커가 예약 시각을 꾸미면 새 `task_id`가 되어 예약의 방에 한 번 더 올릴 수 있음. 방은 바뀌지 않음
 - `head_sha`가 PR의 지금 head인지는 서명 전에만 확인함. 서명 뒤 새 커밋이 올라오면 리뷰는 승인한 커밋에 달림

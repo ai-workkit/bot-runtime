@@ -103,12 +103,13 @@ SELECT slot_renew('<holder>', interval '60 seconds')
 
 | 종류 | 뜻 | 재시도 | `bot.execution_status` |
 |---|---|---|---|
-| `external_task` | 다른 봇의 작업, `body_ref` 본문, `task.v1` 위반 | 안 함 | `failure` |
+| `external_task` | 다른 봇의 작업, `body_ref` 본문, `task.v1` 위반, 워커가 실행할 수 없는 작업 | 안 함 | `failure` |
 | `external_timeout` | `timeout`이나 `deadline`을 넘김 | 안 함 | `timeout` |
 | `external_output` | 만든 결과가 `output.v1`에 맞지 않음 | 안 함 | `failure` |
 | `external_error` | 브라우저가 시작하지 않는 등 그 밖의 오류 | 함 | `failure` |
 | `slot_lost` | 자리를 잃음 | 안 함. `WithSlot`이 다시 부름 | 기록하지 않음 |
 
+- ui-qa 워커는 GitHub 이벤트로 온 작업을 `external_task`로 거부함. 워커에 든 코드만 실행해 결과를 PR에 답하면 그 PR의 코드를 검사한 것으로 읽힘. 골든 벡터의 `PR 이벤트`는 언어가 달라도 같은 작업에서 같은 출력과 기록을 만드는지 보는 사례로 남김
 - 실패와 시간 초과는 결과로 돌려주지 않고 이 오류로 알림. 기록은 런타임이 종류를 보고 남김
 - `ApplicationFailure.nonRetryable(문구, 종류)`, `ApplicationFailure.retryable(문구, 종류)`로 만듦
 - 종류는 평문으로 저장되고 문구와 스택은 `encodeCommonAttributes: true`일 때 암호화됨

@@ -101,7 +101,8 @@ func (p *Publisher) decide(ctx context.Context, w Waiting) (Decision, error) {
 	if p.Decisions == nil {
 		return Decision{}, undecidable(ErrTypeNoOntology, "게시기에 온톨로지 설정이 없어 제안의 상태를 읽을 수 없음")
 	}
-	got, err := p.Decisions.status(ctx, w.ProposalID)
+	state, err := p.Decisions.status(ctx, w.ProposalID)
+	got := state.Decision
 	switch {
 	case err != nil:
 		return Decision{}, err
@@ -144,23 +145,32 @@ func undecidable(kind, format string, args ...any) error {
 	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), kind, nil)
 }
 
+// proposalState는 온톨로지가 답한 제안이다. 요청자를 주지 않는 온톨로지면 RequestedBy와 OnBehalfOf가 nil이다.
+type proposalState struct {
+	Decision
+	RequestedBy *string // 제안한 봇(bot:<id>)
+	OnBehalfOf  *string // 봇에게 요청한 사람(person:<id>). 없으면 빈 글자
+}
+
 // status는 지금 상태를 읽는다. 읽지 못하거나 모르는 값이면 오류다.
-func (d *Decisions) status(ctx context.Context, id string) (Decision, error) {
+func (d *Decisions) status(ctx context.Context, id string) (proposalState, error) {
 	if !proposalIDRE.MatchString(id) { // 요청 경로에 들어간다
-		return Decision{}, undecidable(ErrTypeStatusRefused, "제안 id의 형식이 틀림")
+		return proposalState{}, undecidable(ErrTypeStatusRefused, "제안 id의 형식이 틀림")
 	}
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 	code, data, err := d.client.At(id + "/status").Get(ctx)
 	if err != nil {
-		return Decision{}, temporal.NewApplicationErrorWithCause("온톨로지 제안 상태 API 호출", ErrTypeStatus, err)
+		return proposalState{}, temporal.NewApplicationErrorWithCause("온톨로지 제안 상태 API 호출", ErrTypeStatus, err)
 	}
 	var answer struct {
-		Code       string    `json:"code"`
-		ProposalID string    `json:"proposal_id"`
-		Status     string    `json:"status"`
-		Refusal    string    `json:"refusal"`
-		Execution  *struct{} `json:"execution"`
+		Code        string    `json:"code"`
+		ProposalID  string    `json:"proposal_id"`
+		Status      string    `json:"status"`
+		Refusal     string    `json:"refusal"`
+		RequestedBy *string   `json:"requested_by"`
+		OnBehalfOf  *string   `json:"on_behalf_of"`
+		Execution   *struct{} `json:"execution"`
 	}
 	unread := json.Unmarshal(data, &answer)
 	if !refusalRE.MatchString(answer.Code) {
@@ -168,14 +178,17 @@ func (d *Decisions) status(ctx context.Context, id string) (Decision, error) {
 	}
 	switch {
 	case code >= 500 || code == http.StatusTooManyRequests || code == http.StatusRequestTimeout:
-		return Decision{}, temporal.NewApplicationError(fmt.Sprintf("온톨로지 제안 상태 API 응답 HTTP %d: code %q", code, answer.Code), ErrTypeStatus)
+		return proposalState{}, temporal.NewApplicationError(fmt.Sprintf("온톨로지 제안 상태 API 응답 HTTP %d: code %q", code, answer.Code), ErrTypeStatus)
 	case code != http.StatusOK:
-		return Decision{}, undecidable(ErrTypeStatusRefused, "온톨로지 제안 상태 API 응답 HTTP %d: code %q", code, answer.Code)
+		return proposalState{}, undecidable(ErrTypeStatusRefused, "온톨로지 제안 상태 API 응답 HTTP %d: code %q", code, answer.Code)
 	case unread != nil || answer.ProposalID != id || !slices.Contains(statuses, answer.Status):
-		return Decision{}, undecidable(ErrTypeStatusAnswer, "제안 %s의 상태를 읽을 수 없음", id)
+		return proposalState{}, undecidable(ErrTypeStatusAnswer, "제안 %s의 상태를 읽을 수 없음", id)
 	}
 	if !refusalRE.MatchString(answer.Refusal) {
 		answer.Refusal = ""
 	}
-	return Decision{Status: answer.Status, Refusal: answer.Refusal, Executed: answer.Execution != nil}, nil
+	return proposalState{
+		Decision:    Decision{Status: answer.Status, Refusal: answer.Refusal, Executed: answer.Execution != nil},
+		RequestedBy: answer.RequestedBy, OnBehalfOf: answer.OnBehalfOf,
+	}, nil
 }
