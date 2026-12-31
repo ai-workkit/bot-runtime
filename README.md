@@ -371,17 +371,23 @@ go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontol
 
 | 프로세스 | 모델 | 갖는 비밀값·토큰 | 들어오는 신뢰할 수 없는 입력 |
 |---|---|---|---|
-| 관문 `gateway` | 없음 | Slack 앱 수준 토큰(`connections:write`), GitHub·Jira 웹훅 비밀값, inbox 쓰기 DB 계정(버튼 결과 `button_reply`에 넣기, 게시기가 부탁한 승인 문서 `approval_document`를 채우기 포함), 승인 게이트의 `runtime` 호출 키(버튼 전달, 승인 문서 읽기) | 웹훅·이벤트 원문(서명 검증 전까지) |
-| 디스패처 `dispatcher` | 없음 | inbox 읽기 DB 계정, Temporal 워크플로 시작 권한과 실행 이력 읽기, 워크로드 토큰 서명 키, 큰 이벤트 본문의 객체 저장소 쓰기·지우기 계정과 그 표(`claim_object`)의 DB 권한 | inbox 이벤트 본문(라우팅 키만 읽음), 처리기가 낸 제안(정의의 `actions`와 대조한 뒤 온톨로지로만 보냄) |
-| 공용 워커 `worker` | 있음 | 모델 API 키, bot-guard 프록시 주소(읽기 전용 도구), 예산 DB 계정, 큰 이벤트 본문의 객체 저장소 읽기 계정 | 이벤트 본문, 도구 결과, 모델 출력 |
-| 에이전트 워커 `worker`(`agent` 큐) | 샌드박스 안에서만 부름 | 예산 DB 계정, 런처에 넘길 모델 자격 증명(`AGENT_PASS_ENV`), 큰 이벤트 본문의 객체 저장소 읽기 계정 | CLI 출력 |
+| 관문 `gateway` | 없음 | Slack 앱 수준 토큰(`connections:write`), GitHub·Jira 웹훅 비밀값, inbox 쓰기 DB 계정 `bot_gateway`(버튼 결과 `button_reply`에 넣기, 게시기가 부탁한 승인 문서 `approval_document`를 채우기, 지난 파티션과 중복 키를 지우는 정리 함수 실행 포함), 승인 게이트의 `runtime` 호출 키(버튼 전달, 승인 문서 읽기) | 웹훅·이벤트 원문(서명 검증 전까지) |
+| 디스패처 `dispatcher` | 없음 | inbox 읽기 DB 계정 `bot_dispatcher`, Temporal 인증서 `bot-dispatcher`(워크플로 시작·취소·목록·실행 이력 읽기, 예약 만들기·고치기·지우기), Temporal 코덱 키, 워크로드 토큰 서명 키, 큰 이벤트 본문의 객체 저장소 쓰기·지우기 계정과 그 표(`claim_object`)의 DB 권한 | inbox 이벤트 본문(라우팅 키만 읽음), 처리기가 낸 제안(정의의 `actions`와 대조한 뒤 온톨로지로만 보냄) |
+| 공용 워커 `worker` | 있음 | 모델 API 키, bot-guard 프록시 주소(읽기 전용 도구), 예산 DB 계정 `bot_worker`, Temporal 인증서 `bot-worker`와 코덱 키, 큰 이벤트 본문의 객체 저장소 읽기 계정 | 이벤트 본문, 도구 결과, 모델 출력 |
+| 에이전트 워커 `worker`(`agent` 큐) | 샌드박스 안에서만 부름 | 예산 DB 계정 `bot_worker`, Temporal 인증서 `bot-worker`와 코덱 키, 런처에 넘길 모델 자격 증명(`AGENT_PASS_ENV`), 큰 이벤트 본문의 객체 저장소 읽기 계정 | CLI 출력 |
+| 워크플로 워커 `worker`(`WORKER_MODE=workflow`) | 없음 | 예산 DB 계정 `bot_worker`, Temporal 인증서 `bot-worker`와 코덱 키. 모델 키나 게시 토큰이 있으면 시작하지 않음 | 이벤트 본문, 활동의 결과 |
+| 기록 워커 `worker`(`record` 큐) | 없음 | Temporal 인증서 `bot-worker`와 코덱 키 | 실행 기록 |
 | 샌드박스 안 에이전트 | 있음 | 모델 자격 증명만(bot-guard 런처가 나머지 환경 변수 제거) | 이벤트 본문, 저장소 코드, 웹 페이지, 읽기 전용 도구의 결과 |
-| 게시기 `outbox` | 없음 | Slack 봇 토큰(`chat:write`, 답을 올리는 앱은 `channels:read`·`groups:read`·`users:read`·`im:write`), GitHub 댓글 토큰, 온톨로지 room-check·제안 상태 읽기 호출 키, 온톨로지 `publisher` 호출 키(승인된 리뷰의 실행 결과 기록) | 워커 출력 `output.v1`(검사 통과분만 게시), 승인 카드(다시 만든 것과 같을 때만), 워커가 남긴 예산 알림 행(봇 id와 이유만), 관문이 넘긴 버튼 결과와 `response_url`(Slack 주소만), 관문이 채운 승인 문서(서명 검증 전까지) |
-| 전용 워커(화면 QA). 코드는 ui-qa 저장소, 아직 배포하지 않음 | 없음 | Temporal 코덱 키, 자기 자리의 임대만 늘리는 DB 계정(`slot_renew` 하나, 표 권한 없음) | 이벤트 본문, 웹 페이지 |
-| 예산 API `budget-api` | 없음 | 예산 DB 계정 | GitHub Actions의 OIDC 토큰(서명 검증 전까지), 봇이 보낸 실행 id와 모델 이름, 토큰 수 |
-| bot-approval | 없음 | 승인 서명 키 | 제안, 버튼 콜백 |
-| bot-guard 실행기 | 없음 | 저장소·권한을 좁힌 변경 토큰 | 승인 문서(서명 검증 전까지) |
+| 게시기 `outbox` | 없음 | Slack 봇 토큰(`chat:write`, 답을 올리는 앱은 `channels:read`·`groups:read`·`users:read`·`im:write`), GitHub 댓글·리뷰 토큰, 게시 기록 DB 계정 `bot_publisher`(inbox 읽기 포함), Temporal 인증서 `bot-worker`와 코덱 키, 온톨로지 room-check·제안 상태 읽기 호출 키, 온톨로지 `publisher` 호출 키(승인된 리뷰의 실행 결과 기록) | 워커 출력 `output.v1`(검사 통과분만 게시), 승인 카드(다시 만든 것과 같을 때만), 워커가 남긴 예산 알림 행(봇 id와 이유만), 관문이 넘긴 버튼 결과와 `response_url`(Slack 주소만), 관문이 채운 승인 문서(서명 검증 전까지) |
+| 전용 워커(화면 QA). 코드는 ui-qa 저장소, 아직 배포하지 않음 | 없음 | Temporal 코덱 키, 자기 자리의 임대만 늘리는 DB 계정 `bot_external_worker`(`slot_renew` 하나, 표 권한 없음) | 이벤트 본문, 웹 페이지 |
+| 예산 API `budget-api` | 없음 | 예산 DB 계정 `bot_budget_api` | GitHub Actions의 OIDC 토큰(서명 검증 전까지), 봇이 보낸 실행 id와 모델 이름, 토큰 수 |
+| 코덱 서버 `codec-server` | 없음 | Temporal 코덱 키 | Web UI·CLI가 보낸 페이로드(토큰 검증 전까지) |
+| 일일 대사 `reconcile-expect -check` | 없음 | DB 계정 `bot_dispatcher`(읽기만 함), Temporal 인증서와 코덱 키, Langfuse 프로젝트 키 | Langfuse의 trace |
+| bot-approval | 없음 | 승인 서명 키, 승인 상태 DB 계정 `bot_approval`, 호출자(`ontology`, `runtime`) 확인 키, 온톨로지 제안·역할 읽기 키 | 제안, 버튼 콜백 |
+| bot-guard 실행기 | 없음 | 저장소·권한을 좁힌 변경 토큰, 온톨로지 `guard` 호출 키(실행 결과 기록) | 승인 문서(서명 검증 전까지) |
 
+- 관문의 `runtime` 키가 새면 게이트에 등록된 아무 사용자의 승인 클릭을 꾸며 보낼 수 있다. 게이트의 역할과 인원 확인은 클릭에 적힌 사용자를 볼 뿐이라 막지 못한다. 관문 말고는 주지 않는다
+- DB 계정의 표와 함수 권한은 [권한 표](docs/design/db-roles.md), Temporal 인증서의 권한은 [bot-deploy](https://github.com/ai-workkit/bot-deploy/blob/main/docs/design/tasks/dp-tp-authz.md#권한-표)에 있다
 - 게시 대상은 원래 이벤트의 방·스레드·PR로만 정한다. 워커 출력이 대상을 바꿀 수 없다
 - 정의의 `actions`에 없는 동작은 런타임이 bot-approval로 보내지 않는다
 - 이 표를 바꾸는 변경은 사람 리뷰 두 명을 거친다
