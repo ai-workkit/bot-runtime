@@ -83,7 +83,7 @@ func (w *Worker) Run(ctx context.Context, holder string, t task.Task) (out task.
 | 역할 | 권한 |
 |---|---|
 | 워커 | `slot`의 `SELECT`, `INSERT`, `UPDATE`, `DELETE`. `slot_renew`의 `EXECUTE` |
-| 전용 워커 | `slot_renew`의 `EXECUTE` |
+| 전용 워커(`bot_external_worker`) | `slot_renew`의 `EXECUTE` |
 
 ## 안전장치별 테스트
 

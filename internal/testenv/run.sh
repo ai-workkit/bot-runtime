@@ -63,7 +63,7 @@ docker exec "$postgres" psql -qX -v ON_ERROR_STOP=1 -h /tmp -U postgres \
   -c "CREATE ROLE runtime LOGIN CREATEDB PASSWORD '$password'"
 # 권한 마이그레이션이 가리키는 서비스 역할. 운영에서는 bot-deploy가 만든다
 role_password=$(openssl rand -hex 16)
-for role in bot_runtime bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api; do
+for role in bot_runtime bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api bot_external_worker; do
   docker exec "$postgres" psql -qX -v ON_ERROR_STOP=1 -h /tmp -U postgres \
     -c "CREATE ROLE $role LOGIN PASSWORD '$role_password'"
 done
