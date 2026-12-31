@@ -134,6 +134,9 @@ func TestResults_MatchMigration(t *testing.T) {
 	for _, name := range regexp.MustCompile(`'(\w+)'`).FindAllSubmatch(check[1], -1) {
 		allowed = append(allowed, Result(name[1]))
 	}
+	if !slices.Equal(Results, results) {
+		t.Errorf("Results %q, 기대값 %q", Results, results)
+	}
 	if !slices.Equal(allowed, results) {
 		t.Errorf("표의 결과 %q, 코드의 결과 %q", allowed, results)
 	}

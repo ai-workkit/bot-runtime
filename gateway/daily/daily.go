@@ -31,6 +31,9 @@ const (
 	Error             Result = "error"     // 위에 해당하지 않는 실패. 출처에 성공으로 답하지 않음
 )
 
+// Results는 모든 결과다.
+var Results = []Result{Stored, Duplicate, RejectedSignature, RejectedSize, RejectedBody, Forwarded, Ignored, Error}
+
 const (
 	flushEvery   = 10 * time.Second
 	flushTimeout = 5 * time.Second

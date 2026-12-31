@@ -47,6 +47,7 @@ var (
 type Recorder struct {
 	tracer  trace.Tracer
 	counter *daily.Counter
+	metrics *metrics
 	log     *slog.Logger
 	queue   chan ended
 	quit    chan struct{}
@@ -60,7 +61,7 @@ type ended struct {
 
 // New는 Recorder를 만든다. 다 쓰면 Close를 부른다.
 func New(tracer trace.Tracer, counter *daily.Counter, log *slog.Logger) *Recorder {
-	r := &Recorder{tracer: tracer, counter: counter, log: log,
+	r := &Recorder{tracer: tracer, counter: counter, metrics: newMetrics(), log: log,
 		queue: make(chan ended, queueSize), quit: make(chan struct{}), done: make(chan struct{})}
 	go r.export()
 	return r
@@ -145,6 +146,7 @@ func (x *Receipt) End(result daily.Result) {
 	}
 	at := time.Now()
 	x.recorder.counter.Add(x.at, x.source, result)
+	x.recorder.metrics.end(x.source, result, at.Sub(x.at))
 	x.span.SetAttributes(
 		attribute.String(attrResult, string(result)),
 		attribute.Int64(record.LatencyMs, at.Sub(x.at).Milliseconds()))

@@ -132,6 +132,11 @@ func serve(ctx context.Context, log *slog.Logger, cfg config) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, records.close()) }()
+	stopMetrics, err := serveMetrics(records.Metrics())
+	if err != nil {
+		return err
+	}
+	defer stopMetrics()
 	for i := range cfg.hooks {
 		cfg.hooks[i].Recorder = records.Recorder
 	}
