@@ -15,6 +15,8 @@ github.com/ai-workkit/bot-approval v0.0.0-20261231072124-887d51f1f4b3 h1:agmamoV
 github.com/ai-workkit/bot-approval v0.0.0-20261231072124-887d51f1f4b3/go.mod h1:Tjf/SVr6RDzcrTHKLmejeOeFYg1qlXqKvhG8FA0CSUU=
 github.com/ai-workkit/bot-record v0.1.2-0.20261231104313-15546fda0794 h1:VZ/KSHjC91mrittxbfG8LcAuwjhCSTF7W8ISo+H/P3o=
 github.com/ai-workkit/bot-record v0.1.2-0.20261231104313-15546fda0794/go.mod h1:/6rChBF9lgUXtGAbnIRtfcIvr65LlJwRTLsP6YRdS3Q=
+github.com/ai-workkit/work-bot v0.0.0-20261231024837-db1db8f1638c h1:NGyRVFrP2vVt2JJjcOOyv+NZEs9G/TTZ15bQ9SQHBaQ=
+github.com/ai-workkit/work-bot v0.0.0-20261231024837-db1db8f1638c/go.mod h1:o1Gn9WaYbnlZ2PLZl6umMq/xg7S3mWrO3keI1oNvxoA=
 github.com/alecthomas/template v0.0.0-20160405071501-a0175ee3bccc/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=
 github.com/alecthomas/template v0.0.0-20190718012654-fb15b899a751/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=
 github.com/alecthomas/units v0.0.0-20151022065526-2efee857e7cf/go.mod h1:ybxpYRFXyAe+OPACYpWeL0wqObRcbAqCMya13uyzqw0=
