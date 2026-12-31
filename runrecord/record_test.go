@@ -94,7 +94,7 @@ func TestExecute_RecordsTaskAndSteps(t *testing.T) {
 	job := sample()
 	spans, err := execute(t, job, func(ctx context.Context) (Partial, error) {
 		Set(ctx, record.Span{"bot.example.files": 3})
-		Model(ctx, time.Now().Add(-time.Hour), "example-provider", "example-model", 100, 10) // 시계가 어긋난 워커
+		Model(ctx, time.Now().Add(-time.Hour), "example-provider", "example-model", 100, 10, nil) // 시계가 어긋난 워커
 		Tool(ctx, time.Now(), "read_issue", true)
 		return Partial{}, nil
 	})
@@ -232,7 +232,7 @@ func TestExecute_CustomerWithInternalModel(t *testing.T) {
 	job := sample()
 	job.DataScope = "customer"
 	spans, err := execute(t, job, func(ctx context.Context) (Partial, error) {
-		Model(ctx, time.Now(), "in-house", "example-model", 100, 10)
+		Model(ctx, time.Now(), "in-house", "example-model", 100, 10, nil)
 		return Partial{}, nil
 	})
 	if err != nil || len(spans) != 2 {

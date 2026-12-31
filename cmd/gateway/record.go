@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -18,6 +19,18 @@ import (
 )
 
 const tracesEndpoint = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+
+// tracesEnvironment는 워커와 같은 Langfuse 환경 이름이다. 비면 보내지 않는다.
+const tracesEnvironment = "LANGFUSE_TRACING_ENVIRONMENT"
+
+// newProvider는 수신 span을 내보낼 곳을 만든다.
+func newProvider(ctx context.Context, traces, environment string) (*sdktrace.TracerProvider, error) {
+	provider, err := otelrecord.NewProvider(ctx, otelrecord.ExportConfig{EndpointURL: traces, ServiceName: "bot-runtime-gateway", Environment: environment})
+	if err != nil {
+		return nil, fmt.Errorf("%s, %s: %w", tracesEndpoint, tracesEnvironment, err)
+	}
+	return provider, nil
+}
 
 // records는 수신 기록을 내보내는 곳이다.
 type records struct {
@@ -44,10 +57,10 @@ func openRecords(ctx context.Context, cfg config, log *slog.Logger) (*records, e
 		pool.Close()
 		return nil, err
 	}
-	provider, err := otelrecord.NewProvider(ctx, otelrecord.ExportConfig{EndpointURL: cfg.traces, ServiceName: "bot-runtime-gateway"})
+	provider, err := newProvider(ctx, cfg.traces, os.Getenv(tracesEnvironment))
 	if err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("%s: %w", tracesEndpoint, err)
+		return nil, err
 	}
 	flushing, cancel := context.WithCancel(context.Background())
 	var running sync.WaitGroup

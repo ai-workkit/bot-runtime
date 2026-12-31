@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/ai-workkit/bot-runtime/gateway/daily"
@@ -52,5 +53,23 @@ func TestRecordsClose_EndsQueuedSpans(t *testing.T) {
 	}
 	if spans.atShutdown != received {
 		t.Errorf("provider를 멈출 때까지 끝난 span %d개, 기대값 %d개", spans.atShutdown, received)
+	}
+}
+
+// 워커와 같은 이름을 쓰지 않으면 관문의 수신과 봇의 실행이 Langfuse에서 다른 환경으로 갈린다.
+func TestNewProvider_Environment(t *testing.T) {
+	for name, want := range map[string]bool{"": true, "local": true, "Local 1": false} {
+		provider, err := newProvider(t.Context(), "http://127.0.0.1:1/v1/traces", name)
+		if (err == nil) != want {
+			t.Errorf("%q: 오류 %v", name, err)
+		}
+		if err != nil {
+			continue
+		}
+		_, span := provider.Tracer("").Start(t.Context(), "x") // 끝내지 않아 보내지 않는다
+		value, ok := span.(sdktrace.ReadOnlySpan).Resource().Set().Value(attribute.Key("langfuse.environment"))
+		if ok != (name != "") || value.AsString() != name {
+			t.Errorf("%q: 환경 속성 %q, 있음 %t", name, value.AsString(), ok)
+		}
 	}
 }

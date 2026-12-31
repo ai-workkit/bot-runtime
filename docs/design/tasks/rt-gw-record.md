@@ -86,6 +86,7 @@ SELECT source, sum(count) AS received,
 ## 설정과 권한
 
 - `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`: 필수. `/v1/traces`까지 적은 주소. 평문 `http`는 루프백만 됨. 형식이 틀리면 시작하지 않음
+- `LANGFUSE_TRACING_ENVIRONMENT`: 선택. [기록 워커와 같은 이름](rt-record.md#langfuse의-환경-이름)
 - 관문은 시작할 때 빈 저장으로 표와 권한을 확인하고, 실패하면 시작하지 않음
 - 저장용 DB 연결은 프로세스마다 하나를 따로 씀
 

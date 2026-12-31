@@ -11,10 +11,10 @@ github.com/BurntSushi/toml v0.3.1/go.mod h1:xHWCNGjB5oqiDr8zfno3MHue2Ht5sIBksp03
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/OneOfOne/xxhash v1.2.2/go.mod h1:HSdplMjZKSmBqAxg5vPj2TmRDmfkzw+cTzAElWljhcU=
-github.com/ai-workkit/bot-approval v0.0.0-20261231025721-53f24830784d h1:HJADuesbbn+ejKS9FzJRct6s5Eieq112AWVydtOxmKM=
-github.com/ai-workkit/bot-approval v0.0.0-20261231025721-53f24830784d/go.mod h1:Tjf/SVr6RDzcrTHKLmejeOeFYg1qlXqKvhG8FA0CSUU=
-github.com/ai-workkit/bot-record v0.1.2-0.20261229172504-e123192000be h1:4aDA5FqLWtfslmk95b2PRNJJlNCpJkvIoHvWGYTdymE=
-github.com/ai-workkit/bot-record v0.1.2-0.20261229172504-e123192000be/go.mod h1:qD2gWExuFjFYEJiEhJE+54UbGb5voim3OHB+cvO06Iw=
+github.com/ai-workkit/bot-approval v0.0.0-20261231072124-887d51f1f4b3 h1:agmamoVhDDCTPxVt5lpRMWx5ERiZK5M7mUl+8rrS3Cs=
+github.com/ai-workkit/bot-approval v0.0.0-20261231072124-887d51f1f4b3/go.mod h1:Tjf/SVr6RDzcrTHKLmejeOeFYg1qlXqKvhG8FA0CSUU=
+github.com/ai-workkit/bot-record v0.1.2-0.20261231104313-15546fda0794 h1:VZ/KSHjC91mrittxbfG8LcAuwjhCSTF7W8ISo+H/P3o=
+github.com/ai-workkit/bot-record v0.1.2-0.20261231104313-15546fda0794/go.mod h1:/6rChBF9lgUXtGAbnIRtfcIvr65LlJwRTLsP6YRdS3Q=
 github.com/alecthomas/template v0.0.0-20160405071501-a0175ee3bccc/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=
 github.com/alecthomas/template v0.0.0-20190718012654-fb15b899a751/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=
 github.com/alecthomas/units v0.0.0-20151022065526-2efee857e7cf/go.mod h1:ybxpYRFXyAe+OPACYpWeL0wqObRcbAqCMya13uyzqw0=

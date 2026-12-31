@@ -105,6 +105,7 @@ Slack은 앱마다 Socket Mode 연결을 하나 열어 받고, 이벤트를 inbo
 | `GATEWAY_APPROVAL_KEY_FILE` | 승인 게이트의 `runtime` 호출자 키 파일(16진 64자). 주소가 있으면 필수 |
 | `GATEWAY_APPROVAL_CA_FILE` | 승인 게이트 인증서를 확인할 CA(PEM). 비면 시스템 인증서 |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | span을 보낼 전체 주소(`/v1/traces`까지). 평문 `http`는 루프백만 됨. 비면 시작하지 않음 |
+| `LANGFUSE_TRACING_ENVIRONMENT` | [Langfuse의 환경 이름](docs/design/tasks/rt-record.md#langfuse의-환경-이름). 비면 보내지 않음 |
 | `EGRESS_ALLOW` | 관문이 부를 외부 호스트. 공백 없이 쉼표로 구분. Slack을 받으면 `slack.com`과 Socket Mode WebSocket 호스트가 있어야 하고 `slack.com`이 없으면 시작하지 않음. [bot-deploy의 `gateway` 목록](https://github.com/ai-workkit/bot-deploy/blob/main/egress-allow.yaml)과 같은 값 |
 | `HTTPS_PROXY`, `NO_PROXY` | Slack으로 나가는 아웃바운드 프록시. `http://<호스트>:<포트>` 형식만 받음. 없으면 직접 연결 |
 
@@ -286,6 +287,7 @@ go run ./cmd/worker
 | `WORKER_BUILD_ID` | `record` 말고 모두 | 워커 이미지를 만든 커밋. 큐 이름이 배포 이름인 [배포 버전](docs/design/tasks/rt-queues.md#배포-중-실행-보호)의 빌드 id가 된다 |
 | `WORKER_METRICS_ADDRESS` | 아니요 | [SDK 지표](docs/design/tasks/rt-queues.md#큐-대기-시간)를 `/metrics`로 낼 주소. 기본 `0.0.0.0:9090`. 열지 못하면 시작하지 않는다 |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `agent`, `record`만 | span을 보낼 전체 주소 |
+| `LANGFUSE_TRACING_ENVIRONMENT` | 아니요. `agent`, `record`만 읽음 | [Langfuse의 환경 이름](docs/design/tasks/rt-record.md#langfuse의-환경-이름) |
 | `AGENT_*` | `agent`만 | [에이전트 워커 설정](docs/design/tasks/rt-agent.md#워커-설정) |
 | `WORKER_DATABASE_PASSWORD_FILE`, `WORKER_BUDGET_FILE`, `PG*` | `agent`와 켜진 선언형 정의가 있는 큐 | 예산 DB와 단가 |
 | `WORKER_ANTHROPIC_KEY_FILE`, `EGRESS_ALLOW`, `WORKER_TOOL_PROXY` | 켜진 선언형 정의가 있는 큐만 | [선언형 워커 설정](docs/design/tasks/rt-decl.md#워커-설정) |

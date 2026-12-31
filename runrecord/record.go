@@ -200,6 +200,9 @@ func outcome(err error) (status, kind string) {
 
 // Recorder는 기록을 검사하고 OTLP로 내보내는 활동이다.
 type Recorder struct {
+	// StableIDs면 같은 기록을 다시 내보내도 trace와 span의 id가 같다. New에 otelrecord.NewProvider의 tracer를 준 때만 쓴다.
+	StableIDs bool
+
 	tracer   trace.Tracer
 	internal []string // runtime.yaml의 internal_providers. 여기 없는 모델 제공자는 외부로 본다
 }
@@ -232,7 +235,7 @@ func (r *Recorder) write(_ context.Context, p Partial) error {
 		}
 		return temporal.NewNonRetryableApplicationError("실행 기록이 bot-record의 검사에 걸림: "+reason, ErrType, nil)
 	}
-	_, err = otelrecord.Emit(context.Background(), r.tracer, run, otelrecord.Options{ExternalProviders: external})
+	_, err = otelrecord.Emit(context.Background(), r.tracer, run, otelrecord.Options{ExternalProviders: external, StableIDs: r.StableIDs})
 	return err
 }
 

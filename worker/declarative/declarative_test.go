@@ -175,6 +175,15 @@ func (m *meter) Call(ctx context.Context, botID, runID string, c budget.Call, se
 	return err
 }
 
+// Cost는 출력 토큰만 하나에 0.25달러로 센다. 정산한 것과 같은 사용량을 받는지 값으로 드러난다.
+func (m *meter) Cost(provider, name string, u budget.Usage) *float64 {
+	if provider != "anthropic" || name != "claude-test" {
+		return nil
+	}
+	usd := 0.25*float64(u.OutputTokens) + float64(u.InputTokens) + 1000*float64(u.CacheReadTokens)
+	return &usd
+}
+
 // job은 dir의 doc-bot이 GitHub 이벤트로 받는 작업이다.
 func job(t *testing.T, dir string) task.Task {
 	t.Helper()
@@ -600,6 +609,38 @@ func TestRun_ReservesEveryRequest(t *testing.T) {
 	want := []budget.Usage{{InputTokens: 10, CacheReadTokens: 60, CacheWriteTokens: 30, OutputTokens: 10}, {InputTokens: 100, OutputTokens: 10}}
 	if len(daily.settled) != 2 || *daily.settled[0] != want[0] || *daily.settled[1] != want[1] {
 		t.Errorf("정산 %+v", daily.settled)
+	}
+}
+
+// 모델 단계마다 정산한 사용량의 비용을 남긴다. 도구 단계와 실패한 요청에는 비용이 없다.
+func TestRun_RecordsStepCost(t *testing.T) {
+	dir := bots(t)
+	address, _ := proxy(t, "본문")
+	cached := func() (model.Response, error) {
+		r, err := calls("read_issue")()
+		r.CacheReadTokens = 60
+		return r, err
+	}
+	dropped := breaks(model.Usage{}, &model.Error{Kind: "connection", Retryable: true})
+	m := &script{replies: []func() (model.Response, error){cached, dropped, says("답")}}
+	got, err := executeWith(t, dir, address, m, job(t, dir), new(meter), time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := botrecord.DecodeRun(bytes.NewReader(got.Run))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var costs []any
+	for _, s := range run.Steps {
+		costs = append(costs, s.Attrs[botrecord.CostUSD])
+	}
+	// 캐시에서 읽은 60을 뺀 입력 40, 출력 10
+	if want := []any{60042.5, nil, nil, 102.5}; !slices.Equal(costs, want) {
+		t.Errorf("단계의 비용 %v, 기대값 %v", costs, want)
+	}
+	if _, ok := run.Attrs[botrecord.CostUSD]; ok {
+		t.Error("실행의 비용을 따로 남김. 단계의 비용과 두 번 더해질 수 있음")
 	}
 }
 
