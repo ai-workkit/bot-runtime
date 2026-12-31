@@ -185,7 +185,8 @@ type stack struct {
 	temporal            client.Client
 	gateway             string
 	recorder            *process
-	workers             []*process // 강제로 끝낼 워커
+	workflows           *process // 봇의 큐를 받는 워크플로 워커
+	activities          *process // 봇의 큐를 받는 활동 워커
 }
 
 func newStack(t *testing.T, bin string, o client.Options) *stack {
@@ -278,21 +279,23 @@ func (s *stack) publish(t *testing.T) {
 // startWorkers는 봇의 큐를 받는 워크플로 워커와 활동 워커를 띄운다.
 func (s *stack) startWorkers(t *testing.T) {
 	t.Helper()
-	s.workers = []*process{
-		s.start(t, "worker", "Started Worker", "PGUSER=bot_worker", "WORKER_MODE=workflow", "WORKER_TASK_QUEUE="+queue),
-		s.start(t, os.Args[0], "Started Worker", "DATABASE_URL="+testenv.As(t, s.db, "bot_worker"), modelURL+"="+s.world.url),
-	}
+	s.workflows = s.start(t, "worker", "Started Worker", "PGUSER=bot_worker", "WORKER_MODE=workflow", "WORKER_TASK_QUEUE="+queue)
+	s.startActivities(t)
 }
 
-func (s *stack) killWorkers(t *testing.T) {
+func (s *stack) startActivities(t *testing.T) {
 	t.Helper()
-	for _, p := range s.workers {
-		if err := p.Process.Kill(); err != nil {
-			t.Fatal(err)
-		}
-		p.killed = true
-		<-p.exited
+	s.activities = s.start(t, os.Args[0], "Started Worker", "DATABASE_URL="+testenv.As(t, s.db, "bot_worker"), modelURL+"="+s.world.url)
+}
+
+// kill은 SIGKILL을 보내고 끝날 때까지 기다린다.
+func (p *process) kill(t *testing.T) {
+	t.Helper()
+	p.killed = true
+	if err := p.Process.Kill(); err != nil {
+		t.Fatal(err)
 	}
+	<-p.exited
 }
 
 type process struct {

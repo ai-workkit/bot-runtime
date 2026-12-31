@@ -10,12 +10,8 @@ import (
 	"time"
 )
 
-const (
-	// 실행 자리의 임대(60초)보다 길어 임대가 끝난 자리의 회수까지 지난다.
-	outage = 70 * time.Second
-	// 임대가 끝나기 전에 워커가 돌아오는 경우다.
-	blip = time.Second
-)
+// outage는 실행 자리의 임대(60초)보다 길다. 멈춘 동안 임대가 끝난 실행이 자리를 다시 얻는 데까지 본다.
+const outage = 70 * time.Second
 
 func TestFaults(t *testing.T) {
 	bin := build(t)
@@ -54,32 +50,64 @@ func TestFaults(t *testing.T) {
 		s.check(t, 7)
 	})
 
-	for name, down := range map[string]time.Duration{"워커 강제 종료, 바로 재시작": blip, "워커 강제 종료, 임대가 끝난 뒤 재시작": outage} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newStack(t, bin, sharedTemporal(t))
-			s.world.hold(1, answering)
-			s.world.hold(2, answering)
-			for pr := 1; pr <= 2; pr++ {
-				s.deliver(t, pr, "stored")
-				s.world.await(t, pr)
-			}
-			s.deliver(t, 3, "stored")
-			s.deliver(t, 4, "stored")
-			s.await(t, "3번과 4번이 자리를 기다림", "SELECT count(*) = 2 FROM slot WHERE NOT running")
+	t.Run("워커 강제 종료, 바로 재시작", func(t *testing.T) {
+		t.Parallel()
+		s := busy(t, bin)
+		s.workflows.kill(t)
+		s.activities.kill(t)
+		s.world.release()
+		s.deliver(t, 5, "stored")
+		s.startWorkers(t)
+		s.check(t, 5)
+		s.answeredTwice(t)
+	})
 
-			s.killWorkers(t)
-			s.world.release()
-			s.deliver(t, 5, "stored")
-			time.Sleep(down)
-			s.startWorkers(t)
-			s.check(t, 5)
-			for pr := 1; pr <= 2; pr++ {
-				if n := s.world.count(pr, answering); n != 2 {
-					t.Errorf("%d번의 모델 호출 %d번. 죽은 워커의 것과 다시 한 것으로 2번이어야 함", pr, n)
-				}
+	// 활동 워커만 죽어 자리를 반납할 쪽이 없다. 기다리던 실행은 임대가 끝난 자리를 회수해야 받는다.
+	t.Run("활동 워커 강제 종료, 자리 회수 뒤 재시작", func(t *testing.T) {
+		t.Parallel()
+		s := busy(t, bin)
+		var dead []string
+		if err := s.conn.QueryRow(t.Context(), "SELECT array_agg(holder) FROM slot WHERE running").Scan(&dead); err != nil || len(dead) != concurrency {
+			t.Fatalf("죽일 실행의 자리 %q, %v", dead, err)
+		}
+		s.activities.kill(t)
+		s.world.release()
+		s.deliver(t, 5, "stored")
+		waitFor(t, "기다리던 실행이 죽은 실행의 자리를 받음", func() (bool, string) {
+			var others int
+			if err := s.conn.QueryRow(t.Context(), "SELECT count(*) FROM slot WHERE running AND holder <> ALL ($1)", dead).Scan(&others); err != nil {
+				t.Fatal(err)
 			}
+			return others == concurrency, fmt.Sprint(others)
 		})
+		s.startActivities(t)
+		s.check(t, 5)
+		s.answeredTwice(t)
+	})
+}
+
+// busy는 1번과 2번이 모델을 부르고 3번과 4번이 자리를 기다리는 stack이다.
+func busy(t *testing.T, bin string) *stack {
+	t.Helper()
+	s := newStack(t, bin, sharedTemporal(t))
+	s.world.hold(1, answering)
+	s.world.hold(2, answering)
+	for pr := 1; pr <= 2; pr++ {
+		s.deliver(t, pr, "stored")
+		s.world.await(t, pr)
+	}
+	s.deliver(t, 3, "stored")
+	s.deliver(t, 4, "stored")
+	s.await(t, "3번과 4번이 자리를 기다림", "SELECT count(*) = 2 FROM slot WHERE NOT running")
+	return s
+}
+
+func (s *stack) answeredTwice(t *testing.T) {
+	t.Helper()
+	for pr := 1; pr <= 2; pr++ {
+		if n := s.world.count(pr, answering); n != 2 {
+			t.Errorf("%d번의 모델 호출 %d번. 죽은 워커의 것과 다시 한 것으로 2번이어야 함", pr, n)
+		}
 	}
 }
 
