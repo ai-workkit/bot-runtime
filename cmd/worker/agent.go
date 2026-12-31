@@ -20,6 +20,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/task"
 	"github.com/ai-workkit/bot-runtime/worker/agent"
+	botworkflow "github.com/ai-workkit/bot-runtime/workflow"
 )
 
 // tracesEndpoint는 에이전트 실행의 span과 실행 기록을 보낼 주소를 담은 환경 변수다.
@@ -69,7 +70,7 @@ func runAgentWorker(ctx context.Context, c client.Client, getenv func(string) st
 	if err := errors.Join(passwordErr, pricesErr); err != nil {
 		return err
 	}
-	daily, err := budget.OpenDaily(ctx, databaseURL(password), prices, dailyLimits(config.BotsDir))
+	daily, err := budget.OpenDaily(ctx, databaseURL(password), prices, botworkflow.Definitions{Dir: config.BotsDir}.Budget)
 	if err != nil {
 		return err
 	}

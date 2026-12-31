@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/worker"
 
 	"github.com/ai-workkit/bot-runtime/botdef"
@@ -94,21 +93,6 @@ func workflowOptions(queue, botsDir, buildID string) (worker.Options, error) {
 	return o, nil
 }
 
-// dailyLimits는 budget.OpenDaily에 넘길 함수다. 물을 때마다 정의를 다시 읽는다.
-func dailyLimits(botsDir string) func(botID string) (botdef.Budget, error) {
-	return func(botID string) (botdef.Budget, error) {
-		defs, _, err := botdef.Lint(botsDir)
-		if err != nil {
-			return botdef.Budget{}, err
-		}
-		at := slices.IndexFunc(defs, func(d *botdef.Definition) bool { return d.ID == botID })
-		if at < 0 {
-			return botdef.Budget{}, temporal.NewNonRetryableApplicationError("정의에 없는 봇: "+botID, botworkflow.ErrTypeDefinition, nil)
-		}
-		return defs[at].Budget, nil
-	}
-}
-
 // runWorkflowWorker는 interrupt를 받을 때까지 task.v1을 받는다.
 func runWorkflowWorker(ctx context.Context, c client.Client, s workflowSettings, interrupt <-chan any) error {
 	dsn := databaseURL(s.password)
@@ -117,7 +101,7 @@ func runWorkflowWorker(ctx context.Context, c client.Client, s workflowSettings,
 		return err
 	}
 	defer slots.Close()
-	daily, err := budget.OpenDaily(ctx, dsn, s.budget, dailyLimits(s.botsDir))
+	daily, err := budget.OpenDaily(ctx, dsn, s.budget, botworkflow.Definitions{Dir: s.botsDir}.Budget)
 	if err != nil {
 		return err
 	}

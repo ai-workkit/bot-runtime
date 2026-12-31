@@ -22,6 +22,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/internal/testenv"
 	"github.com/ai-workkit/bot-runtime/task"
 	"github.com/ai-workkit/bot-runtime/worker/agent"
+	botworkflow "github.com/ai-workkit/bot-runtime/workflow"
 )
 
 // 가짜 bot-guard가 계약의 인자를 받았을 때만 답한다.
@@ -114,7 +115,7 @@ func TestAgentWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	daily, err := budget.OpenDaily(t.Context(), dsn, config, dailyLimits(filepath.Join(root, "bots")))
+	daily, err := budget.OpenDaily(t.Context(), dsn, config, botworkflow.Definitions{Dir: filepath.Join(root, "bots")}.Budget)
 	if err != nil {
 		t.Fatal(err)
 	}

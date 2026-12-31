@@ -1,0 +1,22 @@
+# 모델 제공자가 정해지지 않아(ai-workkit/review-bot#4) models와 토큰, 비용이 비어 있다. 채우기 전에는 켜지 않는다.
+id: review-bot
+owner: platform-team
+tier: core
+enabled: false
+kind: external
+external:
+  runs_on: github_actions
+  workflow: ai-workkit/review-bot/.github/workflows/review.yml
+triggers: []
+models: []
+tools: []
+actions: [post_review_comment]
+output:
+  publish: none
+data_scope: internal
+budget:
+  max_concurrency: 5
+  max_runs_per_day: 200
+  max_tokens_per_run: 0
+  timeout: 20m
+  max_cost_per_day: 0
