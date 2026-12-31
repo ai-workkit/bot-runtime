@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ai-workkit/bot-approval/card"
+
 	"github.com/ai-workkit/bot-runtime/netout"
 	"github.com/ai-workkit/bot-runtime/task"
 )
@@ -57,19 +59,23 @@ type slackMessage struct {
 	LinkNames   bool   `json:"link_names"` // 이름을 멘션으로 바꾸지 않는다
 	UnfurlLinks bool   `json:"unfurl_links"`
 	UnfurlMedia bool   `json:"unfurl_media"` // 미리보기는 누르지 않아도 주소로 요청을 보낸다
+
+	Blocks []card.Block `json:"blocks,omitempty"`
 }
 
 // post는 target에 글을 올리고 <방>/<ts>를 돌려준다.
 func (s *Slack) post(ctx context.Context, target task.Target, body string) (string, error) {
+	return s.send(ctx, slackMessage{Channel: target.Channel, ThreadTS: target.ThreadTS, Text: body, Parse: "none"})
+}
+
+func (s *Slack) send(ctx context.Context, message slackMessage) (string, error) {
 	var answer struct {
 		OK      bool   `json:"ok"`
 		Error   string `json:"error"`
 		Channel string `json:"channel"`
 		TS      string `json:"ts"`
 	}
-	header, err := call(ctx, s.client, s.token, http.MethodPost, s.url, slackMessage{
-		Channel: target.Channel, ThreadTS: target.ThreadTS, Text: body, Parse: "none",
-	}, &answer)
+	header, err := call(ctx, s.client, s.token, http.MethodPost, s.url, message, &answer)
 	switch {
 	case err != nil:
 		return "", err

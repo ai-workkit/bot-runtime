@@ -94,3 +94,27 @@ func TestTokenFile_ReadsAgain(t *testing.T) {
 		t.Errorf("%q %v", got, err)
 	}
 }
+
+func TestSlackRoom(t *testing.T) {
+	p, err := offline(settings(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		value, app string
+		ok         bool
+	}{
+		{"", "approval", true},
+		{"C0ROOM", "notify", true},
+		{"G0ROOM", "notify", true},
+		{"C0ROOM", "approval", false}, // 토큰이 없는 앱
+		{"D0ROOM", "notify", false},   // 개인 메시지
+		{"U0USER", "notify", false},
+		{"#room", "notify", false},
+	} {
+		room, err := slackRoom(getenv(map[string]string{approvalRoom: c.value}), approvalRoom, p, c.app)
+		if (err == nil) != c.ok || c.ok && room != c.value {
+			t.Errorf("%q %s: %q %v", c.value, c.app, room, err)
+		}
+	}
+}

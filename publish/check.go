@@ -1,4 +1,4 @@
-// Package publish는 검사를 통과한 워커 출력과 승인된 리뷰를 Slack과 GitHub에 한 번만 올리는 Temporal 활동이다.
+// Package publish는 검사를 통과한 워커 출력과 승인 카드, 승인된 리뷰를 Slack과 GitHub에 한 번만 올리는 Temporal 활동이다.
 // 모델을 부르지 않는다. 계약은 docs/design/tasks/rt-publish.md.
 package publish
 
@@ -44,6 +44,7 @@ const TaskQueue = "publisher"
 const (
 	OutputActivity   = "publish.output"
 	ApprovedActivity = "publish.approved"
+	CardActivity     = "publish.card"
 )
 
 // 활동이 돌려주는 ApplicationError의 종류. ErrTypeNotSent와 ErrTypeUnavailable은 다시 시도하고,
@@ -70,6 +71,7 @@ const (
 	ruleRevoked    = "revoked"    // 무승인 동작 권한이 회수됨
 	ruleApproval   = "approval"   // 승인 문서를 쓸 수 없음
 	ruleAttachment = "attachment" // 첨부가 승인 문서와 다르거나 형식이 틀림
+	ruleCard       = "card"       // 승인 카드가 제안의 내용과 다름
 	ruleSecret     = "secret"     // 비밀값
 	ruleEncoded    = "encoded"    // 인코딩된 긴 문자열
 	ruleLength     = "length"
@@ -84,7 +86,7 @@ type events interface {
 	Read(ctx context.Context, after int64, limit int) (inbox.Page, error)
 }
 
-// Publisher는 게시 활동이다. 공개 필드는 모두 필수다.
+// Publisher는 게시 활동이다. ApprovalRoom을 뺀 공개 필드는 모두 필수다.
 type Publisher struct {
 	Index    *dispatch.Index
 	Inbox    events // *inbox.Store
@@ -94,6 +96,8 @@ type Publisher struct {
 	Verifier *signature.Verifier
 	// Allow는 (*dispatch.Blocks).CheckApproval이다.
 	Allow func(ctx context.Context, botID string, approvers []string) error
+	// ApprovalRoom은 승인 카드를 올리는 방이다. 비면 카드를 올리지 못한다.
+	ApprovalRoom string
 
 	now func() time.Time // nil이면 time.Now
 }
@@ -119,9 +123,13 @@ func (p *Publisher) Register(w worker.ActivityRegistry) {
 		}
 		return finish(ref, part, err)
 	}, activity.RegisterOptions{Name: ApprovedActivity})
+	w.RegisterActivityWithOptions(func(ctx context.Context, c ApprovalCard) (Receipt, error) {
+		ref, err := p.PublishCard(ctx, c)
+		return finish(ref, runrecord.Partial{}, err)
+	}, activity.RegisterOptions{Name: CardActivity})
 }
 
-// Options는 워크플로가 두 활동을 부를 때 쓰는 설정이다.
+// Options는 워크플로가 게시 활동을 부를 때 쓰는 설정이다.
 func Options() workflow.ActivityOptions {
 	return workflow.ActivityOptions{
 		TaskQueue: TaskQueue,
