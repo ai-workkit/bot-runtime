@@ -173,6 +173,37 @@ func (f *fixture) seen(t *testing.T) *seen {
 	return got
 }
 
+// onceUp은 hang인 가짜 CLI와 그 자식이 뜨면 stop을 부른다. 부하가 크면 뜨는 데 몇 초가 걸려 정한 시간 뒤에 부르지 않는다.
+func (f *fixture) onceUp(t *testing.T, stop func()) {
+	t.Helper()
+	const limit = 30 * time.Second
+	done := make(chan struct{})
+	t.Cleanup(func() { <-done })
+	go func() {
+		defer close(done)
+		defer stop()
+		for deadline := time.Now().Add(limit); !up(f.out, "cli", "child"); time.Sleep(10 * time.Millisecond) {
+			if t.Context().Err() != nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("가짜 CLI가 %s 안에 뜨지 않음", limit)
+				return
+			}
+		}
+	}()
+}
+
+// untilUp은 가짜 CLI가 뜨기 전에 시간 상한에 걸린 시도를 버리고 상한을 두 배로 늘려 다시 한다.
+// try는 새 fixture로 실행하고 그것을 돌려준다.
+func untilUp(try func(limit time.Duration) *fixture) *fixture {
+	for limit := 2 * time.Second; ; limit *= 2 {
+		if f := try(limit); limit >= 8*time.Second || up(f.out, "cli", "child") {
+			return f
+		}
+	}
+}
+
 // wantDead는 가짜가 적은 프로세스가 모두 끝났는지 본다.
 func (f *fixture) wantDead(t *testing.T, names ...string) {
 	t.Helper()
@@ -307,16 +338,19 @@ func TestRun_Timeout(t *testing.T) {
 		"런처가 SIGTERM을 무시함": {"stuck", false, []string{"cli", "child", "helper"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := setup(t, scenario{Launcher: c.launcher, CLI: "hang"})
-			r := f.runner(t)
-			job := job(r)
-			job.Budget.TimeoutSeconds = 2
-			started := time.Now()
-			_, err := f.execute(t, r, job)
-			wantFailure(t, err, ErrTypeTimeout, false)
-			if d := time.Since(started); d < 2*time.Second || d > 20*time.Second {
-				t.Errorf("%s 만에 끝남", d)
-			}
+			f := untilUp(func(limit time.Duration) *fixture {
+				f := setup(t, scenario{Launcher: c.launcher, CLI: "hang"})
+				r := f.runner(t)
+				job := job(r)
+				job.Budget.TimeoutSeconds = int64(limit.Seconds())
+				started := time.Now()
+				_, err := f.execute(t, r, job)
+				wantFailure(t, err, ErrTypeTimeout, false)
+				if d := time.Since(started); d < limit || d > 20*time.Second {
+					t.Errorf("%s 만에 끝남", d)
+				}
+				return f
+			})
 			f.wantDead(t, c.dead...)
 			if _, err := os.Stat(filepath.Join(f.out, "cleaned")); (err == nil) != c.cleaned {
 				t.Errorf("런처의 정리: %v", err)
@@ -330,18 +364,22 @@ func TestRun_Timeout(t *testing.T) {
 
 // deadline이 timeout보다 이르면 deadline이 상한이다. 이미 지났으면 CLI를 띄우지 않는다.
 func TestRun_Deadline(t *testing.T) {
-	f := setup(t, scenario{CLI: "hang"})
-	r := f.runner(t)
-	job := job(r)
-	job.Deadline = time.Now().Add(2 * time.Second).UTC().Truncate(time.Microsecond)
-	_, err := f.execute(t, r, job)
-	wantFailure(t, err, ErrTypeTimeout, false)
+	f := untilUp(func(limit time.Duration) *fixture {
+		f := setup(t, scenario{CLI: "hang"})
+		r := f.runner(t)
+		job := job(r)
+		job.Deadline = time.Now().Add(limit).UTC().Truncate(time.Microsecond)
+		_, err := f.execute(t, r, job)
+		wantFailure(t, err, ErrTypeTimeout, false)
+		return f
+	})
 	f.wantDead(t, "cli", "child")
 
 	f = setup(t, scenario{CLI: "ok"})
-	r = f.runner(t)
+	r := f.runner(t)
+	job := job(r)
 	job.Deadline = time.Now().Add(-time.Second).UTC().Truncate(time.Microsecond)
-	_, err = f.execute(t, r, job)
+	_, err := f.execute(t, r, job)
 	wantFailure(t, err, ErrTypeTimeout, false)
 	if f.seen(t) != nil {
 		t.Error("deadline이 지난 작업의 CLI를 실행함")
@@ -538,7 +576,7 @@ func TestRun_WorkerStops(t *testing.T) {
 	f := setup(t, scenario{CLI: "hang"})
 	r := f.runner(t)
 	stop := make(chan struct{})
-	time.AfterFunc(2*time.Second, func() { close(stop) })
+	f.onceUp(t, func() { close(stop) })
 	_, err := f.execute(t, r, job(r), func(env *testsuite.TestActivityEnvironment) { env.SetWorkerStopChannel(stop) })
 	wantFailure(t, err, ErrTypeStopping, true)
 	f.wantDead(t, "cli", "child")
@@ -548,7 +586,7 @@ func TestLaunch_Canceled(t *testing.T) {
 	f := setup(t, scenario{CLI: "hang"})
 	r := f.runner(t)
 	ctx, cancel := context.WithCancel(t.Context())
-	time.AfterFunc(2*time.Second, cancel)
+	f.onceUp(t, cancel)
 	_, err := launch{
 		path: r.launcher, args: []string{"run", "--policy", r.bots["helper"].policy, "--", "claude"},
 		env: r.env, dir: r.workDir, limit: r.limit, grace: r.grace,
