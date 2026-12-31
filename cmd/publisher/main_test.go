@@ -150,6 +150,27 @@ func TestOntology(t *testing.T) {
 	}
 }
 
+func TestExecutions(t *testing.T) {
+	key := file(t, strings.Repeat("0f", 32)+"\n")
+	const address, build = "https://ontology.example.com", "abc123"
+	for name, c := range map[string]struct {
+		url, key, build string
+		used, ok        bool
+	}{
+		"키 없음":     {address, "", build, false, true},
+		"모두 있음":    {address, key, build, true, true},
+		"주소 없음":    {"", key, build, false, false},
+		"빌드 id 없음": {address, key, "", false, false},
+		"형식이 다른 키": {address, file(t, "0f"), build, false, false},
+		"키 파일이 없음": {address, key + ".none", build, false, false},
+	} {
+		e, err := executions(getenv(map[string]string{ontologyURL: c.url, executionKeyFile: c.key, buildID: c.build}))
+		if (e != nil) != c.used || (err == nil) != c.ok {
+			t.Errorf("%s: %v %v", name, e, err)
+		}
+	}
+}
+
 // 하던 일은 멈추라는 신호를 받아도 끝낸다. 중간에 끊으면 올라간 알림을 보낸 것으로 적지 못해 다시 올린다.
 func TestRepeat(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

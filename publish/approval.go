@@ -65,7 +65,8 @@ func (p *Publisher) PublishApproved(ctx context.Context, a Approved) (string, er
 	if p.now != nil {
 		now = p.now
 	}
-	verified, err := p.Verifier.Verify(a.Envelope, now())
+	started := now()
+	verified, err := p.Verifier.Verify(a.Envelope, started)
 	if err != nil {
 		return "", reject(ruleApproval, "%v", err)
 	}
@@ -109,7 +110,8 @@ func (p *Publisher) PublishApproved(ctx context.Context, a Approved) (string, er
 	}
 	// 다시 읽기에 실패해도 리뷰는 올라가 있다. id가 기록에 없으면 dismiss_review_comment로 철회할 수 없다.
 	runrecord.Set(ctx, record.Span{record.ProposalID: doc.ProposalID, runrecord.ExternalRef: id})
-	return id, p.GitHub.readback(ctx, target.Repository, target.Number, id, r)
+	readback := p.GitHub.readback(ctx, target.Repository, target.Number, id, r)
+	return id, p.settle(ctx, verified, id, started, now(), readback)
 }
 
 // reviewOf는 승인 문서와 첨부에서 리뷰를 만든다.

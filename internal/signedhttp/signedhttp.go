@@ -82,6 +82,11 @@ func loopback(host string) bool {
 	return host == "localhost" || ip != nil && ip.IsLoopback()
 }
 
+// At은 같은 연결로 하위 경로에 보내는 클라이언트다. path의 글자는 부르는 쪽이 확인한다.
+func (c *Client) At(path string) *Client {
+	return &Client{&Endpoint{url: c.endpoint.url + "/" + path, client: c.endpoint.client}, c.caller, c.key}
+}
+
 // Post는 JSON 본문을 바이트 그대로 보내고 상태 코드와 응답 본문을 돌려준다. maxAnswer를 넘는 응답은 잘린다.
 func (c *Client) Post(ctx context.Context, body []byte) (int, []byte, error) {
 	return c.endpoint.Post(ctx, body, func(r *http.Request) { reqauth.Sign(r, body, c.caller, c.key, time.Now()) })

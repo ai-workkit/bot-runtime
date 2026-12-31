@@ -1,6 +1,6 @@
 # 출력 검사와 Slack·GitHub 게시
 
-- 작업: `rt.publish.impl`(#28), 방의 공개 범위 확인(#34)
+- 작업: `rt.publish.impl`(#28), 방의 공개 범위 확인(#34), 리뷰 id의 기록(#78)
 - 앞 계약: [작업 메시지 task.v1과 output.v1](rt-task.md), [트리거 라우팅](rt-route.md), [무승인 동작 권한 회수](rt-killswitch.md#무승인-동작-권한-회수), [외부로 나가는 HTTP](rt-egress.md), [페이로드 암호화](rt-codec.md), [승인 문서 v2](https://github.com/ai-workkit/bot-approval)
 - 코드: `publish/`, `cmd/publisher/main.go`, `migrations/0009_publication.sql`, `migrations/0012_notice_grants.sql`
 - 승인 카드의 화면과 버튼 값: bot-approval의 [게이트 API](https://github.com/ai-workkit/bot-approval/blob/main/docs/gate-api.md)와 `card` 패키지
@@ -180,6 +180,22 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 - 이미 올린 제안을 다시 부르면 `publication`의 id를 같은 속성으로 넘김
 - 올리지 못했거나 올렸는지 모르면 넘기지 않음. 올린 뒤 `publication`에 남기지 못한 때는 `publish_unknown`의 문구에만 id가 있음
 
+### 온톨로지의 Execution
+
+다시 읽기까지 끝난 리뷰는 게시기가 온톨로지의 `POST /v1/proposals/{id}/executions`(ontology `docs/design/proposals.md`)에 보냄. 온톨로지가 `Execution` 객체를 만들고, `review_of_pr` 규칙이 그 `external_ref`로 되돌릴 리뷰를 찾음
+
+| 다시 읽은 결과 | 보내는 값 |
+|---|---|
+| 보낸 것과 같음 | `succeeded`, `readback_ok` |
+| 다름 | `failed`, `readback_mismatch`. 활동은 그대로 `publish_readback`으로 끝남 |
+| 읽지 못함, 올리지 못함, 올렸는지 모름 | 보내지 않음. 확정하지 못한 실행임 |
+
+- `external_ref`는 리뷰 id, `nonce`와 `key_id`는 검증한 승인 문서의 값, `executor_version`은 `PUBLISHER_BUILD_ID`
+- 정의의 실행기인 `publisher` 이름으로 서명함. 방의 공개 범위를 묻는 `bot-runtime` 키로는 온톨로지가 받지 않음
+- 연결 실패, 5xx, 429는 다시 시도함. 리뷰는 다시 올리지 않고 다시 읽은 뒤 결과만 보냄. 온톨로지는 같은 `nonce`, 결과, id를 한 번만 기록함
+- 끝내 남기지 못하면 `publish_unrecorded`. 문구에 리뷰 id, 다시 읽은 결과, 온톨로지의 오류 코드가 있음. 기다리는 사이 승인이 만료되면 `publish_unconfirmed`로 끝남
+- 키가 없는 게시기는 보내지 않고 시작할 때 경고를 남김
+
 ## 한 번만 올리기
 
 - 보내기 전에 `publication`에 행을 넣음. 키는 `output:<task_id>`, `notice:<task_id>`, `card:<proposal_id>`, `proposal:<proposal_id>` 가운데 하나이고 승인 문서의 `nonce`도 고유함. 행을 넣은 시도만 보냄
@@ -208,6 +224,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | `publish_unknown` | 올라갔는지 모름 | 안 함 |
 | `publish_readback` | 올린 리뷰가 보낸 것과 다름 | 안 함 |
 | `publish_unconfirmed` | 리뷰를 올렸지만 다시 읽지 못함. 문구에 리뷰 id가 있음 | 실패에 따라 다름 |
+| `publish_unrecorded` | 리뷰를 올렸지만 온톨로지에 결과를 남기지 못함. 문구에 리뷰 id가 있음 | 연결 실패, 5xx, 429만 함 |
 | `publish_unavailable` | 게시 전의 DB나 GitHub 읽기 실패 | 함 |
 
 - 속도 제한은 429, 403(`Retry-After`, 남은 수 0, secondary rate limit), Slack의 `ratelimited`. 서비스가 알려 준 시간 뒤에 다시 시도함. 알려 주지 않으면 재시도 정책의 간격
@@ -262,6 +279,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | 1회 실행 | `TestPublishApproved_Once`, `TestPublishApproved_NonceOnce`, `TestOnce_Outcomes`, `TestOnce_RecordsAfterCancel`, `TestOnce_OneClaims`(통합), `TestPublishApproved_NonceOncePostgres`(통합), `TestPublishOutput_Postgres`(통합) |
 | 첨부 해시와 개수 | `TestPublishApproved_Attachment`, `TestPublishApproved_Rules` |
 | 올린 리뷰의 id를 실행 기록에 남김. 다시 읽기에 실패한 실행도 같음 | `TestPublishApproved_RecordsReviewID` |
+| 온톨로지에 남긴 id가 올린 리뷰의 id와 같음. 확정한 결과만 보냄, 남기지 못하면 성공으로 끝내지 않음 | `TestExecutions_ReviewID`, `TestExecutions_OnlySettled`, `TestExecutions_Failures`, `TestExecutions_MismatchRetried`, `TestNewExecutions`, `TestExecutions`(`cmd/publisher`) |
 | 다시 읽기 | `TestGitHub_Readback`, `TestPublishApproved_ReadbackMismatch` |
 | 다시 읽기의 실패를 보내기의 거부와 나눔 | `TestPublishApproved_ReadbackFailure`, `TestPublishApproved_ReadbackRecovers`, `TestPublishApproved_PostRefused` |
 | 올린 뒤의 시도가 막혀도 리뷰 id를 남김 | `TestPublishApproved_BlockedAfterPost`, `TestPublishApproved_HeartbeatTemporal`(통합) |
@@ -273,7 +291,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 - `publish.approved`를 부르는 흐름(#29). 승인 결과와 승인 문서를 워크플로에 보내는 쪽의 계약이 없음
 - 근거를 빠뜨린 답을 찾는 일. 도구가 돌려준 객체와 `evidence_refs`를 견주는 곳이 없음
 - 카드에 적힌 요청자가 접수한 값과 같은지 확인하는 일. 제안을 읽는 온톨로지 API는 승인 게이트만 부를 수 있음
-- 온톨로지 `Execution` 객체. ontology에 실행 기록을 받는 API가 없어 `bot.external_ref`가 `Execution.external_ref`로 옮겨지지 않음. 그때까지 `review_of_pr`은 모든 제안을 거부함
+- 실제 온톨로지에 실행 결과를 남기는 일은 확인하지 못함. 온톨로지가 `post_review_comment` 제안을 아직 접수하지 않아(`gate:bound_sha_unsupported`) 남길 제안이 없음
 - 워커가 예약 시각을 꾸미면 새 `task_id`가 되어 예약의 방에 한 번 더 올릴 수 있음. 방은 바뀌지 않음
 - `head_sha`가 PR의 지금 head인지는 서명 전에만 확인함. 서명 뒤 새 커밋이 올라오면 리뷰는 승인한 커밋에 달림
 - `dismiss_review_comment` 실행. `registry/actions.json`에는 있고 게시기에는 없음
