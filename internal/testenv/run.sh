@@ -37,13 +37,14 @@ wait_ready() {
   done
 }
 
+# 데이터가 메모리(tmpfs)에 있어 WAL이 기본 상한 1GB까지 쌓이지 않게 한다
 # 인코딩과 로캘은 bot-deploy의 initdb와 같다. 마이그레이션 도구가 verify-full만 받아 일회용 인증서로 TLS를 켠다
 docker run -d --name "$postgres" -p 127.0.0.1::5432 --tmpfs /tmp --entrypoint bash "$postgres_image" -euc '
   initdb -D /tmp/pg -U postgres --encoding=UTF8 --locale=C --auth-local=trust --auth-host=scram-sha-256 >/dev/null
   echo "host all all all scram-sha-256" >>/tmp/pg/pg_hba.conf
   (umask 077; openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=itest -addext subjectAltName=IP:127.0.0.1 \
     -keyout /tmp/pg/server.key -out /tmp/pg/server.crt 2>/tmp/openssl.log) || { cat /tmp/openssl.log >&2; exit 1; }
-  exec postgres -D /tmp/pg -c ssl=on -c listen_addresses="*" -c unix_socket_directories=/tmp' >/dev/null
+  exec postgres -D /tmp/pg -c max_wal_size=128MB -c ssl=on -c listen_addresses="*" -c unix_socket_directories=/tmp' >/dev/null
 docker run -d --name "$temporal" -p 127.0.0.1::7233 "$temporal_image" \
   server start-dev --ip 0.0.0.0 --headless >/dev/null
 s3_secret_key=$(openssl rand -hex 16)
