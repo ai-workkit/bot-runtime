@@ -199,6 +199,7 @@ internal_providers: [in-house]   # data_scope: customer가 쓸 수 있는 모델
   - `tools/botdiff`의 테스트가 검사한다. `make itest`도 이 테스트를 실행해 `check`가 건너뛰어진 PR은 `itest`가 실패한다
 - 팀 구성원은 [`tools/botdiff/teams.yaml`](tools/botdiff/teams.yaml)에 GitHub 로그인으로 적는다. 승인은 base 브랜치의 파일로 확인한다
 - 새 정의는 `.github/CODEOWNERS`에 `/bots/<id>/` 줄을 함께 넣는다. 줄이 없거나, 뒤의 줄이 덮어쓰거나, 소유자가 `owner` 팀(`tier: core`면 런타임 담당 팀) 구성원이 아니면 실패한다
+- Go 파일이 있는 새 최상위 디렉터리와 `cmd/` 아래 새 프로그램은 `.github/CODEOWNERS`에 자기 경로 줄을 함께 넣는다. 줄이 없거나, 뒤의 줄이 덮어쓰거나, 소유자가 런타임 담당 팀 구성원이 아니면 `tools/botdiff`의 테스트가 실패한다
 - 리뷰를 내거나 취소하면 `approval-recheck`가 `approval`을 다시 실행한다. fork에서 온 PR은 토큰이 읽기 전용이라 Actions 화면에서 직접 다시 실행한다
 
 ## 디스패처 실행
@@ -453,6 +454,7 @@ make itest
 - 못 함: `registry/tools.yaml`의 경로가 bot-guard 프록시 허용 목록에 있는지. 허용 목록이 아직 없음(ai-workkit/bot-guard#17)
 - 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타 확인. 스키마와 `botdef lint` 모두 형식만 봄
 - 확인: `botdiff`의 상향 항목, 승인 조건, CODEOWNERS 대조를 하나씩 빼면 테스트가 실패
+- 확인: `.github/CODEOWNERS`에서 Go 패키지 줄 22개를 하나씩 지우면 테스트가 실패
 - 확인: `bots/runtime.yaml`의 두 값 비교와 승인 확인을 하나씩 빼면 테스트가 실패
 - 확인: PR이 `tools/botdiff`나 `botdef`를 고쳐도 상향이면 `approval` 스크립트가 실패(테스트가 임시 저장소에서 실행)
 - 확인: 다른 base로 통과한 상향 PR의 base를 `main`으로 바꾸면 `approval`이 실패(테스트 PR의 Actions 실행)
