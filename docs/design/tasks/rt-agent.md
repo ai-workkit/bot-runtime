@@ -138,6 +138,7 @@ CLI ── stdio ──▶ bot-guard mcp ── srt 프록시 ──▶ bot-guar
 | `WORKER_BUILD_ID` | 예 | 워커 이미지를 만든 커밋([배포 중 실행 보호](rt-queues.md#배포-중-실행-보호)) |
 | `WORKER_METRICS_ADDRESS` | 아니요 | SDK 지표를 낼 주소. 기본 `0.0.0.0:9090` |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | 예 | span을 보낼 전체 주소(`/v1/traces`까지) |
+| `LANGFUSE_TRACING_ENVIRONMENT` | 아니요 | [Langfuse의 환경 이름](rt-record.md#langfuse의-환경-이름) |
 | `BOTS_DIR` | 예 | 정의 디렉터리들의 상위 디렉터리 |
 | `AGENT_LAUNCHER` | 예 | `bot-guard` 실행 파일의 절대 경로. `PATH`에서 찾지 않음 |
 | `AGENT_POLICY_DIR` | 예 | `<sandbox_policy>.toml`이 있는 디렉터리. 도구 프록시의 주소도 여기서 읽음 |
@@ -160,4 +161,4 @@ CLI ── stdio ──▶ bot-guard mcp ── srt 프록시 ──▶ bot-guar
 | `body_ref` 본문 읽기 | #20 |
 | 온톨로지 저장된 질의 도구. 실행별 [워크로드 토큰](rt-wltoken.md#샌드박스와-토큰)이 필요해 프록시를 실행마다 띄워야 함. 샌드박스 정책의 프록시 포트가 고정이고 프록시를 에이전트와 다른 OS 사용자로 띄워야 해 [선언형의 방식](rt-decl.md#온톨로지-저장된-질의)을 그대로 쓰지 못함. 지금은 이런 정의가 있으면 시작하지 않음 | 없음 |
 | 실제 CLI와 모델로 도구를 부르고 정산하는 확인 | 없음 |
-| [실행 기록](rt-record.md)에 넣을 토큰 사용량 | 없음 |
+| [실행 기록](rt-record.md)에 넣을 토큰 사용량과 비용 | 없음 |

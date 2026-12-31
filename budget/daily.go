@@ -227,6 +227,16 @@ func (d *Daily) Start(ctx context.Context, botID, runID string) error {
 	})
 }
 
+// Cost는 호출 하나의 비용(USD)이다. 정산과 같은 단가로 센다. 단가가 없거나 믿을 수 없는 사용량이면 nil이다.
+func (d *Daily) Cost(provider, name string, u Usage) *float64 {
+	p, ok := d.config.prices[model{provider, name}]
+	if !ok || u.known(true) == nil {
+		return nil
+	}
+	usd := float64(p.cost(u)) / nanoPerUSD
+	return &usd
+}
+
 // Call은 모델에 보낼 요청 하나다.
 type Call struct {
 	Provider        string

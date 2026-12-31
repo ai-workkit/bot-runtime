@@ -69,6 +69,8 @@ type Slots interface {
 
 // Daily는 모델 요청마다 하루와 실행당 상한을 예약하고 정산한다. *budget.Daily가 구현한다.
 type Daily interface {
+	// Cost는 정산과 같은 단가로 센 비용(USD)이다. 모르면 nil이다
+	Cost(provider, model string, u budget.Usage) *float64
 	Call(ctx context.Context, botID, runID string, c budget.Call, send func(ctx context.Context, maxOutput int64) (*budget.Usage, error)) error
 }
 
@@ -280,6 +282,7 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot) (Result, error) {
 	c.charge = func(ctx context.Context, call budget.Call, send func(context.Context, int64) (*budget.Usage, error)) error {
 		return r.daily.Call(ctx, t.BotID, t.TaskID, call, send)
 	}
+	c.cost = func(u budget.Usage) *float64 { return r.daily.Cost(b.settings.Provider, b.settings.Model, u) }
 	limit := min(time.Duration(t.Budget.TimeoutSeconds)*time.Second, time.Until(t.Deadline))
 	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -392,6 +395,7 @@ func (e Evaluator) Answer(ctx context.Context, r eval.Request) (eval.Response, e
 			_, err := send(ctx, call.MaxOutputTokens)
 			return err
 		},
+		cost: func(budget.Usage) *float64 { return nil }, // 평가는 실행 기록을 남기지 않는다
 	}
 	text, err := c.run(ctx)
 	return eval.Response{Text: text, InputTokens: c.usage.InputTokens, OutputTokens: c.usage.OutputTokens}, err

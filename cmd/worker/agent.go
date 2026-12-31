@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
@@ -23,9 +24,20 @@ import (
 // tracesEndpoint는 에이전트 실행의 span과 실행 기록을 보낼 주소를 담은 환경 변수다.
 const tracesEndpoint = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
 
+// tracesEnvironment는 Langfuse의 환경 이름을 담은 환경 변수다. 비면 보내지 않아 Langfuse가 default로 둔다.
+// 이름은 Langfuse SDK가 읽는 것과 같다.
+const tracesEnvironment = "LANGFUSE_TRACING_ENVIRONMENT"
+
+// newProvider는 이 워커의 span을 내보낼 곳을 만든다.
+func newProvider(ctx context.Context, getenv func(string) string) (*sdktrace.TracerProvider, error) {
+	return otelrecord.NewProvider(ctx, otelrecord.ExportConfig{
+		EndpointURL: getenv(tracesEndpoint), ServiceName: "bot-runtime-worker", Environment: getenv(tracesEnvironment),
+	})
+}
+
 // runTraced는 interrupt를 받을 때까지 span을 내보내는 워커를 돌리고, 끝나면 남은 span을 내보낸다.
 func runTraced(ctx context.Context, getenv func(string) string, interrupt <-chan any, build func(trace.Tracer) (worker.Worker, error)) (err error) {
-	provider, err := otelrecord.NewProvider(ctx, otelrecord.ExportConfig{EndpointURL: getenv(tracesEndpoint), ServiceName: "bot-runtime-worker"})
+	provider, err := newProvider(ctx, getenv)
 	if err != nil {
 		return err
 	}

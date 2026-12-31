@@ -79,7 +79,7 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 | 함수 | 쓰는 곳 |
 |---|---|
 | `runrecord.Set(ctx, attrs)` | 처리기가 봇 고유 속성을 더함. 이름은 `bot.`으로 시작. 원문은 넣지 않음 |
-| `runrecord.Model`, `runrecord.Tool` | 선언형이 모델 호출과 도구 호출마다 단계를 더함. 토큰은 모델 단계에만 있음 |
+| `runrecord.Model`, `runrecord.Tool` | 선언형이 모델 호출과 도구 호출마다 단계를 더함. 토큰과 [비용](#단계의-비용)은 모델 단계에만 있음 |
 
 - 게시기는 승인된 리뷰를 올리면 `bot.external_ref`와 `bot.proposal_id`를 남김([리뷰 id의 기록](rt-publish.md#리뷰-id의-기록))
 - 선언형은 `bot.config_hash`도 남김. 값은 평가와 같은 설정 해시
@@ -96,10 +96,27 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 | `WORKER_TASK_QUEUE` | 예 | `record` |
 | `BOTS_DIR` | 예 | `runtime.yaml`의 `internal_providers`를 읽음 |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | 예 | 기록을 보낼 전체 주소(`/v1/traces`까지) |
+| `LANGFUSE_TRACING_ENVIRONMENT` | 아니요 | [Langfuse의 환경 이름](#langfuse의-환경-이름) |
 
 - `Validate`에 걸리면 다시 시도하지 않음. `data_scope`가 `internal`이 아니면 오류에 위반 내용을 넣지 않음
 - `runtime.yaml`에 없는 모델 제공자는 외부로 보고 검사함. 고객 데이터를 외부 모델에 보낸 기록은 실행 실패
-- 내보낸 뒤 활동이 끝나기 전에 워커가 죽으면 같은 실행의 trace가 둘이 됨. 대사가 불일치로 알림
+- 활동을 다시 시도해 같은 기록을 두 번 보내도 trace와 span의 id가 같음(`otelrecord`의 `StableIDs`). Langfuse가 하나로 합치고, 합치기 전에도 대사는 trace id로 세어 하나임
+- 합치기 전에는 화면에 단계와 비용이 두 번 보일 수 있음([bot-record의 한계](https://github.com/ai-workkit/bot-record/blob/main/docs/design/otel-span.md#43-실행-기록-여러-건을-겹치지-않게-보내기))
+
+### Langfuse의 환경 이름
+
+- `LANGFUSE_TRACING_ENVIRONMENT`. Langfuse SDK가 읽는 이름과 같음. 예: `production`, `local`
+- 비면 보내지 않음. Langfuse가 `default`로 저장
+- 소문자, 숫자, `-`, `_` 1~40자이고 `langfuse`로 시작할 수 없음. 틀리면 시작하지 않음. Langfuse는 틀린 이름을 알리지 않고 `default`로 저장함
+- 관문, 에이전트 워커, 기록 워커에 같은 값을 넣음. 게시기, 디스패처, 처리기와 선언형 워커는 span을 보내지 않아 읽지 않음
+- 대사는 환경으로 거르지 않음. 시험 실행을 대사에서 빼려면 Langfuse 프로젝트를 나눔
+
+### 단계의 비용
+
+- 선언형의 모델 단계에 `bot.cost_usd`를 남김. [예산 정산](rt-budget.md)과 같은 단가와 사용량으로 셈. `otelrecord`가 Langfuse의 비용 칸으로 보냄
+- 실행의 합은 남기지 않음. 단계의 비용만 더하면 됨
+- 실패한 요청에는 남기지 않음. 예산은 사용량을 모르면 예약한 상한만큼 쓴 것으로 세지만, 쓴 돈이 아니라 가장 큰 값임. 비용이 없는 단계는 Langfuse가 등록된 모델 단가로 셈
+- 그래서 Langfuse의 하루 합은 `budget_day`보다 작을 수 있음. 다시 시도한 활동의 앞 시도, 취소된 활동, 에이전트의 비용도 빠짐. 상한 판단은 `budget_day`로 함
 
 ## 대사
 
@@ -160,6 +177,9 @@ go run ./cmd/botdef locate bots/<봇 id> <bot.version>
 | Continue-As-New로 넘기는 실행은 기록하지 않음 | `TestExecute_ContinueAsNewIsNotRecorded` |
 | 시작 시각은 Temporal의 실행 시작 | `TestExecute_StartsWithWorkflow` |
 | 부모 없는 trace | `TestExecute_RecordsTaskAndSteps` |
+| 같은 기록을 다시 보내도 trace 하나 | `TestRecorder_ResendKeepsOneTrace` |
+| 환경 이름이 없으면 보내지 않고, 틀리면 시작하지 않음 | `TestNewProvider_Environment`(워커, 관문) |
+| 모델 단계의 비용. 실패한 요청과 모르는 비용은 비움 | `TestRun_RecordsStepCost`, `TestDaily_Cost` |
 | 대사 기대 목록과 정의 목록 일치 | `TestExpect_MatchesDefinitions`, `TestExpect_ScheduledRuns` |
 | 실행 수를 일부만 세고 넘어가지 않음 | `TestRuns_CountsEveryPage`, `TestCalls_SumsAndFailsTogether` |
 | 예제 봇 3종의 대사 불일치 0건, 기록 하나가 빠지면 불일치 | `TestRecord_ReconcilesAndFollowsDefinitionVersion` |
@@ -173,4 +193,4 @@ go run ./cmd/botdef locate bots/<봇 id> <bot.version>
 - 워크플로 워커의 배포. 그때까지 운영 실행은 기록되지 않음
 - bot-deploy의 kind와 Compose 스모크에 확인 이미지를 거는 일. 워크플로 워커와 게시기가 떠 있어야 함
 - `-check`를 하루 한 번 부르는 프로세스의 배포
-- 에이전트의 토큰 사용량. 활동의 결과가 `output.v1`뿐이고 CLI의 출력에서 사용량을 읽지 않음
+- 에이전트의 토큰 사용량과 비용. 활동의 결과가 `output.v1`뿐이라 정산한 사용량이 기록에 오지 않음

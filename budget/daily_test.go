@@ -89,6 +89,25 @@ func TestPrice(t *testing.T) {
 	}
 }
 
+// 실행 기록에 적는 비용은 정산과 같은 단가로 센다. 모르는 비용을 0으로 적지 않는다.
+func TestDaily_Cost(t *testing.T) {
+	c, err := ReadConfig(configFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Daily{config: c}
+	used := Usage{InputTokens: 1000, CacheReadTokens: 10_000, CacheWriteTokens: 100, OutputTokens: 1000}
+	if got := d.Cost("example-provider", "example-model", used); got == nil || *got != 0.0072 {
+		t.Errorf("비용 %v, 기대값 0.0072", got)
+	}
+	if got := d.Cost("example-provider", "other", used); got != nil {
+		t.Errorf("단가가 없는 모델의 비용 %v", *got)
+	}
+	if got := d.Cost("example-provider", "example-model", Usage{}); got != nil {
+		t.Errorf("모델이 알려 주지 않은 사용량의 비용 %v", *got)
+	}
+}
+
 func TestUsageKnown(t *testing.T) {
 	for name, c := range map[string]struct {
 		usage            *Usage

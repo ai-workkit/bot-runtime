@@ -92,6 +92,7 @@ type charge func(ctx context.Context, c budget.Call, send func(ctx context.Conte
 type conversation struct {
 	client    model.Client
 	charge    charge
+	cost      func(budget.Usage) *float64 // 요청 하나의 비용(USD). 모르면 nil
 	waits     []time.Duration
 	settings  eval.Settings
 	tools     toolbox // settings.Tools가 비면 쓰지 않는다
@@ -196,16 +197,21 @@ func (c *conversation) sendOnce(ctx context.Context, req model.Request, input in
 		start := time.Now()
 		var err error
 		reply, err = c.client.Generate(ctx, req)
-		runrecord.Model(ctx, start, c.settings.Provider, c.settings.Model, reply.Usage.InputTokens, reply.Usage.OutputTokens)
+		used := budget.Usage{
+			InputTokens:     reply.Usage.InputTokens - reply.CacheReadTokens - reply.CacheWriteTokens,
+			CacheReadTokens: reply.CacheReadTokens, CacheWriteTokens: reply.CacheWriteTokens, OutputTokens: reply.Usage.OutputTokens,
+		}
+		var cost *float64
+		if err == nil { // 실패한 요청의 사용량은 덜 센 값일 수 있다
+			cost = c.cost(used)
+		}
+		runrecord.Model(ctx, start, c.settings.Provider, c.settings.Model, reply.Usage.InputTokens, reply.Usage.OutputTokens, cost)
 		c.usage.InputTokens += reply.Usage.InputTokens
 		c.usage.OutputTokens += reply.Usage.OutputTokens
 		if err != nil {
 			return failedUsage(err), modelFailure(err)
 		}
-		return &budget.Usage{
-			InputTokens:     reply.Usage.InputTokens - reply.CacheReadTokens - reply.CacheWriteTokens,
-			CacheReadTokens: reply.CacheReadTokens, CacheWriteTokens: reply.CacheWriteTokens, OutputTokens: reply.Usage.OutputTokens,
-		}, nil
+		return &used, nil
 	})
 	var f *failure
 	if err != nil && !errors.As(err, &f) {

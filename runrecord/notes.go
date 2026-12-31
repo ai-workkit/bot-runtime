@@ -45,12 +45,16 @@ func Set(ctx context.Context, attrs record.Span) {
 	add(ctx, func(n *Notes) { maps.Copy(n.attrs, attrs) })
 }
 
-// Model은 start에 시작해 지금 끝난 모델 호출을 단계로 더한다.
-func Model(ctx context.Context, start time.Time, provider, model string, inputTokens, outputTokens int64) {
-	step(ctx, start, "model", record.Span{
+// Model은 start에 시작해 지금 끝난 모델 호출을 단계로 더한다. 비용을 모르면 costUSD는 nil이다.
+func Model(ctx context.Context, start time.Time, provider, model string, inputTokens, outputTokens int64, costUSD *float64) {
+	attrs := record.Span{
 		record.ProviderName: provider, record.RequestModel: model,
 		record.InputTokens: inputTokens, record.OutputTokens: outputTokens,
-	})
+	}
+	if costUSD != nil {
+		attrs[record.CostUSD] = *costUSD
+	}
+	step(ctx, start, "model", attrs)
 }
 
 // Tool은 start에 시작해 지금 끝난 읽기 도구 호출을 단계로 더한다.
