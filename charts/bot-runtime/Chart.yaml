@@ -1,0 +1,8 @@
+apiVersion: v2
+name: bot-runtime
+description: 관문, 디스패처, 워커, 게시기, codec-server
+type: application
+# 발행할 때 <이 버전>-git-<커밋 12자>로 바꾼다(scripts/package-chart.sh)
+version: 0.1.0
+appVersion: dev
+kubeVersion: ">=1.30.0-0"

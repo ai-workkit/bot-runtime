@@ -1,0 +1,56 @@
+{{- $probe := dict "httpGet" (dict "path" "/metrics" "port" "metrics") }}
+{{- with .Values.recordWorker }}
+{{- if .enabled }}
+{{- $files := append (include "bot-runtime.temporalFiles" (list $ .temporalTLSSecret) | fromYamlArray)
+      (dict "secret" $.Values.otlp.caSecret.name "key" $.Values.otlp.caSecret.key "path" "otlp-ca.crt") }}
+{{- include "bot-runtime.deployment" (dict
+      "root" $ "name" "record-worker" "command" (list "/worker") "replicas" .replicas "metrics" true "grace" 45
+      "podLabels" (dict "bot-platform/metrics" "temporal-sdk")
+      "env" (join "\n" (list "- {name: WORKER_TASK_QUEUE, value: record}" "- {name: BOTS_DIR, value: /bots}"
+        (include "bot-runtime.temporalEnv" $) (include "bot-runtime.otlpEnv" $)))
+      "files" $files "probe" $probe "resources" .resources) }}
+{{- end }}
+{{- end }}
+{{- /* 시작한 실행은 끝까지 같은 빌드 id의 워커가 받으므로 이미지마다 Deployment를 따로 둠(docs/design/tasks/rt-queues.md) */ -}}
+{{- $w := .Values.worker }}
+{{- range $tag := prepend $w.previousTags .Values.image.tag }}
+{{- $build := include "bot-runtime.build" $tag }}
+{{- range $queue := $w.queues }}
+{{- range $mode := list "workflow" "activity" }}
+{{- if get $queue $mode }}
+{{- $database := or (eq $mode "workflow") $queue.declarative }}
+{{- $env := list (include "bot-runtime.workerEnv" (dict "queue" $queue.name "mode" $mode "build" $build "database" $database)) (include "bot-runtime.temporalEnv" $) }}
+{{- $files := include "bot-runtime.temporalFiles" (list $ $w.temporalTLSSecret) | fromYamlArray }}
+{{- if $database }}
+{{- $env = append $env (include "bot-runtime.databaseEnv" (dict "root" $ "user" "bot_worker")) }}
+{{- $files = append (concat $files (include "bot-runtime.databaseFiles" (list $ $w.databasePassword) | fromYamlArray)) (dict "path" "budget.yaml") }}
+{{- end }}
+{{- if and (eq $mode "activity") $queue.declarative }}
+{{- $env = append $env "- {name: WORKER_ANTHROPIC_KEY_FILE, value: /etc/bot-runtime/anthropic-key}" }}
+{{- $env = append $env (include "bot-runtime.egressEnv" (dict "root" $ "egress" $w.egress)) }}
+{{- $files = append $files (dict "secret" $w.anthropicKey.name "key" $w.anthropicKey.key "path" "anthropic-key") }}
+{{- end }}
+---
+{{ include "bot-runtime.deployment" (dict
+      "root" $ "name" "worker" "fullname" (printf "worker-%s-%s-%s" $queue.name $mode $build) "tag" $tag
+      "labels" (dict "bot-runtime/queue" $queue.name "bot-runtime/mode" $mode "bot-runtime/build" $build)
+      "command" (list "/worker") "replicas" (get $queue $mode) "metrics" true
+      "podLabels" (dict "bot-platform/egress" "worker" "bot-platform/metrics" "temporal-sdk")
+      "env" (join "\n" $env) "files" $files "probe" $probe "resources" $w.resources) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "bot-runtime.workerEnv" -}}
+- {name: WORKER_TASK_QUEUE, value: {{ .queue | quote }}}
+- {name: WORKER_BUILD_ID, value: {{ .build | quote }}}
+- {name: BOTS_DIR, value: /bots}
+{{- if eq .mode "workflow" }}
+- {name: WORKER_MODE, value: workflow}
+{{- end }}
+{{- if .database }}
+- {name: WORKER_DATABASE_PASSWORD_FILE, value: /etc/bot-runtime/database-password}
+- {name: WORKER_BUDGET_FILE, value: /etc/bot-runtime/budget.yaml}
+{{- end }}
+{{- end -}}

@@ -1,0 +1,30 @@
+{{- with .Values.dispatcher }}
+{{- if .enabled }}
+{{- $files := concat (include "bot-runtime.databaseFiles" (list $ nil) | fromYamlArray)
+      (include "bot-runtime.temporalFiles" (list $ .temporalTLSSecret) | fromYamlArray) (list (dict "path" "settings.json")) }}
+{{- if .ontology.url }}
+{{- $files = append $files (dict "secret" .ontology.signingKey.name "key" .ontology.signingKey.key "path" "wltoken-key") }}
+{{- $files = append $files (dict "secret" .ontology.caSecret.name "key" .ontology.caSecret.key "path" "ontology-ca.crt") }}
+{{- end }}
+{{- include "bot-runtime.deployment" (dict
+      "root" $ "name" "dispatcher" "command" (list "/dispatcher" "run" "-bots" "/bots" "-settings" "/etc/bot-runtime/settings.json")
+      "strategy" (dict "type" "Recreate") "metrics" true "podLabels" (dict "bot-platform/metrics" "temporal-sdk")
+      "env" (printf "%s\n%s" (include "bot-runtime.temporalEnv" $) (include "bot-runtime.dispatcherEnv" (dict "root" $ "dispatcher" .)))
+      "files" $files "probe" (dict "httpGet" (dict "path" "/metrics" "port" "metrics")) "resources" .resources) }}
+{{- end }}
+{{- end }}
+
+{{- define "bot-runtime.dispatcherEnv" -}}
+{{- $db := .root.Values.database -}}
+{{- with .dispatcher -}}
+- {name: DATABASE_URL, value: "host={{ $db.host }} port={{ int $db.port }} dbname={{ $db.name }} user=bot_dispatcher sslmode=verify-full sslrootcert=/etc/bot-runtime/database-ca.crt"}
+- name: PGPASSWORD
+  valueFrom:
+    secretKeyRef: {name: {{ .databasePassword.name | quote }}, key: {{ .databasePassword.key | quote }}}
+{{- if .ontology.url }}
+- {name: DISPATCHER_ONTOLOGY_URL, value: {{ .ontology.url | quote }}}
+- {name: DISPATCHER_WLTOKEN_KEY_FILE, value: /etc/bot-runtime/wltoken-key}
+- {name: DISPATCHER_ONTOLOGY_CA_FILE, value: /etc/bot-runtime/ontology-ca.crt}
+{{- end }}
+{{- end }}
+{{- end -}}

@@ -1,0 +1,144 @@
+# 켠 역할의 비운 값은 필수다. 형식은 values.schema.json. 비밀값은 두지 않고 Secret 이름과 키만 적는다
+# 이름의 기본값은 bot-deploy가 만드는 것이다. 환경 변수의 뜻은 README와 각 계약에 있다
+
+# git-<커밋 12자>@sha256:<다이제스트>만 받음. 커밋은 워커와 게시기의 빌드 id가 된다. 발행한 차트에는 같은 커밋의 이미지가 들어 있음
+image:
+  repository: ghcr.io/ai-workkit/bot-runtime
+  tag: ""
+
+# 디스패처와 게시기의 설정 JSON(docs/design/tasks/rt-route.md)
+settings: {}
+# 예산 설정(docs/design/tasks/rt-budget.md). 워크플로 워커, 선언형 워커, 예산 API가 읽음
+budget: {}
+
+# 역할의 DB 사용자는 차트가 정함
+database:
+  host: runtime-pooler-rw
+  port: 5432
+  name: runtime
+  caSecret: {name: pgbouncer-tls, key: ca.crt}
+
+# 평문 접속은 받지 않음. 클라이언트 인증서는 역할의 temporalTLSSecret(ca.crt, tls.crt, tls.key)
+temporal:
+  address: temporal-frontend:7233
+  namespace: bot-runtime
+  serverName: temporal-frontend
+codecKeyring: {name: temporal-codec, key: keyring.json}
+
+# 관문과 기록 워커가 span을 보낼 곳. otelrecord가 평문을 거부해 https만 받음
+otlp:
+  tracesURL: ""
+  caSecret: {name: "", key: ca.crt}
+  # LANGFUSE_TRACING_ENVIRONMENT. 비면 보내지 않음
+  environment: ""
+
+# 아웃바운드 프록시를 거치지 않을 이름. temporal.address와 otlp.tracesURL의 호스트는 차트가 더함
+noProxy: .svc,.cluster.local
+
+gateway:
+  enabled: false
+  # Slack 앱의 동시 연결 상한 때문에 9까지
+  replicas: 1
+  databasePassword: {name: bot-gateway-db, key: password}
+  github:
+    secret: {name: "", key: ""}
+    repositories: []
+  jira:
+    secret: {name: "", key: ""}
+    site: ""
+    projects: []
+  slack:
+    # 앱마다 앱 수준 토큰 하나. 비면 Slack을 받지 않음
+    appTokens: []
+    recordActions: []
+  # url을 비우면 승인 버튼을 거부함
+  approval:
+    url: ""
+    key: {name: "", key: ""}
+    caSecret: {name: "", key: ca.crt}
+  egress:
+    proxy: http://egress-gateway:3128
+    allow: [slack.com, wss.slack.com, wss-primary.slack.com, wss-backup.slack.com, wss-mobile.slack.com]
+  resources: &resources
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+# 정의가 다른 디스패처 둘은 서로의 예약을 지우므로 늘 하나이고, 앞 파드를 내린 뒤 띄움
+dispatcher:
+  enabled: false
+  databasePassword: {name: bot-dispatcher-db, key: password}
+  temporalTLSSecret: bot-dispatcher-tls
+  # url을 비우면 제안을 낸 실행이 실패함
+  ontology:
+    url: ""
+    signingKey: {name: wltoken-signing, key: private-key}
+    caSecret: {name: "", key: ca.crt}
+  resources: *resources
+
+publisher:
+  enabled: false
+  databasePassword: {name: bot-publisher-db, key: password}
+  temporalTLSSecret: ""
+  # 앱(chat, approval, notify)마다 봇 토큰 하나
+  slackTokens: {}
+  githubToken: {name: "", key: ""}
+  # 승인 문서의 공개 키. <key_id>: <base64url 공개 키>
+  approvalKeys: {}
+  approvalChannel: ""
+  noticeChannel: ""
+  # url을 비우면 근거가 있는 답을 방에 올리지 않음. publisherKey를 비우면 결과를 남기지 않음
+  ontology:
+    url: ""
+    key: {name: "", key: ""}
+    caSecret: {name: "", key: ca.crt}
+    publisherKey: {name: "", key: ""}
+  egress:
+    proxy: http://egress-outbox:3128
+    allow: [slack.com, api.github.com, hooks.slack.com]
+  resources: *resources
+
+codecServer:
+  enabled: false
+  webOrigin: ""
+  oidc:
+    issuerURL: ""
+    audience: ""
+    groups: []
+    # 비면 이미지의 시스템 인증서로 확인함
+    caSecret: {name: "", key: ca.crt}
+  resources: *resources
+
+# GitHub Actions 봇의 예산 API(docs/design/tasks/rt-budget.md). DB 역할 bot_budget_api가 먼저 있어야 마이그레이션이 적용됨
+budgetApi:
+  enabled: false
+  databasePassword: {name: bot-budget-api-db, key: password}
+  oidc:
+    issuerURL: https://token.actions.githubusercontent.com
+    audience: ""
+  repositories: []
+  egress:
+    proxy: http://egress-budget-api:3128
+    allow: [token.actions.githubusercontent.com]
+  resources: *resources
+
+# 실행 기록을 보내는 워커(record 큐)
+recordWorker:
+  enabled: false
+  replicas: 1
+  temporalTLSSecret: bot-worker-tls
+  resources: *resources
+
+worker:
+  databasePassword: {name: bot-worker-db, key: password}
+  temporalTLSSecret: bot-worker-tls
+  # 켜진 선언형 정의가 있는 큐(declarative: true)의 활동 워커에만 줌
+  anthropicKey: {name: "", key: ""}
+  egress:
+    proxy: http://egress-worker:3128
+    allow: [api.anthropic.com]
+  # 큐마다 워크플로 워커와 활동 워커의 파드 수. agent와 external-* 큐는 활동 워커를 띄우지 않음
+  #   - {name: core, workflow: 1, activity: 1, declarative: false}
+  queues: []
+  # 아직 끝나지 않은 실행을 받는 앞 이미지의 태그. 새 태그로 올리기 전에 지금 태그를 여기에 더하고, 비워지면 뺌
+  previousTags: []
+  resources: *resources

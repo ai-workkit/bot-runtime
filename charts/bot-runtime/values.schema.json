@@ -1,0 +1,1019 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "image",
+    "settings",
+    "budget",
+    "database",
+    "temporal",
+    "codecKeyring",
+    "otlp",
+    "noProxy",
+    "gateway",
+    "dispatcher",
+    "publisher",
+    "codecServer",
+    "budgetApi",
+    "recordWorker",
+    "worker"
+  ],
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "tag"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9./:_-]*$"
+        },
+        "tag": {
+          "type": "string",
+          "pattern": "^git-[0-9a-f]{12}@sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "settings": {
+      "type": "object"
+    },
+    "budget": {
+      "type": "object"
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host",
+        "port",
+        "name",
+        "caSecret"
+      ],
+      "properties": {
+        "host": {
+          "$ref": "#/definitions/host"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$"
+        },
+        "caSecret": {
+          "$ref": "#/definitions/secret"
+        }
+      }
+    },
+    "temporal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "address",
+        "namespace",
+        "serverName"
+      ],
+      "properties": {
+        "address": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.-]+:[0-9]+$"
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "serverName": {
+          "$ref": "#/definitions/host"
+        }
+      }
+    },
+    "codecKeyring": {
+      "$ref": "#/definitions/secret"
+    },
+    "otlp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tracesURL",
+        "caSecret",
+        "environment"
+      ],
+      "properties": {
+        "tracesURL": {
+          "$ref": "#/definitions/optionalURL"
+        },
+        "caSecret": {
+          "$ref": "#/definitions/optionalSecret"
+        },
+        "environment": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{0,40}$",
+          "not": {
+            "pattern": "^langfuse"
+          }
+        }
+      }
+    },
+    "noProxy": {
+      "type": "string",
+      "minLength": 1
+    },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "replicas",
+        "databasePassword",
+        "github",
+        "jira",
+        "slack",
+        "approval",
+        "egress",
+        "resources"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9
+        },
+        "databasePassword": {
+          "$ref": "#/definitions/secret"
+        },
+        "github": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "secret",
+            "repositories"
+          ],
+          "properties": {
+            "secret": {
+              "$ref": "#/definitions/optionalSecret"
+            },
+            "repositories": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
+              }
+            }
+          }
+        },
+        "jira": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "secret",
+            "site",
+            "projects"
+          ],
+          "properties": {
+            "secret": {
+              "$ref": "#/definitions/optionalSecret"
+            },
+            "site": {
+              "type": "string"
+            },
+            "projects": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]*$"
+              }
+            }
+          }
+        },
+        "slack": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "appTokens",
+            "recordActions"
+          ],
+          "properties": {
+            "appTokens": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/secret"
+              }
+            },
+            "recordActions": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[^,]+$"
+              }
+            }
+          }
+        },
+        "approval": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "url",
+            "key",
+            "caSecret"
+          ],
+          "properties": {
+            "url": {
+              "$ref": "#/definitions/optionalURL"
+            },
+            "key": {
+              "$ref": "#/definitions/optionalSecret"
+            },
+            "caSecret": {
+              "$ref": "#/definitions/optionalSecret"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "url"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "key": {
+                    "$ref": "#/definitions/secret"
+                  },
+                  "caSecret": {
+                    "$ref": "#/definitions/secret"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "egress": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "proxy",
+            "allow"
+          ],
+          "properties": {
+            "proxy": {
+              "type": "string",
+              "pattern": "^http://[^/,]+:[0-9]+$"
+            },
+            "allow": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9.-]+$"
+              },
+              "minItems": 1
+            }
+          }
+        },
+        "resources": {
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "properties": {
+              "github": {
+                "properties": {
+                  "secret": {
+                    "$ref": "#/definitions/secret"
+                  },
+                  "repositories": {
+                    "minItems": 1
+                  }
+                }
+              },
+              "jira": {
+                "properties": {
+                  "secret": {
+                    "$ref": "#/definitions/secret"
+                  },
+                  "site": {
+                    "minLength": 1
+                  },
+                  "projects": {
+                    "minItems": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "dispatcher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "databasePassword",
+        "temporalTLSSecret",
+        "ontology",
+        "resources"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "databasePassword": {
+          "$ref": "#/definitions/secret"
+        },
+        "temporalTLSSecret": {
+          "$ref": "#/definitions/secretName"
+        },
+        "ontology": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "url",
+            "caSecret",
+            "signingKey"
+          ],
+          "properties": {
+            "url": {
+              "$ref": "#/definitions/optionalURL"
+            },
+            "caSecret": {
+              "$ref": "#/definitions/optionalSecret"
+            },
+            "signingKey": {
+              "$ref": "#/definitions/optionalSecret"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "url"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "signingKey": {
+                    "$ref": "#/definitions/secret"
+                  },
+                  "caSecret": {
+                    "$ref": "#/definitions/secret"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "resources": {
+          "type": "object"
+        }
+      }
+    },
+    "publisher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "databasePassword",
+        "temporalTLSSecret",
+        "slackTokens",
+        "githubToken",
+        "approvalKeys",
+        "approvalChannel",
+        "noticeChannel",
+        "ontology",
+        "egress",
+        "resources"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "databasePassword": {
+          "$ref": "#/definitions/secret"
+        },
+        "temporalTLSSecret": {
+          "type": "string"
+        },
+        "slackTokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "chat": {
+              "$ref": "#/definitions/secret"
+            },
+            "approval": {
+              "$ref": "#/definitions/secret"
+            },
+            "notify": {
+              "$ref": "#/definitions/secret"
+            }
+          }
+        },
+        "githubToken": {
+          "$ref": "#/definitions/optionalSecret"
+        },
+        "approvalKeys": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "approvalChannel": {
+          "$ref": "#/definitions/channel"
+        },
+        "noticeChannel": {
+          "$ref": "#/definitions/channel"
+        },
+        "ontology": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "url",
+            "caSecret",
+            "key",
+            "publisherKey"
+          ],
+          "properties": {
+            "url": {
+              "$ref": "#/definitions/optionalURL"
+            },
+            "caSecret": {
+              "$ref": "#/definitions/optionalSecret"
+            },
+            "key": {
+              "$ref": "#/definitions/optionalSecret"
+            },
+            "publisherKey": {
+              "$ref": "#/definitions/optionalSecret"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "url"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "key": {
+                    "$ref": "#/definitions/secret"
+                  },
+                  "caSecret": {
+                    "$ref": "#/definitions/secret"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "egress": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "proxy",
+            "allow"
+          ],
+          "properties": {
+            "proxy": {
+              "type": "string",
+              "pattern": "^http://[^/,]+:[0-9]+$"
+            },
+            "allow": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9.-]+$"
+              },
+              "minItems": 1
+            }
+          }
+        },
+        "resources": {
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "properties": {
+              "temporalTLSSecret": {
+                "$ref": "#/definitions/secretName"
+              },
+              "slackTokens": {
+                "minProperties": 1
+              },
+              "githubToken": {
+                "$ref": "#/definitions/secret"
+              },
+              "approvalKeys": {
+                "minProperties": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "codecServer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "webOrigin",
+        "oidc",
+        "resources"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "webOrigin": {
+          "type": "string",
+          "pattern": "^(https://[^/]+)?$"
+        },
+        "oidc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "issuerURL",
+            "audience",
+            "groups",
+            "caSecret"
+          ],
+          "properties": {
+            "issuerURL": {
+              "$ref": "#/definitions/optionalURL"
+            },
+            "audience": {
+              "type": "string"
+            },
+            "groups": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[^,]+$"
+              }
+            },
+            "caSecret": {
+              "$ref": "#/definitions/optionalSecret"
+            }
+          }
+        },
+        "resources": {
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "properties": {
+              "oidc": {
+                "properties": {
+                  "issuerURL": {
+                    "minLength": 1
+                  },
+                  "audience": {
+                    "minLength": 1
+                  },
+                  "groups": {
+                    "minItems": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "budgetApi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "databasePassword",
+        "oidc",
+        "repositories",
+        "egress",
+        "resources"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "databasePassword": {
+          "$ref": "#/definitions/secret"
+        },
+        "oidc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "issuerURL",
+            "audience"
+          ],
+          "properties": {
+            "issuerURL": {
+              "$ref": "#/definitions/optionalURL"
+            },
+            "audience": {
+              "type": "string"
+            }
+          }
+        },
+        "repositories": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
+          }
+        },
+        "egress": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "proxy",
+            "allow"
+          ],
+          "properties": {
+            "proxy": {
+              "type": "string",
+              "pattern": "^http://[^/,]+:[0-9]+$"
+            },
+            "allow": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9.-]+$"
+              },
+              "minItems": 1
+            }
+          }
+        },
+        "resources": {
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "properties": {
+              "oidc": {
+                "properties": {
+                  "issuerURL": {
+                    "minLength": 1
+                  },
+                  "audience": {
+                    "minLength": 1
+                  }
+                }
+              },
+              "repositories": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "recordWorker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "replicas",
+        "temporalTLSSecret",
+        "resources"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "temporalTLSSecret": {
+          "$ref": "#/definitions/secretName"
+        },
+        "resources": {
+          "type": "object"
+        }
+      }
+    },
+    "worker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "databasePassword",
+        "temporalTLSSecret",
+        "anthropicKey",
+        "egress",
+        "queues",
+        "previousTags",
+        "resources"
+      ],
+      "properties": {
+        "databasePassword": {
+          "$ref": "#/definitions/secret"
+        },
+        "temporalTLSSecret": {
+          "$ref": "#/definitions/secretName"
+        },
+        "anthropicKey": {
+          "$ref": "#/definitions/optionalSecret"
+        },
+        "egress": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "proxy",
+            "allow"
+          ],
+          "properties": {
+            "proxy": {
+              "type": "string",
+              "pattern": "^http://[^/,]+:[0-9]+$"
+            },
+            "allow": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9.-]+$"
+              },
+              "minItems": 1
+            }
+          }
+        },
+        "queues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "workflow",
+              "activity",
+              "declarative"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^(core|agent|domain-[a-z0-9-]+|external-[a-z0-9-]+)$"
+              },
+              "workflow": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "activity": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "declarative": {
+                "type": "boolean"
+              }
+            },
+            "if": {
+              "properties": {
+                "name": {
+                  "pattern": "^(agent|external-)"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "activity": {
+                  "const": 0
+                },
+                "declarative": {
+                  "const": false
+                }
+              }
+            }
+          }
+        },
+        "previousTags": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^git-[0-9a-f]{12}@sha256:[0-9a-f]{64}$"
+          }
+        },
+        "resources": {
+          "type": "object"
+        }
+      },
+      "if": {
+        "properties": {
+          "queues": {
+            "contains": {
+              "properties": {
+                "declarative": {
+                  "const": true
+                }
+              },
+              "required": [
+                "declarative"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "anthropicKey": {
+            "$ref": "#/definitions/secret"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          {
+            "properties": {
+              "gateway": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "gateway"
+            ]
+          },
+          {
+            "properties": {
+              "recordWorker": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "recordWorker"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "otlp": {
+            "properties": {
+              "tracesURL": {
+                "minLength": 1
+              },
+              "caSecret": {
+                "$ref": "#/definitions/secret"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "definitions": {
+    "host": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9.-]*$"
+    },
+    "secretName": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
+    },
+    "secret": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "key"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/secretName"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "optionalSecret": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "key"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        }
+      }
+    },
+    "optionalURL": {
+      "type": "string",
+      "pattern": "^(https://[^/?#@]+([/?].*)?)?$"
+    },
+    "channel": {
+      "type": "string",
+      "pattern": "^([CG][A-Z0-9]{1,31})?$"
+    }
+  }
+}

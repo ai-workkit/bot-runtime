@@ -1,0 +1,53 @@
+name: image
+# PR에서는 이미지와 차트를 만들어 검사만 한다. 발행은 사람이 main에서 직접 실행한다.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.1
+      - run: tests/chart.sh
+      - run: internal/testenv/run.sh "$PWD/tests/image.sh"
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.1
+      - name: 이미지와 차트 발행
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tag=git-${GITHUB_SHA:0:12}
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$GITHUB_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          sh scripts/build-image.sh amd64,arm64 --push --metadata-file "$RUNNER_TEMP/image.json" \
+            -t "ghcr.io/ai-workkit/bot-runtime:$tag"
+          pin=$tag@$(jq -er '.["containerimage.digest"]' "$RUNNER_TEMP/image.json")
+          sh scripts/package-chart.sh "$pin" "$RUNNER_TEMP/chart"
+          helm push "$RUNNER_TEMP"/chart/*.tgz oci://ghcr.io/ai-workkit/charts 2>&1 | tee "$RUNNER_TEMP/push.log"
+          printf '이미지 `ghcr.io/ai-workkit/bot-runtime:%s`\n\n```text\n%s\n```\n' "$pin" "$(cat "$RUNNER_TEMP/push.log")" >>"$GITHUB_STEP_SUMMARY"

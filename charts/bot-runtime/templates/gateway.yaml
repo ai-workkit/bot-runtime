@@ -1,0 +1,58 @@
+{{- with .Values.gateway }}
+{{- if .enabled }}
+{{- $env := list (include "bot-runtime.databaseEnv" (dict "root" $ "user" "bot_gateway")) (include "bot-runtime.otlpEnv" $) }}
+{{- $files := concat (include "bot-runtime.databaseFiles" (list $ .databasePassword) | fromYamlArray) (list
+      (dict "secret" .github.secret.name "key" .github.secret.key "path" "github-secret")
+      (dict "secret" .jira.secret.name "key" .jira.secret.key "path" "jira-secret")
+      (dict "secret" $.Values.otlp.caSecret.name "key" $.Values.otlp.caSecret.key "path" "otlp-ca.crt")) }}
+{{- $tokens := list }}
+{{- range $i, $token := .slack.appTokens }}
+{{- $files = append $files (dict "secret" $token.name "key" $token.key "path" (printf "slack-app-%d" $i)) }}
+{{- $tokens = append $tokens (printf "/etc/bot-runtime/slack-app-%d" $i) }}
+{{- end }}
+{{- if $tokens }}
+{{- $env = append $env (include "bot-runtime.egressEnv" (dict "root" $ "egress" .egress)) }}
+{{- end }}
+{{- if .approval.url }}
+{{- $files = append $files (dict "secret" .approval.key.name "key" .approval.key.key "path" "approval-key") }}
+{{- $files = append $files (dict "secret" .approval.caSecret.name "key" .approval.caSecret.key "path" "approval-ca.crt") }}
+{{- end }}
+{{- $own := include "bot-runtime.gatewayEnv" (dict "gateway" . "tokens" $tokens) }}
+{{- include "bot-runtime.deployment" (dict
+      "root" $ "name" "gateway" "command" (list "/gateway") "replicas" .replicas "http" true "metrics" true
+      "podLabels" (dict "bot-platform/egress" "gateway")
+      "env" (join "\n" (append $env $own)) "files" $files
+      "probe" (dict "tcpSocket" (dict "port" "http")) "resources" .resources) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "bot-runtime.labels" (dict "root" $ "name" "gateway") | nindent 4 }}
+spec:
+  selector: {{- include "bot-runtime.labels" (dict "root" $ "name" "gateway") | nindent 4 }}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+{{- end }}
+{{- end }}
+
+{{- define "bot-runtime.gatewayEnv" -}}
+{{- with .gateway -}}
+- {name: GATEWAY_LISTEN, value: "0.0.0.0:8080"}
+- {name: GATEWAY_METRICS_ADDRESS, value: "0.0.0.0:9090"}
+- {name: GATEWAY_DATABASE_PASSWORD_FILE, value: /etc/bot-runtime/database-password}
+- {name: GATEWAY_GITHUB_SECRET_FILE, value: /etc/bot-runtime/github-secret}
+- {name: GATEWAY_GITHUB_REPOS, value: {{ join "," .github.repositories | quote }}}
+- {name: GATEWAY_JIRA_SECRET_FILE, value: /etc/bot-runtime/jira-secret}
+- {name: GATEWAY_JIRA_SITE, value: {{ .jira.site | quote }}}
+- {name: GATEWAY_JIRA_PROJECTS, value: {{ join "," .jira.projects | quote }}}
+- {name: GATEWAY_SLACK_APP_TOKEN_FILES, value: {{ join "," $.tokens | quote }}}
+- {name: GATEWAY_SLACK_RECORD_ACTIONS, value: {{ join "," .slack.recordActions | quote }}}
+{{- if .approval.url }}
+- {name: GATEWAY_APPROVAL_URL, value: {{ .approval.url | quote }}}
+- {name: GATEWAY_APPROVAL_KEY_FILE, value: /etc/bot-runtime/approval-key}
+- {name: GATEWAY_APPROVAL_CA_FILE, value: /etc/bot-runtime/approval-ca.crt}
+{{- end }}
+{{- end }}
+{{- end -}}
