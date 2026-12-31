@@ -33,7 +33,7 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 
 - 게시와 승인까지 함수 안에 넣으면 그 실패도 기록의 상태가 됨
 - 함수가 돌려주는 값은 활동이 남긴 `record.Run`의 JSON. 없으면 `nil`
-- 실패한 활동의 기록은 오류 details에서 찾음. 선언형은 둘째 값, 처리기는 첫 값
+- 실패한 활동의 기록은 오류 details에서 찾음. 선언형은 둘째 값, 처리기는 첫 값. 첫 값이 `budget_exceeded`의 이유 같은 문자열이어도 둘째 값을 찾음
 - 실패한 실행은 함수가 돌려준 기록과 오류 details의 기록을 `Merge`로 합침. 속성은 합치고 단계는 순서대로 이음. 같은 속성의 값이 다르면 `run_record`이고 원래 오류가 원인으로 남음
 - 취소된 실행도 기록함. Continue-As-New로 넘어간 실행은 마지막 실행이 기록함
 - 기록 활동은 30초 상한으로 다시 시도하고 1시간이 지나면 실행을 실패로 끝냄. 두 값 모두 측정값이 아님

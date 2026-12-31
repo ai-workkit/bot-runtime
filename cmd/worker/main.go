@@ -27,7 +27,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/worker/declarative"
 )
 
-// 선언형 정의가 있는 큐만 읽는 환경 변수. 앞의 둘은 비밀값 파일의 경로다.
+// 선언형 정의가 있는 큐만 읽는 환경 변수. 앞의 둘은 비밀값 파일의 경로다. 예산 설정 파일은 budgetFile이다.
 const (
 	modelKeyFile         = "WORKER_ANTHROPIC_KEY_FILE"
 	databasePasswordFile = "WORKER_DATABASE_PASSWORD_FILE"
@@ -117,13 +117,14 @@ func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv 
 	if err != nil || len(defs) == 0 {
 		return func() {}, err
 	}
-	paths, err := require(getenv, modelKeyFile, databasePasswordFile)
+	paths, err := require(getenv, modelKeyFile, databasePasswordFile, budgetFile)
 	if err != nil {
 		return nil, err
 	}
 	key, keyErr := readSecret(paths[0])
 	password, passwordErr := readSecret(paths[1])
-	if err := errors.Join(keyErr, passwordErr); err != nil {
+	prices, pricesErr := budget.ReadConfig(paths[2])
+	if err := errors.Join(keyErr, passwordErr, pricesErr); err != nil {
 		return nil, err
 	}
 	external, err := netout.New(model.AnthropicURL)
@@ -131,9 +132,19 @@ func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv 
 		return nil, err
 	}
 	// 나머지 접속 정보는 pgx가 PGHOST 같은 libpq 환경 변수에서 읽는다.
-	slots, err := budget.OpenSlots(ctx, "postgres://?password="+url.QueryEscape(password), declarative.Limits(botsDir))
+	dsn := "postgres://?password=" + url.QueryEscape(password)
+	slots, err := budget.OpenSlots(ctx, dsn, declarative.Limits(botsDir))
 	if err != nil {
 		return nil, err
+	}
+	daily, err := budget.OpenDaily(ctx, dsn, prices, dailyLimits(botsDir))
+	if err != nil {
+		slots.Close()
+		return nil, err
+	}
+	stop = func() {
+		daily.Close()
+		slots.Close()
 	}
 	runner, err := declarative.New(declarative.Config{
 		BotsDir:   botsDir,
@@ -141,13 +152,15 @@ func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv 
 		Models:    map[string]model.Client{model.AnthropicProvider: model.NewAnthropic(key, external)},
 		ToolProxy: getenv(toolProxy),
 		Slots:     slots,
+		Daily:     daily,
+		Resend:    declarative.ResendWaits,
 	})
 	if err != nil {
-		slots.Close()
+		stop()
 		return nil, err
 	}
 	runner.Register(w)
-	return slots.Close, nil
+	return stop, nil
 }
 
 // readSecret은 파일의 비밀값을 읽는다. 앞뒤 공백은 뺀다.

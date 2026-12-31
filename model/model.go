@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"fmt"
+	"net/http"
 )
 
 // Client는 모델 제공자 하나다. 오류여도 토큰을 썼으면 Response.Usage에 적는다. 제공자의 실패는 *Error다.
@@ -63,6 +64,9 @@ type Response struct {
 	ToolCalls []ToolCall
 	Stop      string
 	Usage     Usage
+	// CacheReadTokens와 CacheWriteTokens는 Usage.InputTokens 가운데 단가가 다른 몫이다.
+	CacheReadTokens  int64
+	CacheWriteTokens int64
 	// raw는 제공자 형식의 원문이다. 추론 블록의 서명까지 그대로 돌려보내야 해서 다른 필드로 다시 만들지 않는다.
 	raw any
 }
@@ -76,11 +80,31 @@ type Usage struct {
 // Total은 입력과 출력의 합이다.
 func (u Usage) Total() int64 { return u.InputTokens + u.OutputTokens }
 
+// 제공자에 닿기 전에 끝난 실패의 Error.Kind.
+const (
+	kindNotAllowed = "egress_not_allowed"
+	kindProxy      = "egress_proxy"
+)
+
+// statusOverloaded는 제공자가 넘쳐 요청을 받지 않았다는 상태다.
+const statusOverloaded = 529
+
 // Error는 제공자 호출의 실패다. 제공자의 오류 문구에는 보낸 글이 섞일 수 있어 종류만 담는다.
 type Error struct {
 	Status    int    // HTTP 상태. 응답을 받지 못했으면 0
 	Kind      string // 제공자의 오류 종류나 실패한 단계
 	Retryable bool   // 같은 요청을 다시 보내면 성공할 수 있는지
+}
+
+// Unprocessed는 제공자가 요청을 처리하지 않은 것이 분명한 실패인지 답한다. 끊긴 연결이나 5xx는 처리하다 멈췄을 수 있어 거짓이다.
+func (e *Error) Unprocessed() bool {
+	switch {
+	case e.Kind == kindNotAllowed || e.Kind == kindProxy: // 제공자에 닿기 전
+		return true
+	case e.Status == http.StatusRequestTimeout:
+		return false
+	}
+	return e.Status >= 400 && e.Status < 500 || e.Status == statusOverloaded
 }
 
 func (e *Error) Error() string {

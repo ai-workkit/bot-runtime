@@ -4,33 +4,72 @@ package declarative
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/history/v1"
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/ai-workkit/bot-runtime/botdef"
 	"github.com/ai-workkit/bot-runtime/budget"
 	"github.com/ai-workkit/bot-runtime/internal/testenv"
 	"github.com/ai-workkit/bot-runtime/model"
 	"github.com/ai-workkit/bot-runtime/task"
 )
 
-func runTask(ctx workflow.Context, t task.Task) (Result, error) { return Execute(ctx, t) }
+// runTask는 task.v1 워크플로처럼 실행을 센 뒤 활동을 부른다.
+func runTask(ctx workflow.Context, t task.Task) (Result, error) {
+	if err := budget.Begin(ctx, t.BotID, t.TaskID, t.Deadline); err != nil {
+		return Result{}, err
+	}
+	return Execute(ctx, t)
+}
 
-// start는 실제 Postgres의 자리와 Temporal로 작업 하나를 시작한다.
+// start는 실제 Postgres의 자리와 예산, Temporal로 작업 하나를 시작한다.
 func start(t *testing.T, m model.Client, toolProxy, dir string) (client.Client, client.WorkflowRun, *budget.Slots) {
 	t.Helper()
-	slots, err := budget.OpenSlots(t.Context(), testenv.Postgres(t, "../../migrations"), Limits(dir))
+	return startOn(t, testenv.As(t, testenv.Postgres(t, "../../migrations"), "bot_worker"), m, toolProxy, dir)
+}
+
+func startOn(t *testing.T, db string, m model.Client, toolProxy, dir string) (client.Client, client.WorkflowRun, *budget.Slots) {
+	t.Helper()
+	slots, err := budget.OpenSlots(t.Context(), db, Limits(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(slots.Close)
-	runner, err := New(Config{BotsDir: dir, Queue: queue, Models: map[string]model.Client{"anthropic": m}, ToolProxy: toolProxy, Slots: slots})
+	prices := filepath.Join(t.TempDir(), "budget.yaml")
+	write(t, prices, `max_steps_per_run: 10
+spike: {days: 7, multiplier: 5, min_tokens: 200000}
+prices: [{provider: anthropic, name: claude-test, input: 1, cache_read: 0.1, cache_write: 2, output: 5}]
+`)
+	config, err := budget.ReadConfig(prices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	daily, err := budget.OpenDaily(t.Context(), db, config, func(id string) (botdef.Budget, error) {
+		defs, err := Definitions(dir, queue)
+		if err != nil || len(defs) != 1 || defs[0].ID != id {
+			return botdef.Budget{}, fmt.Errorf("봇 %s의 정의: %v", id, err)
+		}
+		return defs[0].Budget, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(daily.Close)
+	runner, err := New(Config{
+		BotsDir: dir, Queue: queue, Models: map[string]model.Client{"anthropic": m}, ToolProxy: toolProxy, Slots: slots, Daily: daily,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,6 +77,7 @@ func start(t *testing.T, m model.Client, toolProxy, dir string) (client.Client, 
 	w := worker.New(c, queue, worker.Options{})
 	w.RegisterWorkflow(runTask)
 	slots.Register(w)
+	daily.Register(w)
 	runner.Register(w)
 	if err := w.Start(); err != nil {
 		t.Fatal(err)
@@ -85,6 +125,40 @@ func TestExecute_EventToOutputAndReplay(t *testing.T) {
 	}
 	if len(m.requests) != 3 {
 		t.Errorf("재생하며 모델을 다시 부름: 모두 %d번", len(m.requests))
+	}
+}
+
+// 모델 요청의 비용이 하루 사용량에 쌓이고, 실행당 단계 상한에 닿으면 다음 요청을 보내지 않는다.
+func TestExecute_CountsCostAndStopsAtLimit(t *testing.T) {
+	dir := bots(t, "max_cost_per_day: 1}", "max_cost_per_day: 1, max_steps_per_run: 2}")
+	owner := testenv.Postgres(t, "../../migrations")
+	address, _ := proxy(t, "본문")
+	m := &script{replies: []func() (model.Response, error){calls("read_issue")}}
+	_, run, _ := startOn(t, testenv.As(t, owner, "bot_worker"), m, address, dir)
+	err := run.Get(t.Context(), nil)
+	var app *temporal.ApplicationError
+	var reason budget.Reason
+	if !errors.As(err, &app) || app.Type() != budget.Exceeded || app.Details(&reason) != nil || reason != budget.RunSteps {
+		t.Fatalf("오류 %v, 이유 %q", err, reason)
+	}
+	if len(m.requests) != 2 {
+		t.Errorf("모델 호출 %d번", len(m.requests))
+	}
+	conn, err := pgx.Connect(t.Context(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.WithoutCancel(t.Context())) }()
+	var runs, settled int
+	var tokens, cost int64
+	if err := conn.QueryRow(t.Context(), `
+SELECT runs, tokens, cost_nano, (SELECT count(*) FROM budget_call WHERE settled AND run_id = $1)
+  FROM budget_day WHERE bot_id = 'doc-bot'`, run.GetID()).Scan(&runs, &tokens, &cost, &settled); err != nil {
+		t.Fatal(err)
+	}
+	// 요청 하나는 입력 100토큰 × 1 USD, 출력 10토큰 × 5 USD(100만 토큰당)
+	if runs != 1 || settled != 2 || tokens != 220 || cost != 2*(100_000+50_000) {
+		t.Errorf("실행 %d, 정산한 요청 %d, 토큰 %d, 비용 %dnUSD", runs, settled, tokens, cost)
 	}
 }
 

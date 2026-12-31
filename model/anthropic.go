@@ -28,12 +28,14 @@ type Anthropic struct{ messages anthropic.MessageService }
 
 // NewAnthropic은 netout.New가 만든 클라이언트로 부르는 Anthropic을 만든다.
 // SDK는 ANTHROPIC_* 환경 변수의 키, 주소, 헤더를 스스로 읽으므로 끈다. 워커가 고른 키와 주소만 쓴다.
+// SDK 안의 재시도는 예산의 예약에 보이지 않으므로 끈다. 다시 보내는 것은 부르는 쪽이 요청마다 예약하며 한다.
 func NewAnthropic(key string, client *http.Client) *Anthropic {
 	c := anthropic.NewClient(
 		option.WithoutEnvironmentDefaults(),
 		option.WithBaseURL(AnthropicURL),
 		option.WithAPIKey(key),
 		option.WithHTTPClient(client),
+		option.WithMaxRetries(0),
 	)
 	return &Anthropic{c.Messages}
 }
@@ -59,7 +61,10 @@ func (a *Anthropic) Generate(ctx context.Context, r Request) (Response, error) {
 	if m.StopReason == "" { // 끝을 알리는 이벤트 없이 스트림이 닫힘
 		return Response{Usage: usage}, &Error{Kind: "stream", Retryable: true}
 	}
-	res := Response{Stop: string(m.StopReason), Usage: usage, raw: m.ToParam()}
+	res := Response{
+		Stop: string(m.StopReason), Usage: usage, raw: m.ToParam(),
+		CacheReadTokens: m.Usage.CacheReadInputTokens, CacheWriteTokens: m.Usage.CacheCreationInputTokens,
+	}
 	for _, block := range m.Content {
 		switch b := block.AsAny().(type) {
 		case anthropic.TextBlock:
@@ -111,7 +116,7 @@ func anthropicUsage(u anthropic.Usage) Usage {
 	return Usage{u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens, u.OutputTokens}
 }
 
-// anthropicError는 SDK가 스스로 재시도한 뒤에도 남은 오류를 나눈다.
+// anthropicError는 SDK의 오류를 종류로 나눈다.
 func anthropicError(err error) error {
 	var api *anthropic.Error
 	var proxy *netout.ProxyError
@@ -124,9 +129,9 @@ func anthropicError(err error) error {
 			strings.Contains(" overloaded_error api_error rate_limit_error timeout_error ", " "+kind+" ")
 		return &Error{Status: api.StatusCode, Kind: kind, Retryable: retry}
 	case errors.Is(err, netout.ErrNotAllowed):
-		return &Error{Kind: "egress_not_allowed"}
+		return &Error{Kind: kindNotAllowed}
 	case errors.As(err, &proxy):
-		return &Error{Status: proxy.StatusCode, Kind: "egress_proxy", Retryable: proxy.Retryable()}
+		return &Error{Status: proxy.StatusCode, Kind: kindProxy, Retryable: proxy.Retryable()}
 	default:
 		return &Error{Kind: "connection", Retryable: true}
 	}

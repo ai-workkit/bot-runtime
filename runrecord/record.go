@@ -98,14 +98,17 @@ func partOf(err error) jsontext.Value {
 	if !errors.As(err, &app) || !app.HasDetails() {
 		return nil
 	}
-	var first, second Partial // 선언형은 첫 값이 사용량이다
-	if app.Details(&first, &second) != nil {
+	var details [2]json.RawMessage // 선언형은 첫 값이 사용량이나 넘은 상한이고 처리기는 첫 값이 기록이다
+	if app.Details(&details[0], &details[1]) != nil {
 		return nil // 이 형식이 아닌 오류
 	}
-	if len(first.Run) > 0 {
-		return first.Run
+	for _, data := range details {
+		var p Partial
+		if json.Unmarshal(data, &p) == nil && len(p.Run) > 0 {
+			return p.Run
+		}
 	}
-	return second.Run
+	return nil
 }
 
 // build는 작업에서 나오는 속성과 실행의 결과를 활동이 남긴 part에 더한다.

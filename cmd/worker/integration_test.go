@@ -236,7 +236,7 @@ func TestRun_DeclarativeQueue(t *testing.T) {
 	}
 	dir := t.TempDir()
 	key, password := filepath.Join(dir, "key"), filepath.Join(dir, "password")
-	for path, value := range map[string]string{key: "test-key\n", password: db.Password + "\n"} {
+	for path, value := range map[string]string{key: "test-key\n", password: db.Password + "\n", filepath.Join(dir, "budget.yaml"): budgetConfig} {
 		if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -245,7 +245,7 @@ func TestRun_DeclarativeQueue(t *testing.T) {
 	close(stop)
 	settings := map[string]string{
 		"TEMPORAL_ADDRESS": os.Getenv("ITEST_TEMPORAL_ADDRESS"), "TEMPORAL_NAMESPACE": "default",
-		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": declarativeBots(t), modelKeyFile: key, databasePasswordFile: password,
+		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": declarativeBots(t), modelKeyFile: key, databasePasswordFile: password, budgetFile: filepath.Join(dir, "budget.yaml"),
 		"TEMPORAL_CODEC_KEYRING_FILE": keyringFile(t), buildID: build, metricsAddress: "127.0.0.1:0",
 	}
 	if err := run(t.Context(), getenv(settings), stop); err != nil {

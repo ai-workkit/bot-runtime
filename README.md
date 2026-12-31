@@ -65,7 +65,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에, 워커와 평가가 모델에, 게시기가 Slack과 GitHub에 씀 |
 | `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)), 봇 차단과 실행 취소([계약](docs/design/tasks/rt-killswitch.md)) | 있음. 시작한 실행은 `workflow/`의 `task.v1`이 받음 |
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. `dispatcher run`이 1분마다 맞춤 |
-| `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)), 하루 비용 상한에 닿은 봇의 자동 멈춤 | 있음. 선언형 활동이 자리의 임대를 갱신함. 워크플로가 실행마다 하루 실행 수를 셈. 모델 호출의 비용 연결과 API를 띄우는 프로세스는 계획 |
+| `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)), 하루 비용 상한에 닿은 봇의 자동 멈춤 | 있음. 선언형 활동이 자리의 임대를 갱신함. 워크플로가 실행마다 하루 실행 수를 셈. 선언형 활동이 모델 요청마다 비용을 예약하고 정산함. 에이전트의 비용 연결과 API를 띄우는 프로세스는 계획 |
 | `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)) | 있음. 제안 제출은 계획 |
 | `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음 |
 | `model/` | 모델 제공자 인터페이스와 Anthropic 구현([계약](docs/design/tasks/rt-decl.md#모델-제공자)) | 있음 |
@@ -532,6 +532,7 @@ make itest
 - 확인: 고정 응답 모델로 GitHub 이벤트가 도구 호출을 거쳐 `output.v1`로 나옴. 실제 Temporal 이력을 재생해도 모델 호출 수가 그대로이고 자리를 반납함
 - 확인: 정의에 없는 도구 거부, 도구 호출 횟수 상한, `customer` 자료의 외부 모델 거부, 압축 뒤의 금지 규칙, 토큰 상한을 하나씩 빼면 테스트가 실패
 - 확인: macOS에서 bot-guard 1ef5fa5의 프록시를 유닉스 소켓과 `127.0.0.1`로 띄워 도구 목록, 정상·잘린 본문, 거부를 받음. 상류는 가짜 서버. 저장소 밖에서 한 번 실행했고 CI에는 없음
+- 확인: 선언형 활동이 모델 요청마다 하루·실행당 상한을 예약하고 사용량으로 정산함. 하루 비용 상한에 닿은 봇의 다음 요청은 모델에 닿지 않음. 실제 Postgres와 Temporal, 가짜 모델에서 실행. 예약, 다시 보낼 때의 새 예약, 처리되지 않은 요청만 0으로 하는 정산, SDK 재시도 끄기를 하나씩 빼면 테스트가 실패
 - 못 함: 실제 모델 호출. 추론 블록 되돌려 보내기, 캐시, 거절의 실제 응답은 SDK에 넣은 가짜 스트림으로만 봄
 - 못 함: 온톨로지 저장된 질의 도구
 - 확인: 처리기와 에이전트 워커 프로세스가 빌드 id를 가진 배포 버전으로 폴링하고, 현재 버전으로 정한 뒤 활동을 실행하고, 큐 대기 시간을 `/metrics`에 냄. 버전 설정과 지표 연결을 하나씩 빼면 테스트가 실패

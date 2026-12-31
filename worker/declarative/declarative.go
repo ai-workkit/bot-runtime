@@ -33,16 +33,18 @@ const ActivityName = "declarative.run"
 
 // 활동이 돌려주는 ApplicationError의 종류. 토큰을 쓴 뒤의 실패는 다시 시도하지 않는다.
 // ErrTypeVersion이 아니면 details의 첫 값이 그때까지 쓴 Usage, 둘째 값이 runrecord.Partial이다.
+// 예산이 요청을 막으면 budget.Exceeded 같은 budget의 종류 그대로다. Exceeded의 첫 값은 budget.Reason이다.
 const (
-	ErrTypeVersion   = "declarative_version"    // 이 워커가 읽은 정의에 없는 봇이나 버전. 다시 시도한다
-	ErrTypeTask      = "declarative_task"       // 이 활동이 실행할 수 없는 작업
-	ErrTypeDataScope = "declarative_data_scope" // 고객 데이터를 외부 모델에 보내는 작업
-	ErrTypeTimeout   = "declarative_timeout"    // 정의의 timeout이나 작업의 deadline을 넘김
-	ErrTypeModel     = "declarative_model"      // 모델 호출의 실패, 잘린 답, 거절. 일시 오류는 다시 시도한다
-	ErrTypeTool      = "declarative_tool"       // 도구 프록시의 실패. 첫 모델 호출 전이면 다시 시도한다
-	ErrTypeToolLimit = "declarative_tool_limit" // 도구 호출 횟수 상한을 넘김
-	ErrTypeBudget    = "declarative_budget"     // 실행당 토큰 상한에 닿음
-	ErrTypeOutput    = "declarative_output"     // 답이 output.v1에 맞지 않음
+	ErrTypeVersion     = "declarative_version"      // 이 워커가 읽은 정의에 없는 봇이나 버전. 다시 시도한다
+	ErrTypeTask        = "declarative_task"         // 이 활동이 실행할 수 없는 작업
+	ErrTypeDataScope   = "declarative_data_scope"   // 고객 데이터를 외부 모델에 보내는 작업
+	ErrTypeTimeout     = "declarative_timeout"      // 정의의 timeout이나 작업의 deadline을 넘김
+	ErrTypeModel       = "declarative_model"        // 모델 호출의 실패, 잘린 답, 거절. 일시 오류는 다시 시도한다
+	ErrTypeTool        = "declarative_tool"         // 도구 프록시의 실패. 첫 모델 호출 전이면 다시 시도한다
+	ErrTypeToolLimit   = "declarative_tool_limit"   // 도구 호출 횟수 상한을 넘김
+	ErrTypeBudget      = "declarative_budget"       // 실행당 토큰 상한에 닿음
+	ErrTypeBudgetStore = "declarative_budget_store" // 예산을 예약하지 못해 모델을 부르지 않음. 첫 모델 호출 전이면 다시 시도한다
+	ErrTypeOutput      = "declarative_output"       // 답이 output.v1에 맞지 않음
 )
 
 // Usage는 실행 하나가 쓴 양이다. 실패한 실행의 오류 details에도 들어간다.
@@ -65,13 +67,20 @@ type Slots interface {
 	Hold(ctx context.Context, holder string, run func(context.Context) error) error
 }
 
-// Config는 워커 하나의 설정이다. ToolProxy 말고는 모두 필수다.
+// Daily는 모델 요청마다 하루와 실행당 상한을 예약하고 정산한다. *budget.Daily가 구현한다.
+type Daily interface {
+	Call(ctx context.Context, botID, runID string, c budget.Call, send func(ctx context.Context, maxOutput int64) (*budget.Usage, error)) error
+}
+
+// Config는 워커 하나의 설정이다. ToolProxy와 Resend 말고는 모두 필수다.
 type Config struct {
 	BotsDir   string
 	Queue     string                  // 이 큐를 쓰는 정의만 읽는다
 	Models    map[string]model.Client // models[].provider → 구현
 	ToolProxy string                  // guardproxy.New의 주소. 도구를 쓰는 정의가 있으면 필수
 	Slots     Slots
+	Daily     Daily
+	Resend    []time.Duration // 일시 오류로 실패한 모델 요청을 다시 보내기 전에 기다릴 시간. 비면 다시 보내지 않는다
 }
 
 type bot struct {
@@ -84,9 +93,11 @@ type bot struct {
 
 // Runner는 선언형 활동이다.
 type Runner struct {
-	bots  map[string]bot
-	tools toolbox
-	slots Slots
+	bots   map[string]bot
+	tools  toolbox
+	slots  Slots
+	daily  Daily
+	resend []time.Duration
 }
 
 // New는 켜진 kind: declarative 정의를 읽는다. 실행할 수 없는 정의가 하나라도 있으면 오류라서 워커가 작업을 받지 않는다.
@@ -103,8 +114,11 @@ func New(c Config) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Runner{bots: map[string]bot{}, slots: c.Slots}
+	r := &Runner{bots: map[string]bot{}, slots: c.Slots, daily: c.Daily, resend: c.Resend}
 	var errs []error
+	if len(defs) > 0 && c.Daily == nil {
+		errs = append(errs, errors.New("declarative: 모델 호출의 예산을 셀 곳이 없음"))
+	}
 	for _, def := range defs {
 		if err := runnable(def, reg, c); err != nil {
 			errs = append(errs, fmt.Errorf("declarative: 정의 %s: %w", def.ID, err))
@@ -247,7 +261,10 @@ func (r *Runner) Run(ctx context.Context, holder string, t task.Task) (result Re
 }
 
 func (r *Runner) run(ctx context.Context, t task.Task, b bot) (Result, error) {
-	c := conversation{client: b.client, settings: b.settings, tools: r.tools, maxTokens: t.Budget.MaxTokens}
+	c := conversation{client: b.client, waits: r.resend, settings: b.settings, tools: r.tools, maxTokens: t.Budget.MaxTokens}
+	c.charge = func(ctx context.Context, call budget.Call, send func(context.Context, int64) (*budget.Usage, error)) error {
+		return r.daily.Call(ctx, t.BotID, t.TaskID, call, send)
+	}
 	limit := min(time.Duration(t.Budget.TimeoutSeconds)*time.Second, time.Until(t.Deadline))
 	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -271,9 +288,13 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot) (Result, error) {
 	}
 	if f != nil {
 		kind = f.kind
+		details := []any{usage, part}
+		if f.reason != "" {
+			details[0] = f.reason
+		}
 		err = temporal.NewApplicationErrorWithOptions(f.msg, f.kind, temporal.ApplicationErrorOptions{
 			NonRetryable: !f.retry || usage.Total() > 0,
-			Details:      []any{usage, part},
+			Details:      details,
 		})
 	}
 	// 취소된 실행이 쓴 토큰은 이 로그에만 남는다
@@ -336,7 +357,14 @@ func (e Evaluator) Answer(ctx context.Context, r eval.Request) (eval.Response, e
 	if err != nil {
 		return eval.Response{}, err
 	}
-	c := conversation{client: e.Client, settings: r.Settings, maxTokens: r.MaxTokens, event: event}
+	c := conversation{
+		client: e.Client, waits: ResendWaits, settings: r.Settings, maxTokens: r.MaxTokens, event: event,
+		// 평가는 봇의 하루 상한에 들지 않는다. 평가 전체의 상한은 eval.Budget이 지킨다
+		charge: func(ctx context.Context, call budget.Call, send func(context.Context, int64) (*budget.Usage, error)) error {
+			_, err := send(ctx, call.MaxOutputTokens)
+			return err
+		},
+	}
 	text, err := c.run(ctx)
 	return eval.Response{Text: text, InputTokens: c.usage.InputTokens, OutputTokens: c.usage.OutputTokens}, err
 }

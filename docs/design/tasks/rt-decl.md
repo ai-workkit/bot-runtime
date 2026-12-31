@@ -1,7 +1,7 @@
 # 선언형 봇의 모델 호출과 도구 루프
 
 - 작업: `rt.decl.impl`(#25)
-- 앞 계약: [봇 정의 bot.v1](rt-def-schema.md), [작업 메시지 task.v1과 output.v1](rt-task.md), [동시 실행 상한](rt-slots.md), [외부 API 클라이언트](rt-egress.md), bot-guard의 [읽기 전용 도구 프록시](https://github.com/ai-workkit/bot-guard/blob/main/docs/design/tasks/bg-16.md)
+- 앞 계약: [봇 정의 bot.v1](rt-def-schema.md), [작업 메시지 task.v1과 output.v1](rt-task.md), [동시 실행 상한](rt-slots.md), [하루·실행당 상한](rt-budget.md), [외부 API 클라이언트](rt-egress.md), bot-guard의 [읽기 전용 도구 프록시](https://github.com/ai-workkit/bot-guard/blob/main/docs/design/tasks/bg-16.md)
 - 코드: `model/`(제공자 호출), `worker/declarative/`(활동과 도구 루프), `worker/declarative/guardproxy/`(프록시 클라이언트), `cmd/worker/`
 
 ## 범위 밖
@@ -11,7 +11,6 @@
 | 온톨로지 저장된 질의를 부르는 도구 | 아래 「남은 것」 |
 | `task.v1`을 받아 `kind`에 맞는 활동을 부르는 워크플로 | [task.v1 워크플로](rt-task-workflow.md) |
 | `body_ref`로 넘긴 본문 읽기 | #20 |
-| 하루 실행 수·비용과 실행당 단계·비용 상한([계약](rt-budget.md)) 연결 | 아래 「남은 것」 |
 | 출력 게시 | #28 |
 | `actions` 제안과 제출 | #29 |
 | `record.Run` 기록 | [실행 기록](rt-record.md) |
@@ -23,6 +22,7 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 ```
 
 - `budget.WithSlot`으로 자리를 얻고 활동 `declarative.run`을 부름. 큐는 워크플로의 큐
+- 활동을 부르기 전에 `budget.Begin`으로 실행을 셈. 세지 않은 실행의 모델 호출은 `budget_invalid_call`로 막힘. [task.v1 워크플로](rt-task-workflow.md)가 부름
 - 워크플로를 받는 워커에 `budget.Slots`를 `Register`로 등록해 둠. 상한은 `declarative.Limits`가 정의와 `runtime.yaml`에서 읽음
 - 실행 하나가 활동 하나. 모델 호출과 도구 호출은 모두 활동 안에서 하고 결과만 이력에 남음. 워크플로를 재생해도 모델을 다시 부르지 않음
 - `StartToCloseTimeout`은 `budget.timeout_seconds` + 1분, 최대 5회 시도, 재시도 간격 30초 이하(자리의 임대 60초보다 짧음)
@@ -30,7 +30,7 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 | `Result` | 값 |
 |---|---|
 | `output` | `output.v1`. 부른 도구마다 `body_origins`에 `tool:<이름>`이 들어감 |
-| `usage` | 입력·출력 토큰, 도구 호출 수, 거부한 호출 수. [하루 상한](rt-budget.md)의 정산에 쓸 값 |
+| `usage` | 입력·출력 토큰, 도구 호출 수, 거부한 호출 수. [하루 상한](rt-budget.md)의 정산은 모델 요청마다 활동 안에서 끝남 |
 | `config_hash` | [평가](../../eval.md#설정-해시)와 같은 설정 해시 |
 | `run` | [실행 기록](rt-record.md#활동이-남기는-값)에 더할 속성과 단계 |
 
@@ -39,7 +39,7 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 1. `bot_id`와 `bot_version`이 시작할 때 읽은 정의와 같은지 확인하고 자리의 임대 갱신을 시작
 2. `data_scope`가 `customer`인데 제공자가 `runtime.yaml`의 `internal_providers`에 없으면 모델을 부르지 않고 실패
 3. 정의에 도구가 있으면 프록시의 `GET /v1/tools`에서 설명과 인자 스키마를 받음. 프록시에 없는 도구가 있으면 실패
-4. 모델을 부름. 도구를 요청하면 검사한 뒤 부르고 결과를 붙여 다시 부름
+4. 요청마다 [하루·실행당 상한](rt-budget.md)을 예약하고 모델을 부른 뒤 사용량으로 정산. 도구를 요청하면 검사한 뒤 부르고 결과를 붙여 다시 부름
 5. 모델이 정상으로 끝낸 답(`end_turn`)만 `Task.NewOutput`으로 `output.v1`을 만듦
 
 ## 요청에 넣는 글
@@ -68,11 +68,20 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 | 도구 호출 | 실행 하나에 20번 | 실행 실패 |
 | 토큰 | `budget.max_tokens`. 입력(캐시 포함)과 출력의 합 | 다음 호출을 하지 않고 실행 실패 |
 | 호출 한 번의 출력 | 32,000토큰과 남은 양 중 작은 쪽 | 잘린 답이라 실행 실패 |
+| 단계·비용 | 정의의 `max_cost_per_day`, `max_cost_per_run`, `max_steps_per_run`. 모델 요청 하나가 단계 하나 | 그 요청을 보내지 않고 실행 실패(`budget_exceeded`) |
 | 실행 시간 | `budget.timeout_seconds`와 `deadline`까지 남은 시간 중 짧은 쪽 | 실행 실패 |
 
 - `budget.max_tokens`와 시간 말고는 설계 값이고 측정값이 아님
 - 다음 입력은 직전 호출의 사용량에 새로 붙인 글을 2바이트당 한 토큰으로 더해 어림함. 크게 잡는 값이라 상한에 닿기 조금 전에 멈출 수 있음. 어림이 작아 상한을 넘긴 답은 버림
 - 사용량을 알려 주지 않는 응답이면 상한을 지킬 수 없어 실패
+- 예약하는 입력은 위의 어림값, 출력은 이번 요청의 상한. 어림이 틀린 만큼은 정산에서 고침
+- 활동이 다시 시도되면 앞 시도가 쓴 토큰도 DB에 남아 있어 출력 상한이 줄어듦. 남은 출력이 1,024토큰보다 적으면 모델을 부르지 않고 `declarative_budget`
+
+| 요청의 결과 | 정산 |
+|---|---|
+| 응답을 끝까지 받음 | 제공자가 알려 준 사용량. 캐시 읽기·쓰기는 따로 셈 |
+| 처리되지 않은 것이 분명함: 허용 목록·아웃바운드 프록시의 거부, 408을 뺀 4xx, 529 | 0 |
+| 끊긴 연결, 408, 529를 뺀 5xx, 중간에 끊긴 스트림, 취소, 사용량이 없는 응답 | 예약한 만큼 쓴 것으로 남음 |
 
 ## 압축
 
@@ -99,7 +108,8 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 - `model.Client`를 구현하고 `cmd/worker`와 `cmd/boteval`에 등록함. 지금은 `anthropic` 하나
 - 공식 SDK(`anthropic-sdk-go/v2`)를 `netout.New`의 클라이언트로 부름. SDK가 `ANTHROPIC_*` 환경 변수를 스스로 읽는 기능은 끔
 - 스트림으로 받음. 끝을 알리는 이벤트가 없으면 실패
-- 일시 오류는 SDK가 두 번 다시 시도함. 그래도 실패하면 토큰을 쓰지 않은 실행만 활동이 다시 시도됨
+- SDK의 자동 재시도는 끔. SDK 안에서 다시 보낸 요청은 예산의 예약에 보이지 않음
+- 토큰을 쓰지 않은 일시 오류는 `declarative.ResendWaits`(1초, 5초)만큼 기다렸다 두 번까지 다시 보냄. 보낼 때마다 새로 예약하므로 단계로도 셈. 응답의 `Retry-After`는 읽지 않음. 그래도 실패하면 토큰을 쓰지 않은 실행만 활동이 다시 시도됨
 - 거절된 요청을 다른 모델로 바꿔 보내는 기능은 켜지 않음. 정의에 적은 모델과 설정 해시가 실제 실행과 어긋남
 
 ## 오류
@@ -114,9 +124,11 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 | `declarative_tool` | 프록시 실패 | 첫 모델 호출 전만 |
 | `declarative_tool_limit` | 도구 호출 횟수 | 안 함 |
 | `declarative_budget` | 토큰 상한 | 안 함 |
+| `declarative_budget_store` | DB 오류로 예약하지 못해 요청을 보내지 않음 | 첫 모델 호출 전만 |
 | `declarative_output` | `output.v1`에 맞지 않는 답 | 안 함 |
+| `budget_exceeded`, `budget_price_missing`, `budget_invalid_call` | [예산](rt-budget.md#상한)의 오류 종류 그대로. 상한을 넘음, 설정에 단가가 없는 모델, 시작하지 않은 실행. 요청을 보내지 않음 | 안 함 |
 
-- `declarative_version`을 뺀 오류의 details 첫 값이 그때까지 쓴 `Usage`, 둘째 값이 `run`이 든 기록
+- `declarative_version`을 뺀 오류의 details 첫 값이 그때까지 쓴 `Usage`, 둘째 값이 `run`이 든 기록. `budget_exceeded`는 첫 값이 넘은 상한(`budget.Reason`)
 - 취소된 실행의 토큰은 워커 로그에만 남음
 - 오류 문구와 로그에 이벤트 본문, 도구 결과, 모델이 쓴 글을 넣지 않음
 - 활동의 패닉은 다시 시도하지 않음
@@ -128,7 +140,8 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 | 환경 변수 | 필수 | 값 |
 |---|---|---|
 | `WORKER_ANTHROPIC_KEY_FILE` | 예 | 모델 API 키 파일 |
-| `WORKER_DATABASE_PASSWORD_FILE` | 예 | 자리(`slot` 표)를 두는 DB의 비밀번호 파일 |
+| `WORKER_DATABASE_PASSWORD_FILE` | 예 | 자리(`slot` 표)와 예산 표를 두는 DB의 비밀번호 파일 |
+| `WORKER_BUDGET_FILE` | 예 | 단가와 상한의 [예산 설정](rt-budget.md#설정-파일). 워크플로 워커와 같은 파일 |
 | `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, `PGSSLMODE` | 예 | 나머지 DB 접속 정보 |
 | `EGRESS_ALLOW` | 예 | `api.anthropic.com`이 있어야 함 |
 | `HTTPS_PROXY`, `NO_PROXY` | 아니요 | [아웃바운드 프록시](rt-egress.md) |
@@ -144,6 +157,7 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 
 - `boteval -live`가 `declarative.Evaluator`로 같은 `system`, 도구 루프, 상한을 씀
 - 이벤트 본문은 다름. 평가 사례의 `source`, `event`, `text`만 JSON으로 넣고 출처 자리에 `source`를 적음
+- 평가의 모델 요청은 봇의 하루 상한에 넣지 않음. 평가 전체의 상한은 `eval.Budget`이 지킴
 - 도구를 쓰는 정의는 실제 모델로 평가하지 않고 오류. 도구 없이 답하면 운영과 다른 결과
 
 ## 안전장치별 테스트
@@ -157,6 +171,10 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 | 샘플링 매개변수 없음, SDK의 환경 변수 읽기 끄기 | `TestAnthropic_RequestBody` |
 | 추론 블록과 `system`을 그대로 되돌려 보냄 | `TestAnthropic_ToolRoundTrip` |
 | 토큰 상한 | `TestRun_TokenBudget` |
+| 모델 요청마다 예약과 정산, 처리되지 않은 요청만 0으로 정산 | `TestRun_ReservesEveryRequest`, `TestError_Unprocessed` |
+| 예산이 막으면 모델을 부르지 않음 | `TestRun_BudgetRefusal`, `TestExecute_CountsCostAndStopsAtLimit`(통합) |
+| 다시 보낸 요청도 예약, SDK의 재시도 끄기 | `TestRun_ResendReservesAgain`, `TestAnthropic_CacheUsageAndNoRetry` |
+| 앞 시도가 쓴 토큰을 뺀 출력이 모자라면 부르지 않음 | `TestRun_TooLittleOutputLeft` |
 | 잘린 답·거절 거부, 토큰을 쓴 뒤 재시도 금지, 오류에 본문 없음 | `TestRun_Failures` |
 | 부른 도구의 출처 표시 | `TestRun_EventToOutput` |
 | 재생할 때 모델을 부르지 않음, 자리 반납 | `TestExecute_EventToOutputAndReplay`(통합) |
@@ -168,8 +186,7 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 ## 남은 것
 
 - 온톨로지 저장된 질의. 온톨로지 API와 실행별 토큰을 만드는 활동(#29)이 필요함. 등록부에 질의 도구가 아직 없음
-- [하루·실행당 상한](rt-budget.md) 연결. `budget.Daily.Call`을 부르지 않아 `max_cost_per_day`, `max_steps_per_run`, `max_cost_per_run`과 토큰 급증 차단에 쓰는 사용량이 선언형 실행에 쌓이지 않음. `max_runs_per_day`는 [task.v1 워크플로](rt-task-workflow.md)가 `Start`로 셈. 지금 지키는 것은 `max_tokens_per_run`, 시간, 도구 호출 수. 선언형 정의를 켜기 전에 연결해야 함
 - 실제 모델 호출. 테스트는 고정 응답만 씀
-- 워커가 죽어 다시 시도된 실행은 처음부터 다시 돌아 토큰을 또 씀. 죽기 전의 사용량은 남지 않음
+- 워커가 죽어 다시 시도된 실행은 처음부터 다시 돌아 토큰을 또 씀. 죽기 전에 보낸 요청은 예산에는 남고(정산 전이면 예약한 만큼) 실행 기록의 사용량에는 남지 않음
 - 빈 답은 `output.v1` 규칙대로 정상 결과이고 게시되지 않음. 모델이 할 말을 빠뜨린 것과 구분하지 못함
 - `customer` 정의를 실행할 내부 제공자 구현. `internal_providers`가 비어 있어 지금은 `botdef lint`가 그런 정의를 거부함

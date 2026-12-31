@@ -2,6 +2,7 @@ package declarative
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -155,6 +156,25 @@ func (h *held) Hold(ctx context.Context, holder string, run func(context.Context
 	return run(ctx)
 }
 
+// meter는 받은 예약과 정산을 남기는 예산이다. refuse가 있으면 그 순서의 예약을 막는다.
+type meter struct {
+	runs    []string
+	calls   []budget.Call
+	settled []*budget.Usage
+	output  int64 // 0이 아니면 돌려줄 출력 상한
+	refuse  map[int]error
+}
+
+func (m *meter) Call(ctx context.Context, botID, runID string, c budget.Call, send func(context.Context, int64) (*budget.Usage, error)) error {
+	m.runs, m.calls = append(m.runs, botID+" "+runID), append(m.calls, c)
+	if err := m.refuse[len(m.calls)]; err != nil {
+		return err
+	}
+	usage, err := send(ctx, cmp.Or(m.output, c.MaxOutputTokens))
+	m.settled = append(m.settled, usage)
+	return err
+}
+
 // job은 dir의 doc-bot이 GitHub 이벤트로 받는 작업이다.
 func job(t *testing.T, dir string) task.Task {
 	t.Helper()
@@ -187,8 +207,16 @@ func job(t *testing.T, dir string) task.Task {
 // execute는 활동을 Temporal 테스트 환경에서 한 번 실행한다.
 func execute(t *testing.T, dir, toolProxy string, m model.Client, job task.Task) (Result, error) {
 	t.Helper()
+	return executeWith(t, dir, toolProxy, m, job, new(meter))
+}
+
+func executeWith(t *testing.T, dir, toolProxy string, m model.Client, job task.Task, daily *meter, resend ...time.Duration) (Result, error) {
+	t.Helper()
 	slots := new(held)
-	runner, err := New(Config{BotsDir: dir, Queue: queue, Models: map[string]model.Client{"anthropic": m, "in-house": m}, ToolProxy: toolProxy, Slots: slots})
+	runner, err := New(Config{
+		BotsDir: dir, Queue: queue, Models: map[string]model.Client{"anthropic": m, "in-house": m}, ToolProxy: toolProxy,
+		Slots: slots, Daily: daily, Resend: resend,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -543,6 +571,134 @@ func TestRun_Failures(t *testing.T) {
 	}
 }
 
+// 모델 요청마다 이 봇과 실행으로 예약하고, 받은 사용량으로 정산하고, 예산이 준 출력 상한을 넘기지 않는다.
+func TestRun_ReservesEveryRequest(t *testing.T) {
+	dir := bots(t)
+	address, _ := proxy(t, "본문")
+	cached := func() (model.Response, error) {
+		r, err := calls("read_issue")()
+		r.CacheReadTokens, r.CacheWriteTokens = 60, 30
+		return r, err
+	}
+	m := &script{replies: []func() (model.Response, error){cached, says("답")}}
+	daily := &meter{output: 2000}
+	j := job(t, dir)
+	if _, err := executeWith(t, dir, address, m, j, daily); err != nil {
+		t.Fatal(err)
+	}
+	if run := "doc-bot " + j.TaskID; !slices.Equal(daily.runs, []string{run, run}) {
+		t.Errorf("예약한 실행 %q", daily.runs)
+	}
+	for i, c := range daily.calls {
+		if c.Provider != "anthropic" || c.Model != "claude-test" || c.InputTokens < 1 || c.MaxOutputTokens != maxReply {
+			t.Errorf("%d번째 예약 %+v", i+1, c)
+		}
+		if got := m.requests[i].MaxOutputTokens; got != 2000 {
+			t.Errorf("%d번째 요청의 출력 상한 %d", i+1, got)
+		}
+	}
+	want := []budget.Usage{{InputTokens: 10, CacheReadTokens: 60, CacheWriteTokens: 30, OutputTokens: 10}, {InputTokens: 100, OutputTokens: 10}}
+	if len(daily.settled) != 2 || *daily.settled[0] != want[0] || *daily.settled[1] != want[1] {
+		t.Errorf("정산 %+v", daily.settled)
+	}
+}
+
+// 예산이 막으면 모델을 부르지 않고 budget의 종류와 이유가 그대로 나간다. 그때까지의 단계도 기록에 남는다.
+func TestRun_BudgetRefusal(t *testing.T) {
+	exceeded := temporal.NewNonRetryableApplicationError("상한", budget.Exceeded, nil, budget.RunSteps)
+	for name, c := range map[string]struct {
+		at     int
+		err    error
+		kind   string
+		retry  bool
+		reason budget.Reason
+	}{
+		"첫 요청의 상한":      {1, exceeded, budget.Exceeded, false, budget.RunSteps},
+		"둘째 요청의 상한":     {2, exceeded, budget.Exceeded, false, budget.RunSteps},
+		"단가 없는 모델":      {1, temporal.NewNonRetryableApplicationError("단가", budget.PriceMissing, nil), budget.PriceMissing, false, ""},
+		"DB 오류":         {1, errors.New("연결 끊김"), ErrTypeBudgetStore, true, ""},
+		"토큰을 쓴 뒤 DB 오류": {2, errors.New("연결 끊김"), ErrTypeBudgetStore, false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := bots(t)
+			address, _ := proxy(t, "본문")
+			m := &script{replies: []func() (model.Response, error){calls("read_issue")}}
+			_, err := executeWith(t, dir, address, m, job(t, dir), &meter{refuse: map[int]error{c.at: c.err}})
+			var app *temporal.ApplicationError
+			if !errors.As(err, &app) || app.Type() != c.kind || app.NonRetryable() == c.retry {
+				t.Fatalf("오류 %v, 기대값 %s(재시도 %t)", err, c.kind, c.retry)
+			}
+			if len(m.requests) != c.at-1 {
+				t.Errorf("모델 호출 %d번", len(m.requests))
+			}
+			var part runrecord.Partial
+			if c.reason != "" {
+				var reason budget.Reason
+				if err := app.Details(&reason, &part); err != nil || reason != c.reason {
+					t.Errorf("이유 %q, %v", reason, err)
+				}
+			} else if err := app.Details(new(Usage), &part); err != nil {
+				t.Error(err)
+			}
+			run, err := botrecord.DecodeRun(bytes.NewReader(part.Run))
+			if err != nil || len(run.Steps) != 2*(c.at-1) {
+				t.Errorf("단계 %+v, %v", run.Steps, err)
+			}
+		})
+	}
+}
+
+// 다시 보내는 요청도 저마다 예약한다. 처리되지 않은 것이 분명한 실패만 0으로 정산하고 나머지는 예약한 만큼 쓴 것으로 남긴다.
+func TestRun_ResendReservesAgain(t *testing.T) {
+	overloaded := breaks(model.Usage{}, &model.Error{Status: 529, Kind: "overloaded_error", Retryable: true})
+	dropped := breaks(model.Usage{}, &model.Error{Kind: "connection", Retryable: true})
+	partial := breaks(model.Usage{InputTokens: 100, OutputTokens: 1}, &model.Error{Kind: "stream", Retryable: true})
+	refused := breaks(model.Usage{}, &model.Error{Status: 400, Kind: "invalid_request_error"})
+	for name, c := range map[string]struct {
+		replies []func() (model.Response, error)
+		zero    []bool // 요청마다 0으로 정산했는지. 거짓이면 사용량을 모른다
+		ok      bool
+	}{
+		"과부하 두 번 뒤 답":    {[]func() (model.Response, error){overloaded, overloaded, says("답")}, []bool{true, true}, true},
+		"끊긴 연결 뒤 답":      {[]func() (model.Response, error){dropped, says("답")}, []bool{false}, true},
+		"기다릴 시간을 다 씀":    {[]func() (model.Response, error){overloaded}, []bool{true, true, true}, false},
+		"토큰을 쓴 뒤 끊긴 스트림": {[]func() (model.Response, error){partial, says("답")}, []bool{false}, false},
+		"다시 보내도 같은 거부":   {[]func() (model.Response, error){refused, says("답")}, []bool{true}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := bots(t, "tools: [read_issue]", "tools: []")
+			m, daily := &script{replies: c.replies}, new(meter)
+			_, err := executeWith(t, dir, "", m, job(t, dir), daily, time.Microsecond, time.Microsecond)
+			if (err == nil) != c.ok {
+				t.Fatalf("오류 %v", err)
+			}
+			want := len(c.zero)
+			if c.ok {
+				want++
+			}
+			if len(m.requests) != want || len(daily.calls) != want {
+				t.Fatalf("요청 %d번, 예약 %d번, 기대값 %d번", len(m.requests), len(daily.calls), want)
+			}
+			for i, zero := range c.zero {
+				if got := daily.settled[i]; zero != (got != nil && *got == budget.Usage{}) || !zero && got != nil {
+					t.Errorf("%d번째 정산 %+v", i+1, got)
+				}
+			}
+		})
+	}
+}
+
+// 앞 시도가 토큰을 써서 남은 출력이 모자라면 잘린 답에 토큰을 쓰지 않는다.
+func TestRun_TooLittleOutputLeft(t *testing.T) {
+	dir := bots(t, "tools: [read_issue]", "tools: []")
+	m, daily := &script{replies: []func() (model.Response, error){says("답")}}, &meter{output: minReply - 1}
+	_, err := executeWith(t, dir, "", m, job(t, dir), daily)
+	failed(t, err, ErrTypeBudget, false)
+	if len(m.requests) != 0 || daily.settled[0] == nil || *daily.settled[0] != (budget.Usage{}) {
+		t.Errorf("모델 호출 %d번, 정산 %+v", len(m.requests), daily.settled)
+	}
+}
+
 // slow는 ctx가 끝날 때까지 답하지 않는다.
 type slow struct{}
 
@@ -562,7 +718,7 @@ func TestRun_Timeout(t *testing.T) {
 // 자리를 잃은 실행은 자기 오류를 남기지 않아야 Hold가 자리를 잃었다고 알릴 수 있다.
 func TestRun_CanceledIsNotFailure(t *testing.T) {
 	dir := bots(t, "tools: [read_issue]", "tools: []")
-	runner, err := New(Config{BotsDir: dir, Queue: queue, Models: map[string]model.Client{"anthropic": slow{}}, Slots: new(held)})
+	runner, err := New(Config{BotsDir: dir, Queue: queue, Models: map[string]model.Client{"anthropic": slow{}}, Slots: new(held), Daily: new(meter)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -617,6 +773,9 @@ func TestNew_Rejects(t *testing.T) {
 		if _, err := New(Config{BotsDir: bots(t, c.edits...), Queue: queue, Models: models, ToolProxy: c.proxy}); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: 오류 %v, 기대값 %s", name, err, c.want)
 		}
+	}
+	if _, err := New(Config{BotsDir: bots(t), Queue: queue, Models: models, ToolProxy: "/s", Slots: new(held)}); err == nil || !strings.Contains(err.Error(), "예산") {
+		t.Errorf("예산 없음: 오류 %v", err)
 	}
 	// 다른 큐의 정의와 꺼진 정의는 이 워커가 실행하지 않으므로 설정을 요구하지 않는다
 	dir := bots(t, "enabled: true", "enabled: false")
