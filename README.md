@@ -62,7 +62,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `testdata/codec/` | 다른 언어 구현이 받아 가는 페이로드 암호화 테스트 벡터 | 있음 |
 | `testdata/external/` | 전용 작업 큐 워커(ui-qa)의 활동 인자·결과·오류 골든 벡터와 옮길 정의([계약](docs/design/tasks/rt-uiqa.md)) | 있음. 워커 코드는 ui-qa 저장소에 두며 계획 |
 | `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 디스패처가 제안을 낼 때 발급. 질의 토큰을 발급하는 프로세스는 계획 |
-| `propose/` | 처리기의 제안을 디스패처가 봇의 토큰으로 온톨로지 제안 API에 내는 활동([계약](docs/design/tasks/rt-propose.md)) | 있음. 승인 대기는 계획 |
+| `propose/` | 처리기의 제안을 디스패처가 봇의 토큰으로 온톨로지 제안 API에 내는 활동([계약](docs/design/tasks/rt-propose.md)) | 있음 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 관문이 정리를 6시간마다 부름 |
 | `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에, 워커와 평가가 모델에, 게시기가 Slack과 GitHub에 씀 |
 | `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)), 봇 차단과 실행 취소([계약](docs/design/tasks/rt-killswitch.md)) | 있음. 시작한 실행은 `workflow/`의 `task.v1`이 받음 |
@@ -72,7 +72,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하고 정의의 도구를 `bot-guard mcp`로 연결하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음 |
 | `model/` | 모델 제공자 인터페이스와 Anthropic 구현([계약](docs/design/tasks/rt-decl.md#모델-제공자)) | 있음 |
 | `worker/declarative/` | 선언형 정의의 모델 호출과 도구 루프를 실행하는 활동, bot-guard 도구 프록시 클라이언트([계약](docs/design/tasks/rt-decl.md)) | 있음. 온톨로지 질의는 토큰을 주는 곳이 없어 아직 켜지 못함 |
-| `workflow/` | [task.v1 워크플로](docs/design/tasks/rt-task-workflow.md), 히스토리가 길어진 실행을 신호와 상태를 잃지 않고 새 실행으로 넘기기([계약](docs/design/tasks/rt-can.md)) | 있음. 제안을 내고 승인 카드를 올림. 승인 대기는 계획 |
+| `workflow/` | [task.v1 워크플로](docs/design/tasks/rt-task-workflow.md), 히스토리가 길어진 실행을 신호와 상태를 잃지 않고 새 실행으로 넘기기([계약](docs/design/tasks/rt-can.md)) | 있음. 제안을 내고 승인 카드를 올린 뒤 결정과 실행 결과를 기다림. 승인된 리뷰의 게시는 계획 |
 | `runrecord/`, `cmd/reconcile-expect/` | 실행마다 `record.Run` 기록, 정의 목록에서 대사 기대 목록 만들기와 하루치 대사([계약](docs/design/tasks/rt-record.md)) | 있음. 대사를 하루 한 번 돌리는 프로세스는 계획 |
 | `tests/e2e/`, `.github/workflows/probe-image.yml` | 이벤트에서 실행 기록까지의 통합 테스트, 배포한 스택에 예제 이벤트 1건을 보내는 [확인 이미지](docs/design/tasks/rt-record.md#스모크-확인-이미지) | 있음. bot-deploy 스모크 연결은 계획 |
 | `cmd/worker/` | 큐 하나를 받는 워커. `WORKER_MODE=workflow`면 `task.v1` 워크플로, 아니면 `agent` 큐는 에이전트 활동, `record` 큐는 실행 기록, 나머지는 처리기와 선언형 활동([워커](#워커)) | 있음 |
@@ -312,7 +312,7 @@ go run ./cmd/worker
 | `PUBLISHER_APPROVAL_KEYS_FILE` | 승인 문서의 공개 키. `{"<key_id>": "<base64url 공개 키>"}` |
 | `PUBLISHER_APPROVAL_CHANNEL` | 선택. 승인 카드를 올릴 방의 id. 있으면 `approval` 앱의 토큰도 있어야 시작한다. 비면 카드를 올리지 못한다 |
 | `PUBLISHER_NOTICE_CHANNEL` | 선택. [예산 알림](docs/design/tasks/rt-publish.md#예산-알림)을 올릴 방의 id. 있으면 `notify` 앱의 토큰도 있어야 시작한다. 비면 알림을 올리지 않는다 |
-| `PUBLISHER_ONTOLOGY_URL` | 선택. [방의 공개 범위](docs/design/tasks/rt-publish.md#방의-공개-범위)를 묻는 온톨로지 주소. `https`만 받고 루프백 주소만 `http` 허용. 비면 근거가 있는 답을 방에 올리지 않고 요청자에게만 보낸다 |
+| `PUBLISHER_ONTOLOGY_URL` | 선택. [방의 공개 범위](docs/design/tasks/rt-publish.md#방의-공개-범위)를 묻고 [제안의 결정](docs/design/tasks/rt-task-workflow.md#결정을-기다림)을 읽는 온톨로지 주소. `https`만 받고 루프백 주소만 `http` 허용. 비면 근거가 있는 답을 방에 올리지 않고 요청자에게만 보내며, 제안을 낸 실행은 실패한다 |
 | `PUBLISHER_ONTOLOGY_KEY_FILE` | 온톨로지의 `bot-runtime` 호출자 키 파일(16진 64자). 주소가 있으면 필수 |
 | `PUBLISHER_ONTOLOGY_CA_FILE` | 온톨로지 인증서를 확인할 CA(PEM). 비면 시스템 인증서 |
 | `PUBLISHER_ONTOLOGY_PUBLISHER_KEY_FILE` | 선택. 온톨로지의 `publisher` 호출자 키 파일(16진 64자). 승인된 리뷰의 [결과](docs/design/tasks/rt-publish.md#온톨로지의-execution)를 남길 때 쓴다. 있으면 `PUBLISHER_ONTOLOGY_URL`, `PUBLISHER_ONTOLOGY_KEY_FILE`, `PUBLISHER_BUILD_ID`가 필수. 비면 남기지 않는다 |
@@ -369,7 +369,7 @@ go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontol
 | 공용 워커 `worker` | 있음 | 모델 API 키, bot-guard 프록시 주소(읽기 전용 도구), 예산 DB 계정 | 이벤트 본문, 도구 결과, 모델 출력 |
 | 에이전트 워커 `worker`(`agent` 큐) | 샌드박스 안에서만 부름 | 예산 DB 계정, 런처에 넘길 모델 자격 증명(`AGENT_PASS_ENV`) | CLI 출력 |
 | 샌드박스 안 에이전트 | 있음 | 모델 자격 증명만(bot-guard 런처가 나머지 환경 변수 제거) | 이벤트 본문, 저장소 코드, 웹 페이지, 읽기 전용 도구의 결과 |
-| 게시기 `outbox` | 없음 | Slack 봇 토큰(`chat:write`, 답을 올리는 앱은 `channels:read`·`groups:read`·`users:read`·`im:write`), GitHub 댓글 토큰, 온톨로지 room-check 호출 키, 온톨로지 `publisher` 호출 키(승인된 리뷰의 실행 결과 기록) | 워커 출력 `output.v1`(검사 통과분만 게시), 승인 카드(다시 만든 것과 같을 때만), 워커가 남긴 예산 알림 행(봇 id와 이유만), 관문이 넘긴 버튼 결과와 `response_url`(Slack 주소만) |
+| 게시기 `outbox` | 없음 | Slack 봇 토큰(`chat:write`, 답을 올리는 앱은 `channels:read`·`groups:read`·`users:read`·`im:write`), GitHub 댓글 토큰, 온톨로지 room-check·제안 상태 읽기 호출 키, 온톨로지 `publisher` 호출 키(승인된 리뷰의 실행 결과 기록) | 워커 출력 `output.v1`(검사 통과분만 게시), 승인 카드(다시 만든 것과 같을 때만), 워커가 남긴 예산 알림 행(봇 id와 이유만), 관문이 넘긴 버튼 결과와 `response_url`(Slack 주소만) |
 | bot-approval | 없음 | 승인 서명 키 | 제안, 버튼 콜백 |
 | bot-guard 실행기 | 없음 | 저장소·권한을 좁힌 변경 토큰 | 승인 문서(서명 검증 전까지) |
 
@@ -395,7 +395,7 @@ go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontol
 
 - `bot-record`: `record.Run`, `record.ProposedAction`, `otelrecord`를 import한다. 정의 목록에서 `reconcile` 기대 목록을 만든다
 - `ontology`: 제안은 온톨로지 제안 API로 내고, 읽기 도구는 저장된 질의를 부른다. 액션 유형 목록의 원본
-- `bot-approval`: 접수된 제안의 카드를 승인 방에 올린다. 승인 결과를 워크플로 신호로 받는 계약은 아직 없다(ai-workkit/bot-runtime#29)
+- `bot-approval`: 접수된 제안의 카드를 승인 방에 올린다. 승인과 실행의 결과는 워크플로가 온톨로지에서 읽는다
 - `bot-deploy`: 이 저장소 서비스 차트를 사내·로컬에 같은 값 구조로 배포한다
 - `bot-guard`: 에이전트 실행은 `bot-guard run`, 도구 호출은 읽기 전용 프록시를 쓴다
 - 봇 저장소(review-bot, deploy-check, ui-qa, ops-board, work-bot): 정의 파일과 처리기만 갖는다. 옮기는 이슈 목록은 이관 문서에 있다
@@ -541,7 +541,8 @@ make itest
 - 확인: 서명한 GitHub 웹훅이 관문, inbox, 라우팅, Temporal을 거쳐 예제 처리기의 `output.v1`로 나옴. `cmd/worker` 테스트는 활동만 부르는 테스트용 워크플로를 씀
 - 확인: 처리기의 패닉이 다시 시도되지 않고 실행 실패로 이력에 남음. 등록 확인, 패닉 처리, 시간 상한, 출력 대조를 하나씩 빼면 테스트가 실패
 - 확인: 처리기의 제안을 내고 승인 카드를 올린 뒤 제안 ID, 승인 상태, 거부 코드를 실행 기록에 남김. 거부, 거절, 만료는 실패로 끝남. SDK의 테스트 환경에서 실행. 안전장치를 하나씩 빼면 테스트가 실패
-- 못 함: 승인·거절·만료·실행 결과를 워크플로가 받는 일(ai-workkit/bot-runtime#29). 처리기, 디스패처, 게시기를 모두 띄운 제안 실행
+- 확인: 제안의 승인, 거절, 만료, 실행 결과를 가짜 온톨로지에서 읽어 실행된 제안만 성공으로 끝냄. 실제 Temporal에서 세 번 읽어도 이력은 활동 하나이고, 기다리지 않던 코드의 이력도 재생됨. 안전장치를 하나씩 빼면 테스트가 실패
+- 못 함: 실제 온톨로지에서 결정을 읽는 일, 승인된 리뷰를 게시까지 잇는 일(ai-workkit/bot-runtime#29). 처리기, 디스패처, 게시기를 모두 띄운 제안 실행
 - 확인: inbox에 넣은 이벤트가 디스패처, `task.v1` 워크플로, 처리기를 거쳐 가짜 GitHub에 한 번 게시됨. 성공, 활동 실패, 취소, 게시 중 취소마다 실행 기록이 하나. 실제 Postgres와 Temporal. 서버에서 받은 이력 넷을 재생함
 - 못 함: 전용 워커의 활동을 `task.v1`로 부른 실제 서버 실행. 선언형과 에이전트는 `tests/e2e`의 가짜 모델과 런처로만 실행. 서버에서 일어난 Continue-As-New, mTLS 서버와 운영 DB 역할로 띄운 워크플로 워커
 - 확인: 가짜 Slack과 GitHub 서버, 실제 Postgres에서 출력과 승인된 리뷰를 한 번만 게시. 올린 리뷰의 id를 실행 기록의 `bot.external_ref`에 남김. 서명 없는 승인 문서, 다른 방과 PR, 비밀값, 허용 도메인 밖 링크의 검사를 하나씩 빼면 테스트가 실패

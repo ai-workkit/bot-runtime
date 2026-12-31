@@ -55,13 +55,13 @@ const (
 
 // Receipt.Status의 값. StatusRefused 말고는 온톨로지가 주는 상태다.
 const (
-	StatusPending  = "pending"
-	StatusApproved = "approved"
-	StatusRejected = "rejected"
-	StatusExpired  = "expired"
-	StatusExecuted = "executed"
-	StatusFailed   = "failed"
-	StatusRefused  = "refused"
+	StatusPending  = publish.StatusPending
+	StatusApproved = publish.StatusApproved
+	StatusRejected = publish.StatusRejected
+	StatusExpired  = publish.StatusExpired
+	StatusExecuted = publish.StatusExecuted
+	StatusFailed   = publish.StatusFailed
+	StatusRefused  = publish.StatusRefused
 )
 
 var statuses = []string{StatusPending, StatusApproved, StatusRejected, StatusExpired, StatusExecuted, StatusFailed}

@@ -17,18 +17,25 @@ import (
 	"github.com/ai-workkit/bot-runtime/task"
 )
 
-// submit은 제안을 차례로 내고 접수된 것의 승인 카드를 올린 뒤, 결과를 더한 기록을 돌려준다.
-// 거부된 제안이 있어도 나머지를 내고, 하나라도 거부되거나 승인 없이 끝났으면 오류다.
-func submit(ctx workflow.Context, t task.Task, proposals []handler.ProposedAction, part jsontext.Value) (jsontext.Value, error) {
-	if len(proposals) == 0 {
-		return part, nil
-	}
-	var run record.Run
+// awaitProposals는 제안의 결정을 기다리기 전에 시작한 실행을 나누는 버전의 이름이다.
+const awaitProposals = "await-proposals"
+
+// proposal은 이 실행이 낸 제안 하나다. Waiting이 있으면 아직 끝나지 않았다.
+type proposal struct {
+	Step    record.Step      `json:"step"`
+	Waiting *publish.Waiting `json:"waiting,omitempty"`
+}
+
+// submit은 제안을 차례로 내고 접수된 것의 승인 카드를 올린다. 오류여도 그때까지 낸 제안을 돌려준다.
+// 거부된 제안이 있어도 나머지를 내고, 하나라도 거부되거나 실행되지 않고 끝났으면 오류다.
+func submit(ctx workflow.Context, t task.Task, actions []handler.ProposedAction) ([]proposal, error) {
+	var made []proposal
 	var refused, closed []string
 	var stopped error
-	for _, p := range proposals {
+	waiting := false
+	for _, a := range actions {
 		start := workflow.Now(ctx)
-		r, err := propose.Submit(ctx, t, p)
+		r, err := propose.Submit(ctx, t, a)
 		if stopped = err; err != nil {
 			break
 		}
@@ -36,36 +43,109 @@ func submit(ctx workflow.Context, t task.Task, proposals []handler.ProposedActio
 			posting := workflow.WithActivityOptions(ctx, publish.Options())
 			stopped = workflow.ExecuteActivity(posting, publish.CardActivity, *r.Card).Get(ctx, nil)
 		}
-		run.Steps = append(run.Steps, record.Step{Name: "proposal", Start: start, End: workflow.Now(ctx), Attrs: attrsOf(r)})
+		p := proposal{Step: record.Step{Name: "proposal", Start: start, End: workflow.Now(ctx), Attrs: attrsOf(r)}}
 		switch r.Status {
-		case propose.StatusPending, propose.StatusApproved, propose.StatusExecuted:
+		case propose.StatusPending, propose.StatusApproved:
+			waiting = true
+			p.Waiting = &publish.Waiting{BotID: t.BotID, ProposalID: r.ProposalID, ExpiresAt: r.ExpiresAt}
+		case propose.StatusExecuted:
 		case propose.StatusRefused:
 			refused = append(refused, r.Refusal)
 		default:
 			closed = append(closed, r.Status)
 		}
+		made = append(made, p)
 		if stopped != nil {
 			break
 		}
 	}
-	if len(proposals) == 1 && len(run.Steps) == 1 { // 여럿이면 실행의 속성 하나가 어느 제안의 것인지 알 수 없다
-		run.Attrs = run.Steps[0].Attrs
-	}
-	data, err := json.Marshal(run)
-	if err == nil {
-		data, err = runrecord.Merge(part, data)
+	if waiting && workflow.GetVersion(ctx, awaitProposals, workflow.DefaultVersion, 1) == workflow.DefaultVersion {
+		for i := range made {
+			made[i].Waiting = nil
+		}
 	}
 	switch {
-	case err != nil:
-		return part, failure(runrecord.ErrType, "제안을 냈지만 기록을 합치지 못함: %v", err)
 	case stopped != nil:
-		return data, stopped
+		return made, stopped
 	case len(refused) > 0:
-		return data, failure(ErrTypeRefused, "제안 %d건 중 %d건이 거부됨: %s", len(proposals), len(refused), strings.Join(refused, ", "))
+		return made, failure(ErrTypeRefused, "제안 %d건 중 %d건이 거부됨: %s", len(actions), len(refused), strings.Join(refused, ", "))
 	case len(closed) > 0:
-		return data, failure(ErrTypeNotApproved, "제안 %d건 중 %d건이 승인 없이 끝남: %s", len(proposals), len(closed), strings.Join(closed, ", "))
+		return made, failure(ErrTypeNotApproved, "제안 %d건 중 %d건이 실행되지 않고 끝남: %s", len(actions), len(closed), strings.Join(closed, ", "))
 	}
-	return data, nil
+	return made, nil
+}
+
+// settle은 끝나지 않은 제안을 함께 기다리고, 제안의 결과를 더한 기록을 돌려준다.
+// 앞에서 실패한 실행도 이미 접수된 제안은 끝까지 기다린다. 오류는 앞의 것이 먼저다.
+func settle(ctx workflow.Context, made []proposal, part jsontext.Value, err error) (jsontext.Value, error) {
+	if len(made) == 0 {
+		return part, err
+	}
+	failed := make([]error, len(made))
+	waiting := workflow.NewWaitGroup(ctx)
+	for i := range made {
+		if made[i].Waiting == nil {
+			continue
+		}
+		waiting.Add(1)
+		workflow.Go(ctx, func(ctx workflow.Context) {
+			defer waiting.Done()
+			failed[i] = made[i].await(ctx)
+		})
+	}
+	waiting.Wait(ctx)
+	var run record.Run
+	for i, p := range made {
+		run.Steps = append(run.Steps, p.Step)
+		if err == nil {
+			err = failed[i]
+		}
+	}
+	if len(made) == 1 { // 여럿이면 실행의 속성 하나가 어느 제안의 것인지 알 수 없다
+		run.Attrs = made[0].Step.Attrs
+	}
+	data, merge := json.Marshal(run)
+	if merge == nil {
+		data, merge = runrecord.Merge(part, data)
+	}
+	if merge != nil {
+		return part, failure(runrecord.ErrType, "제안을 냈지만 기록을 합치지 못함: %v", merge)
+	}
+	return data, err
+}
+
+// await는 제안이 끝날 때까지 기다리고 마지막 상태를 단계에 적는다. 실행된 제안만 오류가 없다.
+func (p *proposal) await(ctx workflow.Context) error {
+	id := p.Waiting.ProposalID
+	d, err := publish.AwaitDecision(ctx, *p.Waiting)
+	p.Step.End = workflow.Now(ctx)
+	if err != nil {
+		return err
+	}
+	status := d.Status
+	if status == propose.StatusPending { // 만료를 기록하는 쪽이 없다. 기한이 지난 승인 문서는 실행기가 받지 않는다
+		status = propose.StatusExpired
+	}
+	approval := approvalStatus[status]
+	if d.Executed { // 실행이 실패해도 승인된 제안이다
+		approval = approvalStatus[propose.StatusApproved]
+	}
+	delete(p.Step.Attrs, record.ApprovalStatus)
+	if approval != "" {
+		p.Step.Attrs[record.ApprovalStatus] = approval
+	}
+	if d.Refusal != "" {
+		p.Step.Attrs[record.Refusal] = recordable(d.Refusal)
+	}
+	switch status {
+	case propose.StatusExecuted:
+		return nil
+	case propose.StatusRefused:
+		return failure(ErrTypeRefused, "제안 %s이 거부됨: %s", id, d.Refusal)
+	case propose.StatusApproved:
+		return failure(ErrTypeNotApproved, "승인된 제안 %s의 실행 결과가 기한까지 없음", id)
+	}
+	return failure(ErrTypeNotApproved, "제안 %s이 실행되지 않고 끝남: %s", id, status)
 }
 
 // approvalStatus는 온톨로지의 제안 상태를 bot.approval_status로 바꾼다. 없는 상태는 승인됐는지 알 수 없어 적지 않는다.

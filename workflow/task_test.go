@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -124,6 +125,7 @@ type invoked struct {
 type harness struct {
 	env      *testsuite.TestWorkflowEnvironment
 	exporter *tracetest.InMemoryExporter
+	mu       sync.Mutex // 결정을 기다리는 활동은 함께 돈다
 	calls    []invoked
 	posted   []task.Output
 	cards    []publish.ApprovalCard
@@ -135,6 +137,7 @@ type harness struct {
 	schedule func() (task.Task, error)
 	propose  func(p handler.ProposedAction) (propose.Receipt, error)
 	card     func() error
+	decide   func(ctx context.Context, w publish.Waiting) (publish.Decision, error)
 }
 
 func newHarness(t *testing.T, j task.Task) *harness {
@@ -152,6 +155,9 @@ func newHarness(t *testing.T, j task.Task) *harness {
 	h.schedule = func() (task.Task, error) { return j, nil }
 	h.propose = func(p handler.ProposedAction) (propose.Receipt, error) { return pending(j, p, "p-1"), nil }
 	h.card = func() error { return nil }
+	h.decide = func(context.Context, publish.Waiting) (publish.Decision, error) {
+		return publish.Decision{Status: propose.StatusExecuted, Executed: true}, nil
+	}
 
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "runtime.yaml"), []byte("max_total_concurrency: 1\n"), 0o600); err != nil {
@@ -166,6 +172,8 @@ func newHarness(t *testing.T, j task.Task) *harness {
 
 	note := func(ctx context.Context) {
 		info := activity.GetInfo(ctx)
+		h.mu.Lock()
+		defer h.mu.Unlock()
 		h.calls = append(h.calls, invoked{info.ActivityType.Name, info.TaskQueue, info.ScheduleToCloseTimeout})
 	}
 	register := func(name string, f any) { h.env.RegisterActivityWithOptions(f, activity.RegisterOptions{Name: name}) }
@@ -204,6 +212,10 @@ func newHarness(t *testing.T, j task.Task) *harness {
 		note(ctx)
 		h.cards = append(h.cards, c)
 		return publish.Receipt{Ref: "C0APPROVE/1.0"}, h.card()
+	})
+	register(publish.DecisionActivity, func(ctx context.Context, w publish.Waiting) (publish.Decision, error) {
+		note(ctx)
+		return h.decide(ctx, w)
 	})
 	register(publish.OutputActivity, func(ctx context.Context, _ task.Task, o task.Output) (publish.Receipt, error) {
 		note(ctx)
@@ -300,6 +312,7 @@ func TestRun_RejectsOtherTask(t *testing.T) {
 		"이어졌지만 ID가 다름":   {id: "x", continued: "run-1", given: &timer},
 		"처음 실행에 넘긴 출력":   {id: event.TaskID, given: &event, state: State{Output: &out}},
 		"처음 실행에 넘긴 기록":   {id: event.TaskID, given: &event, state: State{Run: runrecord.Attrs(record.Span{"bot.x": 1})}},
+		"처음 실행에 넘긴 제안":   {id: event.TaskID, given: &event, state: State{Proposals: []proposal{{}}}},
 		"이어진 이벤트 실행의 ID": {id: other.TaskID, continued: "run-1", given: &event},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -371,6 +384,11 @@ func pending(j task.Task, p handler.ProposedAction, id string) propose.Receipt {
 	}
 }
 
+// beforeAwait는 결정을 기다리지 않던 코드로 시작한 실행으로 돌린다.
+func (h *harness) beforeAwait() {
+	h.env.OnGetVersion(awaitProposals, workflow.DefaultVersion, workflow.Version(1)).Return(workflow.DefaultVersion)
+}
+
 // proposes는 h의 처리기가 답과 함께 actions를 제안하게 한다.
 func (h *harness) proposes(t *testing.T, actions ...string) {
 	h.bot = func(j task.Task) (task.Output, runrecord.Partial, []handler.ProposedAction, error) {
@@ -397,6 +415,7 @@ func (h *harness) steps() []map[string]any {
 func TestRun_SubmitsProposal(t *testing.T) {
 	j := job("deploy-verify")
 	h := newHarness(t, j)
+	h.beforeAwait()
 	h.proposes(t, "create_issue")
 	if err := h.run(&j, State{}); err != nil {
 		t.Fatal(err)
@@ -454,6 +473,7 @@ func TestRun_RefusedProposal(t *testing.T) {
 	}
 	j := job("deploy-verify")
 	h := newHarness(t, j)
+	h.beforeAwait()
 	h.proposes(t, "refused", "create_issue")
 	h.propose = func(p handler.ProposedAction) (propose.Receipt, error) {
 		if p.Action == "refused" {
@@ -487,6 +507,7 @@ func TestRun_DecidedProposal(t *testing.T) {
 	} {
 		j := job("deploy-verify")
 		h := newHarness(t, j)
+		h.beforeAwait()
 		h.proposes(t, "create_issue")
 		h.propose = func(handler.ProposedAction) (propose.Receipt, error) {
 			return propose.Receipt{ProposalID: "p-1", Status: status, ExpiresAt: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}, nil
@@ -519,6 +540,7 @@ func TestRun_KeepsProposalAfterFailure(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			j := job("deploy-verify")
 			h := newHarness(t, j)
+			h.beforeAwait()
 			h.proposes(t, "create_issue")
 			c.set(h)
 			err := h.run(&j, State{})
@@ -772,7 +794,10 @@ func TestRun_ContinuesBeforePublish(t *testing.T) {
 
 const historyDir = "testdata/history"
 
-var histories = []string{"success", "activity-failed", "canceled", "canceled-while-publishing"}
+// historyBeforeAwait는 결정을 기다리지 않던 코드가 남긴 이력이다. 통합 테스트가 다시 쓰지 않는다.
+const historyBeforeAwait = "proposed-before-await"
+
+var histories = []string{"success", "activity-failed", "canceled", "canceled-while-publishing", "proposed", historyBeforeAwait}
 
 // 활동을 부르는 순서나 종류를 바꾸면 여기서 실패한다. 이력은 통합 테스트가 다시 쓴다(rt-task-workflow.md 「재생 테스트」).
 func TestRun_ReplaysHistory(t *testing.T) {

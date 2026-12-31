@@ -55,6 +55,7 @@ go run ./cmd/dispatcher blocks
 - 예약은 Temporal이 시작하므로 `scheduled_task` 활동이 작업을 주지 않고 `bot_blocked`로 끝냄. 예약 자체는 남음
 - `Daily.Start`가 `bot_blocked`로 거부하는 것: 차단하기 전에 시작돼 자리를 기다리던 실행, 확인과 차단이 엇갈린 실행, HTTP API를 쓰는 밖의 봇(422)
 - 이미 센 실행의 재시도와 모델 호출은 막지 않음. 멈추려면 `cancel`
+- 제안의 결정을 [기다리는 실행](rt-task-workflow.md#결정을-기다림)은 1분 안에 `bot_blocked`로 끝남. 이미 낸 제안은 온톨로지에 남아 사람이 승인하면 실행될 수 있음
 
 ### 읽기 실패
 

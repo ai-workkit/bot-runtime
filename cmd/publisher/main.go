@@ -43,7 +43,7 @@ const (
 	approvalKeys      = "PUBLISHER_APPROVAL_KEYS_FILE"
 	approvalRoom      = "PUBLISHER_APPROVAL_CHANNEL" // 선택. 승인 카드를 올릴 방
 	noticeRoom        = "PUBLISHER_NOTICE_CHANNEL"   // 선택. 예산 알림을 올릴 방
-	ontologyURL       = "PUBLISHER_ONTOLOGY_URL"     // 선택. 방의 모두가 근거를 볼 수 있는지 묻는 온톨로지
+	ontologyURL       = "PUBLISHER_ONTOLOGY_URL"     // 선택. 방의 모두가 근거를 볼 수 있는지 묻고 제안의 상태를 읽는 온톨로지
 	ontologyKeyFile   = "PUBLISHER_ONTOLOGY_KEY_FILE"
 	ontologyCAFile    = "PUBLISHER_ONTOLOGY_CA_FILE" // 선택. 비면 시스템 인증서
 	// 선택. 승인된 리뷰의 결과를 온톨로지에 남길 publisher 호출자 키. 있으면 주소와 빌드 id도 있어야 한다
@@ -81,7 +81,11 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 		return err
 	}
 	if p.Rooms == nil {
+		log.Warn("제안의 결정을 읽지 못해 제안을 낸 실행이 실패함. " + ontologyURL + "이 비어 있음")
 		log.Warn("근거가 있는 답을 방에 올리지 않고 요청자에게만 보냄. " + ontologyURL + "이 비어 있음")
+	}
+	if p.Decisions, err = decisions(getenv); err != nil {
+		return err
 	}
 	if p.Executions, err = executions(getenv); err != nil {
 		return err
@@ -110,7 +114,7 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 		return err
 	}
 	defer once.Close()
-	p.Inbox, p.Allow, p.Once = events, blocks.CheckApproval, once
+	p.Inbox, p.Allow, p.Blocked, p.Once = events, blocks.CheckApproval, blocks.StartBlocked, once
 
 	payloads, err := codec.Load(env[codec.KeyringFileEnv])
 	if err != nil {
@@ -261,6 +265,22 @@ func ontology(getenv func(string) string) (*publish.Rooms, error) {
 		return nil, fmt.Errorf("%s: %w", ontologyURL, err)
 	}
 	return rooms, nil
+}
+
+// decisions는 같은 주소와 키로 제안의 상태를 읽는다. 주소가 비면 nil이다.
+func decisions(getenv func(string) string) (*publish.Decisions, error) {
+	if getenv(ontologyURL) == "" {
+		return nil, nil
+	}
+	config, err := ontologyConfig(getenv, ontologyKeyFile)
+	if err != nil {
+		return nil, err
+	}
+	d, err := publish.NewDecisions(config)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", ontologyURL, err)
+	}
+	return d, nil
 }
 
 // executions는 리뷰의 결과를 남길 설정을 읽는다. 키 파일이 비면 nil이다.

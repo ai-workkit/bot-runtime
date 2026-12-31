@@ -35,7 +35,7 @@ const (
 	ErrTypeTimeout     = "task_timeout"     // 활동을 부르기 전에 deadline이 지남
 	ErrTypeOutput      = "task_output"      // 출력이 이 작업의 것이 아님
 	ErrTypeRefused     = "proposal_refused" // 거부된 제안이 있음
-	ErrTypeNotApproved = "proposal_closed"  // 승인 없이 끝난 제안이 있음
+	ErrTypeNotApproved = "proposal_closed"  // 실행되지 않고 끝난 제안이 있음
 )
 
 const (
@@ -57,6 +57,8 @@ const (
 type State struct {
 	Output *task.Output   `json:"output,omitempty"` // 봇의 활동이 끝났으면 있다
 	Run    jsontext.Value `json:"run,omitzero"`     // 그 활동이 남긴 기록
+
+	Proposals []proposal `json:"proposals,omitempty"` // 그 활동의 제안
 }
 
 // Run은 task.v1 워크플로다. 예약이 시작하면 given이 nil이다.
@@ -69,16 +71,20 @@ func Run(ctx workflow.Context, given *task.Task, state State) error {
 	return runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, error) {
 		var signals Signals
 		if state.Output == nil {
-			out, part, err := runBot(ctx, t)
-			if err != nil {
-				return part, err
+			var err error
+			if state, err = runBot(ctx, t); err != nil {
+				return settle(ctx, state.Proposals, state.Run, err)
 			}
-			state = State{Output: &out, Run: part}
 		}
-		if err := signals.Continue(ctx, t, func() any { return state }); err != nil {
+		err := signals.Continue(ctx, t, func() any { return state })
+		if workflow.IsContinueAsNewError(err) {
 			return state.Run, err
 		}
-		return post(ctx, t, state)
+		part := state.Run
+		if err == nil {
+			part, err = post(ctx, t, state)
+		}
+		return settle(ctx, state.Proposals, part, err)
 	})
 }
 
@@ -105,34 +111,33 @@ func own(ctx workflow.Context, given *task.Task, state State) (task.Task, error)
 		ok = given == nil || continued
 	}
 	// 처음 실행에 넘긴 state는 봇의 활동을 건너뛰고 게시하게 한다.
-	if !ok || !continued && (state.Output != nil || len(state.Run) > 0) {
+	if !ok || !continued && (state.Output != nil || len(state.Run) > 0 || len(state.Proposals) > 0) {
 		return task.Task{}, temporal.NewNonRetryableApplicationError("이 실행의 작업이 아님", ErrTypeMismatch, nil)
 	}
 	return t, nil
 }
 
-// runBot은 봇의 활동을 부르고 제안을 낸다. 실패해도 돌려준 기록은 남긴다. 활동의 오류는 감싸지 않는다.
-func runBot(ctx workflow.Context, t task.Task) (task.Output, jsontext.Value, error) {
-	var none task.Output
+// runBot은 봇의 활동을 부르고 제안을 낸다. 실패해도 돌려준 기록과 제안은 남긴다. 활동의 오류는 감싸지 않는다.
+func runBot(ctx workflow.Context, t task.Task) (State, error) {
 	kind, err := botKind(ctx, t)
 	if err != nil {
-		return none, nil, err
+		return State{}, err
 	}
 	if err := budget.Begin(ctx, t.BotID, t.TaskID, t.Deadline); err != nil {
-		return none, nil, err
+		return State{}, err
 	}
 	if !t.Deadline.After(workflow.Now(ctx)) {
-		return none, nil, failure(ErrTypeTimeout, "활동을 부르기 전에 deadline이 지남")
+		return State{}, failure(ErrTypeTimeout, "활동을 부르기 전에 deadline이 지남")
 	}
 	r, err := call(ctx, kind, t)
 	if err != nil {
-		return none, r.Run, err
+		return State{Run: r.Run}, err
 	}
 	if err := task.CheckOutput(t, r.Output); err != nil { // 오류 문구에는 본문이 없다
-		return none, r.Run, failure(ErrTypeOutput, "출력을 게시할 수 없음: %v", err)
+		return State{Run: r.Run}, failure(ErrTypeOutput, "출력을 게시할 수 없음: %v", err)
 	}
-	part, err := submit(ctx, t, r.Proposals, r.Run)
-	return r.Output, part, err
+	made, err := submit(ctx, t, r.Proposals)
+	return State{Output: &r.Output, Run: r.Run, Proposals: made}, err
 }
 
 // botKind는 정의의 kind를 이력에 남긴다. 워크플로 코드가 파일을 읽으면 재생할 때 달라질 수 있다.
