@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 	_ "time/tzdata" // 시간대 DB가 없는 이미지에서도 정의의 timezone을 확인한다
@@ -36,7 +37,8 @@ const (
 	slackTokens       = "PUBLISHER_SLACK_TOKEN_FILES"
 	githubToken       = "PUBLISHER_GITHUB_TOKEN_FILE"
 	approvalKeys      = "PUBLISHER_APPROVAL_KEYS_FILE"
-	metricsAddress    = "PUBLISHER_METRICS_ADDRESS" // 선택. 비우면 sdkmetrics.DefaultAddress
+	approvalRoom      = "PUBLISHER_APPROVAL_CHANNEL" // 선택. 승인 카드를 올릴 방
+	metricsAddress    = "PUBLISHER_METRICS_ADDRESS"  // 선택. 비우면 sdkmetrics.DefaultAddress
 )
 
 func main() {
@@ -56,6 +58,9 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 	}
 	p, err := offline(env)
 	if err != nil {
+		return err
+	}
+	if p.ApprovalRoom, err = slackRoom(getenv, approvalRoom, p, "approval"); err != nil {
 		return err
 	}
 	password, err := readSecret(env[databasePassword])
@@ -145,6 +150,22 @@ func offline(env map[string]string) (*publish.Publisher, error) {
 		p.Slack[app] = publish.NewSlack(token, external)
 	}
 	return p, nil
+}
+
+var roomRE = regexp.MustCompile(`^[CG][A-Z0-9]{1,31}$`)
+
+// slackRoom은 name의 방 id를 읽는다. 비면 빈 값이고, 있으면 app의 토큰도 있어야 한다.
+func slackRoom(getenv func(string) string, name string, p *publish.Publisher, app string) (string, error) {
+	room := getenv(name)
+	switch {
+	case room == "":
+		return "", nil
+	case !roomRE.MatchString(room):
+		return "", fmt.Errorf("%s: Slack 방 id가 아님", name)
+	case p.Slack[app] == nil:
+		return "", fmt.Errorf("%s가 있으면 %s에 %s가 있어야 함", name, slackTokens, app)
+	}
+	return room, nil
 }
 
 // tokenFile은 path의 토큰을 부를 때마다 다시 읽는다. 지금 읽을 수 없거나 prefix가 다르면 오류다.

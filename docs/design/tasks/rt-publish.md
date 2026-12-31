@@ -3,19 +3,20 @@
 - 작업: `rt.publish.impl`(#28)
 - 앞 계약: [작업 메시지 task.v1과 output.v1](rt-task.md), [트리거 라우팅](rt-route.md), [무승인 동작 권한 회수](rt-killswitch.md#무승인-동작-권한-회수), [외부로 나가는 HTTP](rt-egress.md), [페이로드 암호화](rt-codec.md), [승인 문서 v2](https://github.com/ai-workkit/bot-approval)
 - 코드: `publish/`, `cmd/publisher/main.go`, `migrations/0009_publication.sql`
+- 승인 카드의 화면과 버튼 값: bot-approval의 [게이트 API](https://github.com/ai-workkit/bot-approval/blob/main/docs/gate-api.md)와 `card` 패키지
 
 ## 범위 밖
 
 | 항목 | 맡는 이슈 |
 |---|---|
 | `publish.output`을 부르는 워크플로 | [task.v1 워크플로](rt-task-workflow.md) |
-| 제안 제출, 승인 결과를 받아 `publish.approved`를 부르는 일 | #29 |
+| 제안 제출, 접수된 제안의 카드로 `publish.card`를, 승인 결과를 받아 `publish.approved`를 부르는 일 | #29 |
 | 기록을 내보내는 일 | [실행 기록](rt-record.md)(#30). 게시기는 리뷰의 id를 넘김 |
 | `dismiss_review_comment`(되돌리기) | 아래 「남은 것」 |
 | 배포 차트 | bot-deploy |
 | `publication` 표의 `GRANT` | 이 저장소의 마이그레이션([DB 역할과 권한](../db-roles.md)) |
 
-## 두 활동
+## 활동
 
 `cmd/publisher`가 `publisher` 큐에서 받음. 모델을 부르지 않고, 워커는 게시 토큰을 갖지 않음
 
@@ -23,6 +24,7 @@
 |---|---|---|---|
 | `publish.output` | `task.Task`, `task.Output` | 필요 없음 | 작업을 부른 Slack 방·스레드, GitHub 이슈·PR의 댓글 |
 | `publish.approved` | `publish.Approved` | v2 봉투가 있어야 함 | PR 리뷰 하나(`post_review_comment`) |
+| `publish.card` | `publish.ApprovalCard` | 필요 없음 | 설정한 승인 방의 승인 카드 하나([아래](#승인-카드)) |
 
 ```go
 ctx = workflow.WithActivityOptions(ctx, publish.Options())
@@ -102,6 +104,20 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 - 허용하는 액션과 버전은 `publish.ReviewDefinition`에 고정함. 발급 쪽이 보낸 정의를 쓰면 카드에 보인 설명과 실행이 달라질 수 있음. `registry/actions.json`의 버전과 다르면 `TestReviewDefinition_Registered`가 실패하고, 그때 두 곳을 함께 고침
 - 첨부는 GitHub 리뷰 생성 API의 `comments` 배열 JSON. 필드는 `path`, `start_line`, `start_side`, `line`, `side`, `body`
 
+## 승인 카드
+
+승인 게이트가 접수 응답으로 준 `message`를 승인 방(`PUBLISHER_APPROVAL_CHANNEL`)에 `approval` 앱으로 올림. 게이트는 다른 앱에서 온 버튼을 거부함
+
+- 워커는 온톨로지에서 받은 `message`와 자기가 낸 제안의 내용(액션, 버전, 대상, 인자, 이유, 묶인 커밋, 첨부의 해시)을 함께 넘김
+- 게시기는 `message`를 믿지 않음. 제안의 내용과 bot-approval에 고정된 액션 정의로 카드를 다시 만들어 글자 하나라도 다르면 `card` 거부
+  - 버튼 값의 카드 해시는 화면에 보인 내용의 해시가 됨. 워커가 다른 제안의 버튼을 붙이면 게시기가 거부하고, 제안의 내용을 통째로 꾸미면 게이트가 `card_mismatch`로 거부함
+- 카드 해시에 들지 않는 요청자, 필요한 승인 수, 기한은 `message`의 값을 형식만 보고 씀. 게이트는 이 값을 읽지 않고 접수 때 저장한 값으로 판단함
+- 작업은 다른 활동처럼 inbox의 이벤트나 예약에서 다시 확인하고, 액션은 봇의 켜진 정의의 `actions`에 있어야 함
+- 카드의 글에서 비밀값과 인코딩된 긴 문자열을 찾으면 거부. 카드는 고칠 수 없어 지우고 올리지 않음
+- 무승인 동작 권한을 회수한 봇의 카드는 올리지 않음. 카드 게시에는 사람의 승인이 없음
+- 제안마다 한 번. 키는 `card:<proposal_id>`
+- 방이나 `approval` 앱의 토큰이 설정에 없으면 `publish_refused`. 다른 앱이나 작업의 방으로 올리지 않음
+
 ## 리뷰 id의 기록
 
 `publish.approved`가 실행 기록에 더하는 속성. ontology의 `review_of_pr` 규칙은 이 id와 제안으로 `dismiss_review_comment`의 리뷰를 확인함
@@ -125,7 +141,7 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 
 ## 한 번만 올리기
 
-- 보내기 전에 `publication`에 행을 넣음. 키는 `output:<task_id>`나 `proposal:<proposal_id>`이고 승인 문서의 `nonce`도 고유함. 행을 넣은 시도만 보냄
+- 보내기 전에 `publication`에 행을 넣음. 키는 `output:<task_id>`, `card:<proposal_id>`, `proposal:<proposal_id>` 가운데 하나이고 승인 문서의 `nonce`도 고유함. 행을 넣은 시도만 보냄
 - Slack과 GitHub의 게시 API에는 중복을 막는 키가 없음. 응답을 받지 못하면 올라갔는지 알 수 없으므로 다시 보내지 않고 사람이 확인함
 
 | 결과 | 행 | 다음 시도 |
@@ -191,6 +207,8 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | 비밀값과 인코딩된 긴 문자열 거부 | `TestCheck_Secrets`, `TestCheck_NotSecrets`(흔한 긴 글자는 통과) |
 | 길이 상한 | `TestCheck_Length` |
 | 미리보기 끄기 | `TestSlack_Request` |
+| 승인 카드가 제안의 내용과 같음 | `TestPublishCard_Forged`, `TestCardDefinitions_Registered` |
+| 승인 카드의 앱, 방, 봇의 액션, 비밀값, 제안마다 한 번 | `TestPublishCard`, `TestPublishCard_Refuses`, `TestSlackRoom`(`cmd/publisher`) |
 | 1회 실행 | `TestPublishApproved_Once`, `TestPublishApproved_NonceOnce`, `TestOnce_Outcomes`, `TestOnce_RecordsAfterCancel`, `TestOnce_OneClaims`(통합), `TestPublishApproved_NonceOncePostgres`(통합), `TestPublishOutput_Postgres`(통합) |
 | 첨부 해시와 개수 | `TestPublishApproved_Attachment`, `TestPublishApproved_Rules` |
 | 올린 리뷰의 id를 실행 기록에 남김. 다시 읽기에 실패한 실행도 같음 | `TestPublishApproved_RecordsReviewID` |
@@ -202,7 +220,8 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 
 ## 남은 것
 
-- `publish.approved`를 부르는 흐름(#29)
+- `publish.card`와 `publish.approved`를 부르는 흐름(#29)
+- 카드에 적힌 요청자가 접수한 값과 같은지 확인하는 일. 제안을 읽는 온톨로지 API는 승인 게이트만 부를 수 있음
 - 온톨로지 `Execution` 객체. ontology에 실행 기록을 받는 API가 없어 `bot.external_ref`가 `Execution.external_ref`로 옮겨지지 않음. 그때까지 `review_of_pr`은 모든 제안을 거부함
 - 알림 게시. 초과와 멈춤 알림(`budget_notice`), 버튼 거부 이유를 `response_url`로 보여 주는 일은 이 활동의 입력(`output.v1`)이 아니라 따로 만들어야 함
 - 워커가 예약 시각을 꾸미면 새 `task_id`가 되어 예약의 방에 한 번 더 올릴 수 있음. 방은 바뀌지 않음

@@ -3,7 +3,7 @@ module github.com/ai-workkit/bot-runtime
 go 1.27
 
 require (
-	github.com/ai-workkit/bot-approval v0.0.0-20261229180802-b26a1f3875db
+	github.com/ai-workkit/bot-approval v0.0.0-20261231025721-53f24830784d
 	github.com/ai-workkit/bot-record v0.1.2-0.20261229172504-e123192000be
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/aws/aws-sdk-go-v2 v1.51.2

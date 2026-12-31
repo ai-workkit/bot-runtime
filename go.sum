@@ -9,8 +9,8 @@ cloud.google.com/go/compute/metadata v0.9.0 h1:pDUj4QMoPejqq20dK0Pg2N4yG9zIkYGdB
 cloud.google.com/go/compute/metadata v0.9.0/go.mod h1:E0bWwX5wTnLPedCKqk3pJmVgCBSM6qQI1yTBdEb3C10=
 github.com/BurntSushi/toml v0.3.1/go.mod h1:xHWCNGjB5oqiDr8zfno3MHue2Ht5sIBksp03qcyfWMU=
 github.com/OneOfOne/xxhash v1.2.2/go.mod h1:HSdplMjZKSmBqAxg5vPj2TmRDmfkzw+cTzAElWljhcU=
-github.com/ai-workkit/bot-approval v0.0.0-20261229180802-b26a1f3875db h1:Ewrk8P182tkYwkkL0crG2aGSVH5NZQB0PWKGN/wQ31w=
-github.com/ai-workkit/bot-approval v0.0.0-20261229180802-b26a1f3875db/go.mod h1:Tjf/SVr6RDzcrTHKLmejeOeFYg1qlXqKvhG8FA0CSUU=
+github.com/ai-workkit/bot-approval v0.0.0-20261231025721-53f24830784d h1:HJADuesbbn+ejKS9FzJRct6s5Eieq112AWVydtOxmKM=
+github.com/ai-workkit/bot-approval v0.0.0-20261231025721-53f24830784d/go.mod h1:Tjf/SVr6RDzcrTHKLmejeOeFYg1qlXqKvhG8FA0CSUU=
 github.com/ai-workkit/bot-record v0.1.2-0.20261229172504-e123192000be h1:4aDA5FqLWtfslmk95b2PRNJJlNCpJkvIoHvWGYTdymE=
 github.com/ai-workkit/bot-record v0.1.2-0.20261229172504-e123192000be/go.mod h1:qD2gWExuFjFYEJiEhJE+54UbGb5voim3OHB+cvO06Iw=
 github.com/alecthomas/template v0.0.0-20160405071501-a0175ee3bccc/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=
