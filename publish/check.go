@@ -48,7 +48,7 @@ const (
 )
 
 // 활동이 돌려주는 ApplicationError의 종류. ErrTypeNotSent와 ErrTypeUnavailable은 다시 시도하고,
-// ErrTypeUnconfirmed는 다시 읽어 풀릴 수 있는 실패만 다시 시도한다.
+// ErrTypeUnconfirmed와 ErrTypeUnrecorded는 다시 읽거나 보내 풀릴 수 있는 실패만 다시 시도한다.
 const (
 	ErrTypeRejected    = "publish_rejected"    // 검사에 걸림
 	ErrTypeRefused     = "publish_refused"     // Slack이나 GitHub이 거부했고 다시 해도 같음
@@ -56,6 +56,7 @@ const (
 	ErrTypeNotSent     = "publish_not_sent"    // 보내지 못한 것이 확실함. 속도 제한도 여기에 든다
 	ErrTypeReadback    = "publish_readback"    // 올린 리뷰가 보낸 것과 다름
 	ErrTypeUnconfirmed = "publish_unconfirmed" // 리뷰를 올렸지만 다시 읽어 확인하지 못함. 문구에 리뷰 id가 있다
+	ErrTypeUnrecorded  = "publish_unrecorded"  // 리뷰를 올렸지만 온톨로지에 결과를 남기지 못함. 문구에 리뷰 id가 있다
 	ErrTypeUnavailable = "publish_unavailable" // 게시 전의 DB나 GitHub 읽기 실패
 )
 
@@ -103,6 +104,8 @@ type Publisher struct {
 	NoticeRoom string
 	// Rooms는 방의 모두가 근거를 볼 수 있는지 온톨로지에 묻는다. nil이면 근거가 있는 답을 방에 올리지 않는다.
 	Rooms *Rooms
+	// Executions는 승인된 리뷰의 id를 온톨로지에 남긴다. nil이면 실행 기록에만 남는다.
+	Executions *Executions
 
 	now func() time.Time // nil이면 time.Now
 }
@@ -182,6 +185,9 @@ func finish(ref string, part runrecord.Partial, err error) (Receipt, error) {
 		kind, options.NextRetryDelay = ErrTypeNotSent, sent.after
 	} else if sent != nil {
 		kind, options.NonRetryable = ErrTypeRefused, true
+	}
+	if lost, ok := errors.AsType[*unrecordedError](err); ok {
+		kind, options.NonRetryable = ErrTypeUnrecorded, !lost.retry
 	}
 	if _, ok := errors.AsType[*unconfirmedError](err); ok {
 		kind = ErrTypeUnconfirmed // 다시 시도할지는 위에서 정한 그대로다

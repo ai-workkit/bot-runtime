@@ -46,7 +46,10 @@ const (
 	ontologyURL       = "PUBLISHER_ONTOLOGY_URL"     // 선택. 방의 모두가 근거를 볼 수 있는지 묻는 온톨로지
 	ontologyKeyFile   = "PUBLISHER_ONTOLOGY_KEY_FILE"
 	ontologyCAFile    = "PUBLISHER_ONTOLOGY_CA_FILE" // 선택. 비면 시스템 인증서
-	metricsAddress    = "PUBLISHER_METRICS_ADDRESS"  // 선택. 비우면 sdkmetrics.DefaultAddress
+	// 선택. 승인된 리뷰의 결과를 온톨로지에 남길 publisher 호출자 키. 있으면 주소와 빌드 id도 있어야 한다
+	executionKeyFile = "PUBLISHER_ONTOLOGY_PUBLISHER_KEY_FILE"
+	buildID          = "PUBLISHER_BUILD_ID"        // 게시기 이미지를 만든 커밋
+	metricsAddress   = "PUBLISHER_METRICS_ADDRESS" // 선택. 비우면 sdkmetrics.DefaultAddress
 )
 
 func main() {
@@ -79,6 +82,12 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 	}
 	if p.Rooms == nil {
 		log.Warn("근거가 있는 답을 방에 올리지 않고 요청자에게만 보냄. " + ontologyURL + "이 비어 있음")
+	}
+	if p.Executions, err = executions(getenv); err != nil {
+		return err
+	}
+	if p.Executions == nil {
+		log.Warn("승인된 리뷰의 결과를 온톨로지에 남기지 않음. " + executionKeyFile + "이 비어 있음")
 	}
 	password, err := readSecret(env[databasePassword])
 	if err != nil {
@@ -240,28 +249,52 @@ func slackRoom(getenv func(string) string, name string, p *publish.Publisher, ap
 
 // ontology는 온톨로지 설정을 읽는다. 하나라도 있으면 주소와 키가 모두 있어야 하고, 모두 비면 nil이다.
 func ontology(getenv func(string) string) (*publish.Rooms, error) {
-	address, keyFile, caFile := getenv(ontologyURL), getenv(ontologyKeyFile), getenv(ontologyCAFile)
-	if cmp.Or(address, keyFile, caFile) == "" {
+	if cmp.Or(getenv(ontologyURL), getenv(ontologyKeyFile), getenv(ontologyCAFile)) == "" {
 		return nil, nil
 	}
-	secret, err := readSecret(keyFile)
+	config, err := ontologyConfig(getenv, ontologyKeyFile)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", ontologyKeyFile, err)
-	}
-	config := signedhttp.Config{URL: address}
-	if config.Key, err = reqauth.ParseKey(secret); err != nil {
-		return nil, fmt.Errorf("%s: %w", ontologyKeyFile, err)
-	}
-	if caFile != "" {
-		if config.Roots, err = signedhttp.Roots(caFile); err != nil {
-			return nil, fmt.Errorf("%s: %w", ontologyCAFile, err)
-		}
+		return nil, err
 	}
 	rooms, err := publish.NewRooms(config)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", ontologyURL, err)
 	}
 	return rooms, nil
+}
+
+// executions는 리뷰의 결과를 남길 설정을 읽는다. 키 파일이 비면 nil이다.
+func executions(getenv func(string) string) (*publish.Executions, error) {
+	if getenv(executionKeyFile) == "" {
+		return nil, nil
+	}
+	config, err := ontologyConfig(getenv, executionKeyFile)
+	if err != nil {
+		return nil, err
+	}
+	e, err := publish.NewExecutions(config, getenv(buildID))
+	if err != nil {
+		return nil, fmt.Errorf("%s, %s: %w", ontologyURL, buildID, err)
+	}
+	return e, nil
+}
+
+// ontologyConfig는 keyEnv의 키로 온톨로지를 부르는 설정이다.
+func ontologyConfig(getenv func(string) string, keyEnv string) (signedhttp.Config, error) {
+	config := signedhttp.Config{URL: getenv(ontologyURL)}
+	secret, err := readSecret(getenv(keyEnv))
+	if err != nil {
+		return config, fmt.Errorf("%s: %w", keyEnv, err)
+	}
+	if config.Key, err = reqauth.ParseKey(secret); err != nil {
+		return config, fmt.Errorf("%s: %w", keyEnv, err)
+	}
+	if caFile := getenv(ontologyCAFile); caFile != "" {
+		if config.Roots, err = signedhttp.Roots(caFile); err != nil {
+			return config, fmt.Errorf("%s: %w", ontologyCAFile, err)
+		}
+	}
+	return config, nil
 }
 
 // tokenFile은 path의 토큰을 부를 때마다 다시 읽는다. 지금 읽을 수 없거나 prefix가 다르면 오류다.
