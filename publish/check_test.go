@@ -75,17 +75,28 @@ output: {publish: origin, max_chars: 200, link_hosts: []}
 
 func index(t *testing.T, bots map[string]string) *dispatch.Index {
 	t.Helper()
+	whole := map[string]string{}
+	for id, head := range bots {
+		whole[id] = strings.TrimSpace(head) + definitionTail
+	}
+	return wholeIndex(t, whole)
+}
+
+// wholeIndex의 bots는 definitionTail을 붙이지 않은 정의 전체다.
+func wholeIndex(t *testing.T, bots map[string]string) *dispatch.Index {
+	t.Helper()
 	dir, settings := t.TempDir(), filepath.Join(t.TempDir(), "settings.json")
 	files := map[string]string{
 		settings: `{"slack_apps": {"chat": "A0CHAT", "notify": "A0NOTIFY"},
 "values": {"rooms": ["` + room + `", "` + otherRoom + `"], "report": ["C0REPORT"], "docs": ["docs.example.com"]}}`,
 		filepath.Join(dir, "runtime.yaml"): "max_total_concurrency: 8\n",
 	}
-	for id, head := range bots {
+	for id, text := range bots {
 		if err := os.Mkdir(filepath.Join(dir, id), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		files[filepath.Join(dir, id, "bot.yaml")] = strings.TrimSpace(head) + definitionTail
+		files[filepath.Join(dir, id, "bot.yaml")] = text
+		files[filepath.Join(dir, id, "prompt.md")] = "질문에 답한다.\n"
 	}
 	for file, data := range files {
 		if err := os.WriteFile(file, []byte(data), 0o600); err != nil {

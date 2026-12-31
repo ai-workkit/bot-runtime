@@ -34,7 +34,7 @@ type ProposedAction struct {
 
 - 게시·변경 토큰을 받는 인자가 없음. 글은 출력으로, 변경은 제안으로만 냄
 - 출력은 `t.NewOutput`으로 만듦. 게시 대상과 표시는 여기서 정해짐
-- 실행 중에 읽은 도구의 결과는 `Result.ReadOrigins`에 `task.ToolOrigin(<도구 이름>)`으로 적음. 런타임은 처리기가 무엇을 읽었는지 알 수 없음
+- 실행 중에 읽은 도구의 결과는 `Result.ReadOrigins`에 `task.ToolOrigin(<도구 이름>)`으로 적음. 런타임은 처리기가 무엇을 읽었는지 알 수 없음. 도구의 출처가 있거나 정의에 `tools`가 있는 답은 근거를 적어도 방에 올라가지 않고 요청자에게만 감([근거](rt-publish.md#근거를-빠뜨린-답))
 - `ctx`가 끝나면 돌아와야 함. 무시하는 처리기는 `timeout`이 지나도 1분 뒤 서버의 상한까지 자리를 차지함
 - 같은 작업으로 두 번 이상 불릴 수 있음. 바깥에 남기는 일은 `t.TaskID`로 중복을 막음
 - 봇 고유 속성은 `runrecord.Set(ctx, ...)`으로 [실행 기록](rt-record.md#활동이-남기는-값)에 더함. 결과의 `run`이나 오류의 details로 나감

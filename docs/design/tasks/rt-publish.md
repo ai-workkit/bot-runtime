@@ -1,6 +1,6 @@
 # 출력 검사와 Slack·GitHub 게시
 
-- 작업: `rt.publish.impl`(#28), 방의 공개 범위 확인(#34), 리뷰 id의 기록(#78)
+- 작업: `rt.publish.impl`(#28), 방의 공개 범위 확인(#34, #178), 리뷰 id의 기록(#78)
 - 앞 계약: [작업 메시지 task.v1과 output.v1](rt-task.md), [트리거 라우팅](rt-route.md), [무승인 동작 권한 회수](rt-killswitch.md#무승인-동작-권한-회수), [외부로 나가는 HTTP](rt-egress.md), [페이로드 암호화](rt-codec.md), [승인 문서 v2](https://github.com/ai-workkit/bot-approval)
 - 코드: `publish/`, `cmd/publisher/main.go`, `migrations/0009_publication.sql`, `migrations/0012_notice_grants.sql`
 - 승인 카드의 화면과 버튼 값: bot-approval의 [게이트 API](https://github.com/ai-workkit/bot-approval/blob/main/docs/gate-api.md)와 `card` 패키지
@@ -57,12 +57,31 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 - 예약처럼 요청자가 없거나 요청자가 Slack 사용자가 아니면 올리지 않고 `audience` 거부. 담당자나 다른 사람을 골라 보내지 않음
 - 개인 메시지를 열 수 없으면 `publish_refused`. 방에 올리지 않음
 - 봇과의 개인 메시지(`message.im`)에서 온 작업은 확인하지 않음. 방에 요청자와 봇뿐임
-- 근거가 없는 답은 온톨로지가 판단하지 않아 그대로 방에 올림. 워커가 근거를 빠뜨리면 이 확인이 막지 못함
+- 근거가 없는 답은 온톨로지가 판단하지 않음. 도구를 쓰지 않았다고 알 수 있을 때만 그대로 방에 올림([아래](#근거를-빠뜨린-답))
 - GitHub 댓글은 확인하지 않음
 - 확인은 올리는 때의 구성원으로 함. 나중에 들어온 사람이 지난 글을 보는 것은 막지 못함
 - 읽은 사용자는 프로세스가 끝날 때까지 기억함. 구성원 목록은 게시마다 다시 읽음
 - 개인 메시지와 방의 한 줄은 `publication`의 키가 다름(`output:<task_id>`, `notice:<task_id>`). 한 줄만 실패하면 한 줄만 다시 보냄. 다시 시도해도 풀리지 않으면 답은 전달됐지만 활동은 실패로 끝남
 - 200명, 5초, 45초는 설계 값이고 측정값이 아님. 온톨로지는 1,000명이면 자기 기한 3초를 넘음
+
+### 근거를 빠뜨린 답
+
+도구가 돌려준 객체를 워커의 코드가 모두 모았다고 알 수 없는 답은 온톨로지에 묻지 않고 요청자에게만 보냄. 모델이 답에 적은 근거는 쓰지 않음
+
+- 워커는 도구 결과의 객체를 `evidence_refs`에 넣고, 하나도 빠지지 않았으면 `evidence_complete`를 `true`로 적음. 도구를 부르지 않은 실행도 `true`
+- `true`는 지금 정의의 `kind`가 `declarative`나 `agent`일 때만 받음. 처리기와 외부 워커가 적은 값은 보지 않음
+- `true`가 아닌 답은 지금 정의에 `tools`가 있거나, 출력의 `body_origins`에 `tool:<이름>`이나 `agent_sandbox`가 있으면 방에 올리지 않음. 실행하는 동안 정의에서 도구가 빠져도 출처로 걸림
+
+| `kind` | 워커가 아는 것 | 방에 올라가는 답 |
+|---|---|---|
+| `declarative` | 도구를 워커가 직접 불러 결과를 모두 봄. `read_issue`는 `issue:<node_id>`, `read_pull_request`는 `pr:<저장소 node_id>#<번호>`를 결과에서 읽음 | 도구를 부르지 않았거나, 모든 결과에서 객체를 읽었고 온톨로지가 모두 볼 수 있다고 답함 |
+| `agent` | 호출이 샌드박스 안에서 일어나 보지 못함. CLI가 표준 출력에 적은 호출은 에이전트가 고칠 수 있고, 프록시를 바로 부르면 남지 않음 | 정의에 도구가 없음 |
+| `handler` | 처리기가 자기 클라이언트로 읽어 보지 못함 | 정의에 도구가 없고 처리기가 `tool:` 출처를 적지 않음 |
+| `external` | 다른 저장소의 워커라 보지 못함 | 정의에 도구가 없음 |
+
+- 객체를 읽지 못한 결과: JSON이 아니거나 잘린 본문, id가 없거나 형식이 다름, 이슈 경로로 읽은 PR(저장소의 `node_id`가 없음), id를 읽는 법이 없는 도구. 하나라도 있으면 다 모은 것이 아님
+- 실패한 도구 호출은 상류의 글을 돌려주지 않아 근거로 세지 않음
+- 등록부에 도구를 더하면 `worker/declarative/evidence.go`에 id를 읽는 법도 더함. 빠뜨리면 그 도구를 쓴 답이 방에 올라가지 않음
 
 ## 글 검사
 
@@ -274,6 +293,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | 멈출 때 보내던 알림을 끝냄 | `TestRepeat`(`cmd/publisher`) |
 | 방의 모두가 볼 수 있을 때만 방에 올림. 확인하지 못하면 요청자에게만 | `TestPublishOutput_Audience`, `TestPublishOutput_AudienceUnknown`, `TestOntology`(`cmd/publisher`) |
 | 확인하지 않는 답 | `TestPublishOutput_AudienceSkipped` |
+| 도구가 돌려준 객체를 다 모았다고 알 수 없는 답을 방에 올리지 않음 | `TestPublishOutput_UnlistedReads`, `TestRun_CollectsEvidence`와 `TestRun_EvidenceStaysUnknown`(`worker/declarative`), `TestRun_EvidenceUnknownWithTools`(`worker/agent`) |
 | 요청자가 없으면 거부하고 받을 사람을 고르지 않음 | `TestPublishOutput_AudienceWithoutRequester` |
 | 개인 메시지와 방의 한 줄을 한 번씩만 보냄 | `TestPublishOutput_Audience`, `TestPublishOutput_AudienceRetries` |
 | 1회 실행 | `TestPublishApproved_Once`, `TestPublishApproved_NonceOnce`, `TestOnce_Outcomes`, `TestOnce_RecordsAfterCancel`, `TestOnce_OneClaims`(통합), `TestPublishApproved_NonceOncePostgres`(통합), `TestPublishOutput_Postgres`(통합) |
@@ -289,7 +309,8 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 ## 남은 것
 
 - `publish.approved`를 부르는 흐름(#29). 승인 결과와 승인 문서를 워크플로에 보내는 쪽의 계약이 없음
-- 근거를 빠뜨린 답을 찾는 일. 도구가 돌려준 객체와 `evidence_refs`를 견주는 곳이 없음
+- 도구를 쓰는 에이전트와 처리기의 답을 방에 올리는 일. 에이전트는 bot-guard 프록시가 부른 도구와 객체를 워커에 알려 줘야 하고, 처리기는 런타임이 주는 도구 클라이언트가 있어야 함
+- 등록부의 도구를 거치지 않고 읽은 글. 샌드박스 정책이 열어 준 파일과 도메인, 처리기가 자기 클라이언트로 읽고 출처를 적지 않은 글은 게시기가 알지 못함
 - 카드에 적힌 요청자가 접수한 값과 같은지 확인하는 일. 제안을 읽는 온톨로지 API는 승인 게이트만 부를 수 있음
 - 실제 온톨로지에 실행 결과를 남기는 일은 확인하지 못함. 온톨로지가 `post_review_comment` 제안을 아직 접수하지 않아(`gate:bound_sha_unsupported`) 남길 제안이 없음
 - 워커가 예약 시각을 꾸미면 새 `task_id`가 되어 예약의 방에 한 번 더 올릴 수 있음. 방은 바뀌지 않음

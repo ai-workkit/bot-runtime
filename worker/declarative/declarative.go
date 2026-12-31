@@ -324,7 +324,9 @@ func (r *Runner) answer(ctx context.Context, t task.Task, b bot, c *conversation
 	if err != nil {
 		return task.Output{}, err
 	}
-	out, err := t.NewOutput(task.Result{Body: text, ReadOrigins: c.origins})
+	out, err := t.NewOutput(task.Result{
+		Body: text, ReadOrigins: c.origins, EvidenceRefs: c.read.refs, EvidenceComplete: !c.read.unknown,
+	})
 	if err != nil { // 위반한 값에 답의 일부가 들어갈 수 있어 err를 붙이지 않는다
 		return task.Output{}, fail(ErrTypeOutput, "답이 output.v1에 맞지 않음")
 	}

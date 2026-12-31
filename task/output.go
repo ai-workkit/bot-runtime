@@ -11,15 +11,17 @@ import (
 
 // Output은 output.v1이다.
 type Output struct {
-	TaskID       string         `json:"task_id"`
-	BotID        string         `json:"bot_id"`
-	BotVersion   string         `json:"bot_version"`
-	Target       *Target        `json:"target,omitempty"` // Task.ReplyTo의 사본
-	Body         string         `json:"body"`             // 비면 게시하지 않는다
-	BodyRole     string         `json:"body_role"`
-	BodyOrigins  []string       `json:"body_origins"`
-	EvidenceRefs []string       `json:"evidence_refs"`
-	Unknown      jsontext.Value `json:",embed"`
+	TaskID       string   `json:"task_id"`
+	BotID        string   `json:"bot_id"`
+	BotVersion   string   `json:"bot_version"`
+	Target       *Target  `json:"target,omitempty"` // Task.ReplyTo의 사본
+	Body         string   `json:"body"`             // 비면 게시하지 않는다
+	BodyRole     string   `json:"body_role"`
+	BodyOrigins  []string `json:"body_origins"`
+	EvidenceRefs []string `json:"evidence_refs"`
+	// EvidenceComplete는 도구가 돌려준 객체가 EvidenceRefs에 모두 있다는 뜻이다. 거짓이면 게시기가 도구를 쓴 답을 방에 올리지 않는다.
+	EvidenceComplete bool           `json:"evidence_complete,omitzero"`
+	Unknown          jsontext.Value `json:",embed"`
 }
 
 // 도구 이름으로 적을 수 없는 글의 출처.
@@ -36,6 +38,8 @@ type Result struct {
 	Body         string // 비면 게시하지 않는다
 	EvidenceRefs []string
 	ReadOrigins  []string // 실행 중에 더 읽은 글의 출처
+	// EvidenceComplete는 도구 결과의 객체를 코드가 모두 모은 때만 참으로 적는다. 모델의 답에서 정하지 않는다.
+	EvidenceComplete bool
 }
 
 // NewOutput은 작업의 게시 대상을 옮기고 작업과 실행이 읽은 글의 표시를 이어받는다.
@@ -52,7 +56,8 @@ func (t Task) NewOutput(r Result) (Output, error) {
 	}
 	o := Output{
 		TaskID: t.TaskID, BotID: t.BotID, BotVersion: t.BotVersion,
-		Body: r.Body, BodyRole: role, BodyOrigins: origins, EvidenceRefs: r.EvidenceRefs,
+		Body: r.Body, BodyRole: role, BodyOrigins: origins,
+		EvidenceRefs: r.EvidenceRefs, EvidenceComplete: r.EvidenceComplete,
 	}
 	if t.ReplyTo != nil {
 		target := *t.ReplyTo

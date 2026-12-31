@@ -29,7 +29,7 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 
 | `Result` | 값 |
 |---|---|
-| `output` | `output.v1`. 부른 도구마다 `body_origins`에 `tool:<이름>`이 들어감 |
+| `output` | `output.v1`. 부른 도구마다 `body_origins`에 `tool:<이름>`, 결과의 객체는 `evidence_refs`에 들어감([근거](rt-publish.md#근거를-빠뜨린-답)) |
 | `usage` | 입력·출력 토큰, 도구 호출 수, 거부한 호출 수. [하루 상한](rt-budget.md)의 정산은 모델 요청마다 활동 안에서 끝남 |
 | `config_hash` | [평가](../../eval.md#설정-해시)와 같은 설정 해시 |
 | `run` | [실행 기록](rt-record.md#활동이-남기는-값)에 더할 속성과 단계 |
@@ -177,6 +177,7 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 | 앞 시도가 쓴 토큰을 뺀 출력이 모자라면 부르지 않음 | `TestRun_TooLittleOutputLeft` |
 | 잘린 답·거절 거부, 토큰을 쓴 뒤 재시도 금지, 오류에 본문 없음 | `TestRun_Failures` |
 | 부른 도구의 출처 표시 | `TestRun_EventToOutput` |
+| 도구 결과의 객체를 근거로 모음 | `TestRun_CollectsEvidence`, `TestRun_EvidenceStaysUnknown`, `TestEvidence_UnlistedTool` |
 | 재생할 때 모델을 부르지 않음, 자리 반납 | `TestExecute_EventToOutputAndReplay`(통합) |
 | 패닉을 다시 시도하지 않음 | `TestExecute_PanicIsNotRetried`(통합) |
 | 프록시 주소 제한, 재시도, 오류 구분 | `guardproxy`의 `TestNew_Address`, `TestCall_Replies` |

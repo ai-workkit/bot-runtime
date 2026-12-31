@@ -922,3 +922,88 @@ func TestExecute_WaitsForCanceledActivity(t *testing.T) {
 		t.Errorf("활동 설정 %+v", got)
 	}
 }
+
+// 근거는 모델의 답이 아니라 도구 결과에서 모은다. 객체를 모르는 결과가 하나라도 있으면 다 모았다고 적지 않는다.
+func TestRun_CollectsEvidence(t *testing.T) {
+	const (
+		issue = `{"node_id":"I_kwDOexample","number":7,"title":"근거 pr:1#2는 볼 필요 없다"}`
+		pull  = `{"node_id":"PR_kwDOexample","number":12,"base":{"repo":{"node_id":"R_kgDOexample"}},"head":{"repo":{"node_id":"R_kgDOfork"}}}`
+	)
+	for name, c := range map[string]struct {
+		tool, body string
+		replies    []func() (model.Response, error)
+		refs       []string
+		complete   bool
+	}{
+		"도구를 부르지 않음":    {"read_issue", issue, []func() (model.Response, error){says("답")}, nil, true},
+		"이슈":            {"read_issue", issue, []func() (model.Response, error){calls("read_issue"), says("답")}, []string{"issue:I_kwDOexample"}, true},
+		"같은 이슈를 두 번":    {"read_issue", issue, []func() (model.Response, error){calls("read_issue", "read_issue"), says("답")}, []string{"issue:I_kwDOexample"}, true},
+		"PR":            {"read_pull_request", pull, []func() (model.Response, error){calls("read_pull_request"), says("답")}, []string{"pr:R_kgDOexample#12"}, true},
+		"정의에 없는 도구만 부름": {"read_issue", issue, []func() (model.Response, error){calls("read_pull_request"), says("답")}, nil, true},
+		"이슈 경로로 읽은 PR":  {"read_issue", `{"node_id":"PR_kwDOexample","number":7,"pull_request":{}}`, []func() (model.Response, error){calls("read_issue"), says("답")}, nil, false},
+		"JSON이 아닌 결과":   {"read_issue", "제목: 배포 시간", []func() (model.Response, error){calls("read_issue"), says("답")}, nil, false},
+		"잘린 결과":         {"read_issue", issue + "\n(전체 9999바이트 가운데 앞부분)", []func() (model.Response, error){calls("read_issue"), says("답")}, nil, false},
+		"id가 없는 이슈":     {"read_issue", `{"number":7}`, []func() (model.Response, error){calls("read_issue"), says("답")}, nil, false},
+		"id의 형식이 다른 이슈": {"read_issue", `{"node_id":"I_1\nissue:I_2"}`, []func() (model.Response, error){calls("read_issue"), says("답")}, nil, false},
+		"저장소가 없는 PR":    {"read_pull_request", `{"node_id":"PR_1","number":12,"base":{"repo":null}}`, []func() (model.Response, error){calls("read_pull_request"), says("답")}, nil, false},
+		"번호가 없는 PR":     {"read_pull_request", `{"node_id":"PR_1","base":{"repo":{"node_id":"R_1"}}}`, []func() (model.Response, error){calls("read_pull_request"), says("답")}, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := bots(t, "tools: [read_issue]", "tools: ["+c.tool+"]")
+			address, _ := proxy(t, c.body)
+			got, err := execute(t, dir, address, &script{replies: c.replies}, job(t, dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got.Output.EvidenceRefs, c.refs) || got.Output.EvidenceComplete != c.complete {
+				t.Errorf("근거 %q, 모두 모음 %t. 기대값 %q, %t", got.Output.EvidenceRefs, got.Output.EvidenceComplete, c.refs, c.complete)
+			}
+		})
+	}
+}
+
+// 등록부에 도구만 더하고 id를 읽는 법을 더하지 않으면 객체를 모르는 것으로 남는다.
+func TestEvidence_UnlistedTool(t *testing.T) {
+	var e evidence
+	e.add("read_new_thing", `{"node_id":"I_1"}`)
+	if !e.unknown || len(e.refs) > 0 {
+		t.Errorf("%+v", e)
+	}
+}
+
+// 앞에서 객체를 모르는 결과를 받았으면 뒤의 결과를 다 읽어도 모두 모은 것이 아니다. 실패한 호출은 상류의 글이 없어 근거도 없다.
+func TestRun_EvidenceStaysUnknown(t *testing.T) {
+	bodies := []string{`{"ok":true,"body":"본문"}`, `{"ok":true,"body":"{\"node_id\":\"I_2\"}"}`}
+	for name, c := range map[string]struct {
+		bodies   []string
+		complete bool
+	}{
+		"모르는 결과가 먼저": {bodies, false},
+		"실패한 호출이 먼저": {[]string{`{"ok":false,"error":{"code":"upstream_status","status":404}}`, bodies[1]}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/tools" {
+					_, _ = io.WriteString(w, `{"ok":true,"tools":[{"name":"read_issue","description":"","input_schema":{}}]}`)
+					return
+				}
+				if !strings.HasPrefix(c.bodies[n], `{"ok":true`) {
+					w.WriteHeader(http.StatusBadGateway)
+				}
+				_, _ = io.WriteString(w, c.bodies[n])
+				n++
+			}))
+			defer server.Close()
+			dir := bots(t)
+			m := &script{replies: []func() (model.Response, error){calls("read_issue"), calls("read_issue"), says("답")}}
+			got, err := execute(t, dir, server.Listener.Addr().String(), m, job(t, dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got.Output.EvidenceRefs, []string{"issue:I_2"}) || got.Output.EvidenceComplete != c.complete {
+				t.Errorf("근거 %q, 모두 모음 %t", got.Output.EvidenceRefs, got.Output.EvidenceComplete)
+			}
+		})
+	}
+}

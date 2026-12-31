@@ -274,7 +274,9 @@
     {"name": "출처를 더했는데 instruction", "base": "weekly-report.output.json", "patch": [{"op": "add", "path": "/body_origins", "value": ["tool:read_issue"]}], "valid": false},
     {"name": "모르는 출처", "base": "slack-mention.output.json", "patch": [{"op": "add", "path": "/body_origins", "value": ["email"]}], "valid": false},
     {"name": "유형이 없는 근거 id", "base": "slack-mention.output.json", "patch": [{"op": "add", "path": "/evidence_refs", "value": ["docs/deploy.md"]}], "valid": false},
-    {"name": "줄바꿈이 있는 근거 id", "base": "slack-mention.output.json", "patch": [{"op": "add", "path": "/evidence_refs", "value": ["document:a\nb"]}], "valid": false}
+    {"name": "줄바꿈이 있는 근거 id", "base": "slack-mention.output.json", "patch": [{"op": "add", "path": "/evidence_refs", "value": ["document:a\nb"]}], "valid": false},
+    {"name": "evidence_complete가 있음", "base": "slack-mention.output.json", "patch": [{"op": "add", "path": "/evidence_complete", "value": true}], "valid": true},
+    {"name": "evidence_complete가 글자", "base": "slack-mention.output.json", "patch": [{"op": "add", "path": "/evidence_complete", "value": "true"}], "valid": false}
   ],
   "match": [
     {"name": "slack-mention 그대로", "task": "slack-mention.task.json", "output": "slack-mention.output.json", "patch": [], "mismatch": ""},

@@ -308,3 +308,60 @@ func TestSlack_MembersOnce(t *testing.T) {
 		t.Errorf("요청 %d개", len(slack.requests))
 	}
 }
+
+// 도구가 돌려준 객체를 워커의 코드가 모두 모았다고 알 수 없는 답은, 온톨로지가 늘 모두 볼 수 있다고 답해도 방에 올리지 않는다.
+func TestPublishOutput_UnlistedReads(t *testing.T) {
+	const slackTrigger = "actions: []\ntriggers: [{source: slack, app: chat, events: [app_mention], filter: {channels: [config.rooms]}}]\n" +
+		"output: {publish: origin, max_chars: 200, link_hosts: []}\nowner: platform-team\ntier: domain\nenabled: true\ndata_scope: internal\n" +
+		"budget: {max_concurrency: 1, max_runs_per_day: 10, max_tokens_per_run: 1000, timeout: 1m, max_cost_per_day: 1}\n"
+	const model = "prompt: {file: prompt.md}\nmodels: [{provider: example, name: example-model, reasoning_effort: medium}]\n"
+	heads := map[string]string{
+		"declarative": "kind: declarative\n" + model,
+		"agent":       "kind: agent\nagent: {cli: claude-code, sandbox_policy: strict}\n" + model,
+		"handler":     "kind: handler\nentry: answer\n" + model[strings.Index(model, "models:"):],
+		"external":    "kind: external\nexternal: {runs_on: temporal}\n" + model[strings.Index(model, "models:"):],
+	}
+	read, listed := []string{task.ToolOrigin("read_issue")}, []string{"issue:I_kwDOexample"}
+	sandbox, elsewhere := []string{task.OriginAgentSandbox}, []string{task.OriginExternalWorker}
+	for name, c := range map[string]struct {
+		kind, tools string
+		result      task.Result
+		room        bool
+	}{
+		"선언형: 도구를 부르지 않음":         {"declarative", "[read_issue]", task.Result{EvidenceComplete: true}, true},
+		"선언형: 도구가 없는 정의":          {"declarative", "[]", task.Result{EvidenceComplete: true}, true},
+		"선언형: 이 필드를 모르는 워커":       {"declarative", "[]", task.Result{}, true},
+		"선언형: 객체를 모두 모음":          {"declarative", "[read_issue]", task.Result{ReadOrigins: read, EvidenceRefs: listed, EvidenceComplete: true}, true},
+		"선언형: 근거를 비움":             {"declarative", "[read_issue]", task.Result{ReadOrigins: read}, false},
+		"선언형: 근거를 일부만 모음":         {"declarative", "[read_issue]", task.Result{ReadOrigins: read, EvidenceRefs: listed}, false},
+		"선언형: 실행 중에 정의에서 도구가 빠짐":  {"declarative", "[]", task.Result{ReadOrigins: read}, false},
+		"에이전트: 도구가 없는 정의":         {"agent", "[]", task.Result{ReadOrigins: sandbox, EvidenceComplete: true}, true},
+		"에이전트: 도구가 있는 정의":         {"agent", "[read_issue]", task.Result{ReadOrigins: sandbox}, false},
+		"에이전트: 실행 중에 정의에서 도구가 빠짐": {"agent", "[]", task.Result{ReadOrigins: sandbox}, false},
+		"처리기: 도구가 없는 정의":          {"handler", "[]", task.Result{EvidenceRefs: listed}, true},
+		"처리기: 도구가 있는 정의":          {"handler", "[read_issue]", task.Result{EvidenceRefs: listed}, false},
+		"처리기: 도구의 출처를 적음":         {"handler", "[]", task.Result{ReadOrigins: read}, false},
+		"처리기: 모두 모았다고 적음":         {"handler", "[read_issue]", task.Result{ReadOrigins: read, EvidenceRefs: listed, EvidenceComplete: true}, false},
+		"외부 워커: 도구가 없는 정의":        {"external", "[]", task.Result{ReadOrigins: elsewhere}, true},
+		"외부 워커: 모두 모았다고 적음":       {"external", "[read_issue]", task.Result{ReadOrigins: elsewhere, EvidenceComplete: true}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			slack := slackRoom(t, nil)
+			p, _ := roomPublisher(t, slack, 200, `{"audience":"room"}`)
+			p.Index = wholeIndex(t, map[string]string{"answer-bot": "id: answer-bot\n" + heads[c.kind] + "tools: " + c.tools + "\n" + slackTrigger})
+			from := tasks(t, p)[0]
+			c.result.Body = "답"
+			o, err := from.NewOutput(c.result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "D0DIRECT/2.000002"
+			if c.room {
+				want = "C0ROOM/2.000002"
+			}
+			if got, err := p.PublishOutput(t.Context(), from, o); err != nil || got != want {
+				t.Errorf("%q %v, 기대값 %q", got, err, want)
+			}
+		})
+	}
+}

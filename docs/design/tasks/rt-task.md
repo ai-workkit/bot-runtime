@@ -149,6 +149,7 @@
 | `body` | 항상 | 게시할 글. 40,000자까지(`bot.v1`의 `max_chars` 최댓값). 빈 문자열이면 게시하지 않음 |
 | `body_role`, `body_origins` | 항상 | 위 「표시는 `body_role`과 출처 두 필드」 |
 | `evidence_refs` | 항상 | 근거 객체 id 목록(`<유형>:<출처 키>`). 없으면 `[]`, 100개까지 |
+| `evidence_complete` | 선택 | 도구가 돌려준 객체를 워커의 코드가 모두 모아 `evidence_refs`에 넣었으면 `true`. 없으면 `false`. 게시기가 [방에 올릴지](rt-publish.md#근거를-빠뜨린-답) 정할 때 봄 |
 
 - `target`이 작업과 같은지는 스키마로 볼 수 없어 `CheckOutput`이 봄
 - 정의마다 다른 `max_chars`와 `link_hosts`는 게시기가 정의에서 읽어 검사(#28)
@@ -276,6 +277,8 @@ type Result struct {
 	Body         string // 비면 게시하지 않는다
 	EvidenceRefs []string
 	ReadOrigins  []string // 실행 중에 더 읽은 글의 출처
+	// EvidenceComplete는 도구 결과의 객체를 코드가 모두 모은 때만 참으로 적는다. 모델의 답에서 정하지 않는다.
+	EvidenceComplete bool
 }
 
 // NewOutput은 작업의 게시 대상을 옮기고 작업과 실행이 읽은 글의 표시를 이어받는다.
@@ -413,9 +416,9 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
 
 - `required`: 부록의 필수 필드 전부(중첩 객체와 조건부 필수 포함)를 골든 파일마다
 - `schema`
-  - 통과: 모르는 필드가 있는 작업과 출력, `reply_to`가 없는 작업, 빈칸이 있는 근거 id, 예약 실행이 부른 봇
+  - 통과: 모르는 필드가 있는 작업과 출력, `reply_to`가 없는 작업, 빈칸이 있는 근거 id, `evidence_complete`, 예약 실행이 부른 봇
   - 거부(작업): 외부 글의 `body_role`이 `instruction`, 모르는 `body_origin`, `body`와 `body_ref`가 함께 있음, 예약 실행에 `input`, 예약 실행의 `human`, 이벤트 실행의 `schedule`, 사람 요청에 `called_by`, 비었거나 아홉 개이거나 쉼표가 든 `called_by`, 0뿐인 trace id, UTC가 아닌 `deadline`, `timeout_seconds` 0, 음수 `max_tokens`, `config.` 이름이 남은 방, 모르는 `kind`
-  - 거부(출력): 출처가 있는데 `instruction`, 출처가 없는데 `data`(두 방향), 모르는 출처, 유형이 없거나 줄바꿈이 있는 근거 id
+  - 거부(출력): 출처가 있는데 `instruction`, 출처가 없는데 `data`(두 방향), 모르는 출처, 유형이 없거나 줄바꿈이 있는 근거 id, 글자로 적은 `evidence_complete`
 - `match`
   - 통과: 골든 다섯 쌍
   - `target`: 다른 방, 다른 스레드, 스레드 삭제, 다른 앱, 다른 저장소, 다른 PR, Slack에서 GitHub으로, 대상 삭제, 대상이 없는 작업에 추가, 모르는 필드의 값 변경
@@ -639,7 +642,8 @@ go test -race ./...
       "maxItems": 100,
       "uniqueItems": true,
       "items": {"type": "string", "maxLength": 1024, "pattern": "^[a-z][a-z0-9_]{0,31}:[^\\x00-\\x1f\\x7f-\\x9f]+$"}
-    }
+    },
+    "evidence_complete": {"type": "boolean", "description": "도구가 돌려준 객체를 워커의 코드가 모두 모아 evidence_refs에 넣었으면 true. 모델이나 처리기가 정하지 않는다. 없으면 false다."}
   },
   "if": {"required": ["body_role"], "properties": {"body_role": {"const": "data"}}},
   "then": {"properties": {"body_origins": {"minItems": 1}}},

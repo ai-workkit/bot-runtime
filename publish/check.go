@@ -218,7 +218,7 @@ func (p *Publisher) PublishOutput(ctx context.Context, t task.Task, o task.Outpu
 	}
 	ref, err := p.once(ctx, claim{key: "output:" + want.TaskID, botID: t.BotID}, func(ctx context.Context) (string, error) {
 		if want.ReplyTo.Kind == "slack" {
-			return p.answer(ctx, want, o.EvidenceRefs, body)
+			return p.answer(ctx, want, o, body)
 		}
 		return p.GitHub.comment(ctx, want.ReplyTo.Repository, want.ReplyTo.Number, body)
 	})
