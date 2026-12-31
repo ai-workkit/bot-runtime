@@ -52,7 +52,7 @@ func (h *Handler) Handle(ctx context.Context, t task.Task) (task.Output, []handl
 	var err error
 	switch ref := t.EventRef; {
 	case ref.Source == "schedule" && ref.Type == scheduleBurn:
-		body, err = h.burn(ctx, time.Now().Truncate(time.Second))
+		body, err = h.burn(ctx, t.TaskID, time.Now().Truncate(time.Second))
 	case ref.Type == event.ButtonPrefix+buttonNeeded:
 		err = h.vote(ctx, t, alert.VoteNeeded)
 	case ref.Type == event.ButtonPrefix+buttonNotNeeded:

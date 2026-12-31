@@ -107,9 +107,13 @@ func run() task.Run {
 	}
 }
 
+// slot은 예약 시각이다. 작업 id가 예약 시각의 초로 정해지므로 부를 때마다 1분씩 옮겨 다른 실행으로 만든다.
+var slot = time.Now().Add(-24 * time.Hour)
+
 func scheduled(t *testing.T, name string) task.Task {
 	t.Helper()
-	v, err := task.FromSchedule(run(), name, time.Now(), &botdef.PostTo{App: "notify", Channel: "C0OPS"})
+	slot = slot.Add(time.Minute)
+	v, err := task.FromSchedule(run(), name, slot, &botdef.PostTo{App: "notify", Channel: "C0OPS"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,9 +279,8 @@ func TestBurn_Silences(t *testing.T) {
 	}
 }
 
-// 한 글에 넣지 못한 알림은 다음 실행에 나가고, 글은 정의의 상한 안에 든다.
-func TestBurn_ManyAlerts(t *testing.T) {
-	h := newHandler(t, firing())
+// fourSLOs는 이름이 긴 SLO 넷을 두어 한 글에 넣지 못하는 알림을 만든다.
+func fourSLOs(h *Handler) {
 	slo := h.c.Burn.SLOs[0]
 	h.c.Burn.SLOs = nil
 	for _, id := range []string{"a", "b", "c", "d"} {
@@ -285,6 +288,12 @@ func TestBurn_ManyAlerts(t *testing.T) {
 		s.ID, target.SLO = strings.Repeat(id, 63), strings.Repeat(id, 63)
 		h.c.Burn.SLOs, h.c.Card.Targets = append(h.c.Burn.SLOs, s), append(h.c.Card.Targets, target)
 	}
+}
+
+// 한 글에 넣지 못한 알림은 다음 실행에 나가고, 글은 정의의 상한 안에 든다.
+func TestBurn_ManyAlerts(t *testing.T) {
+	h := newHandler(t, firing())
+	fourSLOs(h)
 	first, _ := post(t, h)
 	second, _ := post(t, h)
 	if strings.Count(first, "새 알림") != 3 || strings.Count(second, "새 알림") != 1 {
@@ -292,6 +301,89 @@ func TestBurn_ManyAlerts(t *testing.T) {
 	}
 	if n := len([]rune(first)); n > 4000 {
 		t.Errorf("글이 %d자", n)
+	}
+}
+
+// heads는 카드마다의 앞 두 줄이다. 나머지에는 만든 시각에 따라 바뀌는 값이 있다.
+func heads(body string) string {
+	var out []string
+	for _, c := range strings.Split(body, "\n\n") {
+		lines := strings.Split(c, "\n")
+		out = append(out, lines[:min(2, len(lines))]...)
+	}
+	return strings.Join(out, "\n")
+}
+
+// 알림을 남긴 뒤 결과를 넘기기 전에 죽은 활동은 같은 작업으로 다시 불린다.
+func TestBurn_RetryPostsSameNotices(t *testing.T) {
+	b := firing()
+	h := newHandler(t, b)
+	died := scheduled(t, "burn")
+	first, _, err := handle(t, h, died)
+	if err != nil || !strings.Contains(first.Body, "1번째 발생") {
+		t.Fatalf("첫 시도의 글 %q, 오류 %v", first.Body, err)
+	}
+	if other, _ := post(t, h); other != "" {
+		t.Errorf("다른 실행이 이미 낸 알림을 다시 냄\n%s", other)
+	}
+	again, attrs, err := handle(t, h, died)
+	if err != nil || heads(again.Body) != heads(first.Body) || attrs["bot.ops_board.notices"] != 1.0 || attrs["bot.ops_board.slos"] != 0.0 {
+		t.Errorf("다시 시도한 글 %q, 속성 %v, 오류 %v", again.Body, attrs, err)
+	}
+	// 그 사이에 해소되고 지표를 읽지 못해도 남긴 알림은 나간다.
+	b.bad = 0
+	post(t, h)
+	b.fail = "calls_total"
+	again, attrs, err = handle(t, h, died)
+	if err != nil || !strings.Contains(again.Body, "1번째 발생") || attrs["bot.execution_status"] != "success" {
+		t.Errorf("해소된 뒤 다시 시도한 글 %q, 속성 %v, 오류 %v", again.Body, attrs, err)
+	}
+	b.fail = ""
+	// 기한이 지난 시도의 카드는 조회 실패뿐이라 내지 않는다. 남긴 알림은 다음 시도에 나간다.
+	ctx, cancel := context.WithCancel(t.Context())
+	h.c.Traces = traces(func() { cancel() })
+	if out, _, err := h.Handle(ctx, died); !errors.Is(err, context.Canceled) {
+		t.Errorf("기한이 지난 시도의 글 %q, 오류 %v", out.Body, err)
+	}
+	h.c.Traces = b
+	if again, _, err := handle(t, h, died); err != nil || heads(again.Body) != heads(first.Body) {
+		t.Errorf("마지막 시도의 글 %q, 오류 %v", again.Body, err)
+	}
+	if other, _ := post(t, h); other != "" {
+		t.Errorf("다시 시도한 뒤 다른 실행의 글\n%s", other)
+	}
+}
+
+// 남기지 못한 알림까지 다시 시도에 섞이면 글의 상한을 넘는다.
+func TestBurn_RetryKeepsCardLimit(t *testing.T) {
+	h := newHandler(t, firing())
+	fourSLOs(h)
+	died := scheduled(t, "burn")
+	first, _, err := handle(t, h, died)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, _, err := handle(t, h, died)
+	if err != nil || strings.Count(again.Body, "새 알림") != 3 || heads(again.Body) != heads(first.Body) {
+		t.Errorf("첫 시도\n%s\n다시 시도\n%s\n오류 %v", first.Body, again.Body, err)
+	}
+	if rest, _ := post(t, h); strings.Count(rest, "새 알림") != 1 || !strings.Contains(rest, strings.Repeat("d", 63)) {
+		t.Errorf("다음 실행의 글\n%s", rest)
+	}
+}
+
+// 카드를 만드는 동안 다른 실행이 같은 알림을 먼저 남기면 내지 않는다.
+func TestBurn_OverlappingRunPostsOnce(t *testing.T) {
+	b := firing()
+	h := newHandler(t, b)
+	var other string
+	h.c.Traces = traces(func() {
+		h.c.Traces = b
+		other, _ = post(t, h)
+	})
+	body, attrs := post(t, h)
+	if !strings.Contains(other, "1번째 발생") || body != "" || attrs["bot.ops_board.notices"] != 0.0 {
+		t.Errorf("먼저 남긴 실행의 글 %q, 늦은 실행의 글 %q, 속성 %v", other, body, attrs)
 	}
 }
 
