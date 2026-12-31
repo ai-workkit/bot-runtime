@@ -46,6 +46,7 @@ type Index struct {
 	queues    map[string]string             // 봇 id → task queue 이름
 	bots      map[string]*botdef.Definition // 봇 id → 켜진 정의
 	versions  map[string]string             // 봇 id → 켜진 정의의 botdef.Version
+	large     bool                          // 128KiB를 넘는 본문도 작업으로 만든다
 }
 
 // Schedules는 켜진 정의의 예약 트리거다.
@@ -182,6 +183,14 @@ type Definitions struct {
 	dir, settings string
 	files         snapshot
 	index         *Index
+	large         bool
+}
+
+// AllowLargeBodies는 128KiB를 넘는 본문도 작업으로 만들게 한다. 그 작업은 Dispatcher.Claim이 있어야 시작할 수 있다.
+// Index를 쓰기 전에 부른다.
+func (d *Definitions) AllowLargeBodies() {
+	d.large = true
+	d.index.large = true
 }
 
 // snapshot은 색인을 만든 파일의 내용이다.
@@ -242,6 +251,7 @@ func (d *Definitions) Reload() (bool, error) {
 	if !again.equal(files) {
 		return false, errors.New("dispatch: 읽는 동안 정의나 설정이 바뀜")
 	}
+	index.large = d.large
 	d.files, d.index = files, index
 	return true, nil
 }

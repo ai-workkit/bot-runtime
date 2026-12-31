@@ -96,10 +96,11 @@
 
 - 워커는 inbox 읽기 권한이 없으므로 본문을 작업에 담음
 - `MaxBodyBytes = 128 << 10`. #20의 claim-check 기준과 같은 값. Temporal은 512KB에서 경고하고 2MB에서 거부([문서](https://docs.temporal.io/self-hosted-guide/defaults))
-- 넘으면 `body` 대신 `body_ref`(`uri`, `sha256`, `size`). 필수 조건은 나중에 느슨하게 바꿔도 옛 워커가 거부하므로 형식을 지금 고정. 객체의 형식과 확인은 [claim-check 계약](rt-claim.md), 본문에 연결하는 일은 #20
+- 넘으면 `body` 대신 `body_ref`(`uri`, `sha256`, `size`). 필수 조건은 나중에 느슨하게 바꿔도 옛 워커가 거부하므로 형식을 지금 고정. 객체의 형식과 확인은 [claim-check 계약](rt-claim.md)
 - `sha256`과 `size`는 암호화하기 전 본문 바이트의 값
 - `body_ref`를 읽지 못하는 워커는 실행을 실패로 끝냄. 빈 본문으로 처리하지 않음
-- #20 전까지 128KiB를 넘는 이벤트는 `ErrBodyTooLarge`로 작업이 되지 않음
+- `FromEvent`는 128KiB를 넘으면 `ErrBodyTooLarge`. `Run.LargeBody`를 켜면 `body`에 담아 돌려주고, 부른 쪽이 워크플로를 시작하기 전에 `body_ref`로 바꿈([순서](rt-claim.md#이벤트-본문))
+- 활동은 `Input.Load`로 본문을 채움
 
 ## task.v1
 
@@ -321,7 +322,7 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
 
 | 상황 | 돌려주는 값 | 부르는 쪽 동작 |
 |---|---|---|
-| 본문이 128KiB 초과 | `ErrBodyTooLarge` | #20 전: 실행을 시작하지 않고 이벤트 id와 크기를 기록한 뒤 커서를 넘김. #20 뒤: `body_ref`로 만듦 |
+| 본문이 128KiB 초과 | `ErrBodyTooLarge` | 저장소 설정이 없거나 `kind: external`일 때만 남. 실행을 시작하지 않고 이벤트 id와 크기를 기록한 뒤 커서를 넘김 |
 | 이벤트에서 요청자·자리를 읽지 못함, 값이 스키마 위반, `deadline`이 `received_at`보다 늦지 않음 | `*InvalidError`, 빈 `Task` | 같은 이벤트는 다시 해도 실패. 실행을 시작하지 않고 기록한 뒤 커서를 넘김(#16) |
 | 받은 작업이 스키마 위반, 중복 키, 잘못된 UTF-8 | `*InvalidError` | 인자 해석 실패. 모델을 부르지 않음 |
 | 결과가 스키마 위반(40,000자 초과, 모르는 출처, 근거 id 형식) | `*InvalidError`, 빈 `Output` | 실행 실패로 끝냄. 본문을 잘라 보내지 않음 |
@@ -359,7 +360,7 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
 |---|---|
 | #16 | `FromEvent` 호출. 용도 이름과 `deadline`을 넘김. `deadline`의 대기 허용 시간은 #16과 #22가 정함 |
 | #17 | 이벤트 실행의 워크플로 ID는 `task_id` 그대로. 최대 400자이고 Temporal의 기본 상한은 1,000자([문서](https://docs.temporal.io/self-hosted-guide/defaults)) |
-| #20 | `FromEvent`에 `body_ref`를 받는 경로 추가. 읽을 때 `sha256`과 `size` 확인 |
+| #20 | `Run.LargeBody`와 `Input.Load`. 읽을 때 `sha256`과 `size` 확인 |
 | #23 | 단계 수와 금액 상한은 작업이 아니라 봇 정의의 `budget`에 선택 필드로 둠. [`budget.Daily`](rt-budget.md)가 호출마다 정의에서 읽어 확인하므로 작업의 값을 읽는 곳이 없음 |
 | #25, #26, #27 | `NewOutput`으로만 출력을 만들고 읽은 글을 `ReadOrigins`에 넣음 |
 | #28 | 작업과 출력을 함께 받아 `CheckOutput` 뒤 `ReplyTo`로 게시. 정책 승인 문서는 `CheckApprovers` |

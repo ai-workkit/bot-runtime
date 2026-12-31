@@ -20,6 +20,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/inbox"
 	"github.com/ai-workkit/bot-runtime/internal/sdkmetrics"
 	"github.com/ai-workkit/bot-runtime/schedule"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // 측정값이 아닌 설계 값이다.
@@ -66,6 +67,11 @@ func dispatchEvents(ctx context.Context, bots, settings, databaseURL string, log
 		return err
 	}
 
+	claims, err := openClaims(ctx, os.Getenv, payloads, databaseURL)
+	if err != nil {
+		return err
+	}
+
 	var index *dispatch.Index // 큐는 페이지를 나눈 색인에서 찾는다
 	events := &dispatch.Dispatcher{
 		Index:    func() *dispatch.Index { index = defs.current(); return index },
@@ -83,6 +89,18 @@ func dispatchEvents(ctx context.Context, bots, settings, databaseURL string, log
 	proposals.Register(tasks)
 
 	running, ctx := errgroup.WithContext(ctx)
+	if claims != nil {
+		defer claims.Close()
+		namespace := os.Getenv("TEMPORAL_NAMESPACE")
+		files.AllowLargeBodies()
+		events.Claim = func(ctx context.Context, workflowID string, body []byte) (*task.BodyRef, error) {
+			return claims.PutBody(ctx, namespace, workflowID, body)
+		}
+		running.Go(func() error {
+			cleanClaims(ctx, func(ctx context.Context) (int, error) { return claims.Clean(ctx, c, namespace) }, log)
+			return nil
+		})
+	}
 	running.Go(func() error { return events.Run(ctx) })
 	running.Go(func() error { syncSchedules(ctx, schedules, defs, log); return nil })
 	running.Go(func() error {

@@ -86,7 +86,7 @@ func TestHandlerWorker_Queue(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, queue := range []string{"domain-platform-taem", "agent", "external-browser"} {
-		if _, err := newHandlerWorker(nil, queue, dir, "b1"); err == nil || !strings.Contains(err.Error(), strconv.Quote(queue)) {
+		if _, err := newHandlerWorker(nil, queue, dir, "b1", nil); err == nil || !strings.Contains(err.Error(), strconv.Quote(queue)) {
 			t.Errorf("%s: 오류 %v", queue, err)
 		}
 	}
@@ -174,14 +174,14 @@ func declarativeBots(t *testing.T) string {
 func TestRegisterDeclarative_Settings(t *testing.T) {
 	dir := declarativeBots(t)
 	for _, queue := range []string{"domain-web-team", "core"} {
-		stop, err := registerDeclarative(t.Context(), nil, getenv(nil), queue, dir)
+		stop, err := registerDeclarative(t.Context(), nil, getenv(nil), queue, dir, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", queue, err)
 		}
 		stop()
 	}
 	const queue = "domain-platform-team"
-	_, err := registerDeclarative(t.Context(), nil, getenv(nil), queue, dir)
+	_, err := registerDeclarative(t.Context(), nil, getenv(nil), queue, dir, nil)
 	if err == nil || !strings.Contains(err.Error(), modelKeyFile) || !strings.Contains(err.Error(), databasePasswordFile) || !strings.Contains(err.Error(), budgetFile) {
 		t.Errorf("설정 없음: 오류 %v", err)
 	}
@@ -189,7 +189,7 @@ func TestRegisterDeclarative_Settings(t *testing.T) {
 	if err := os.WriteFile(empty, []byte("\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = registerDeclarative(t.Context(), nil, getenv(map[string]string{modelKeyFile: empty, databasePasswordFile: "none", budgetFile: "none"}), queue, dir)
+	_, err = registerDeclarative(t.Context(), nil, getenv(map[string]string{modelKeyFile: empty, databasePasswordFile: "none", budgetFile: "none"}), queue, dir, nil)
 	if err == nil || !strings.Contains(err.Error(), "비어 있음") || !strings.Contains(err.Error(), "none") {
 		t.Errorf("빈 키 파일과 없는 비밀번호 파일: 오류 %v", err)
 	}
@@ -253,7 +253,7 @@ func TestAgentConfig(t *testing.T) {
 // 예산을 셀 DB와 단가 없이는 에이전트를 실행하지 않는다.
 func TestRunAgentWorker_NeedsBudget(t *testing.T) {
 	values := map[string]string{"BOTS_DIR": "../../bots", "AGENT_LAUNCHER": "/bin/sh", "AGENT_POLICY_DIR": t.TempDir(), "AGENT_WORK_DIR": t.TempDir()}
-	err := runAgentWorker(t.Context(), nil, getenv(values), nil)
+	err := runAgentWorker(t.Context(), nil, getenv(values), nil, nil)
 	if err == nil || !strings.Contains(err.Error(), databasePasswordFile) || !strings.Contains(err.Error(), budgetFile) {
 		t.Errorf("오류 %v", err)
 	}
@@ -329,6 +329,7 @@ func TestRun_WorkflowModeRejects(t *testing.T) {
 		modelKeyFile, toolProxy, "AGENT_LAUNCHER", "AGENT_POLICY_DIR", "AGENT_WORK_DIR", "AGENT_PASS_ENV",
 		"AGENT_MEMORY_LIMIT_BYTES", "AGENT_MAX_CONCURRENT", "PUBLISHER_SLACK_TOKEN_FILES", "PUBLISHER_GITHUB_TOKEN_FILE",
 		"DISPATCHER_WLTOKEN_KEY_FILE", "PUBLISHER_ONTOLOGY_PUBLISHER_KEY_FILE",
+		"CLAIM_S3_ACCESS_KEY_FILE", "CLAIM_S3_SECRET_KEY_FILE",
 	} {
 		cases[name] = struct{ key, value, want string }{name, "x", name}
 	}

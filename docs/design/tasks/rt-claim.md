@@ -2,16 +2,15 @@
 
 - 작업: `rt.claim.impl`(#20)
 - 앞 계약: [Payload Codec](rt-codec.md), [작업의 `body_ref`](rt-task.md#본문은-128kib까지-작업에-넣음), [ADR-0006](https://github.com/ai-workkit/bot-deploy/blob/main/docs/decisions/0006-사내-로컬-동일-배포.md)(객체 저장소는 S3 API로만 부름)
-- 코드: `claim/claim.go`, `claim/retention.go`, `migrations/0008_claim.sql`
+- 코드: `claim/claim.go`, `claim/body.go`, `claim/retention.go`, `cmd/dispatcher/claim.go`, `migrations/0008_claim.sql`, `migrations/0016_claim_grants.sql`
 
 ## 범위 밖
 
 | 항목 | 맡는 이슈 |
 |---|---|
-| 128KiB를 넘는 이벤트 본문을 `body_ref`로 만들고 읽기 | #20의 남은 일. 아래 「남은 것」 |
-| 활동에서 `Put`과 `Get`을 부르기 | 활동을 만드는 이슈(#25, #27, #29) |
-| `Clean`을 하루에 한 번 부르는 프로세스 | 정해지지 않음 |
-| 버킷, S3 계정, 표의 `GRANT`, NetworkPolicy | bot-deploy |
+| 활동의 결과에 `Put`과 `Get`을 부르기 | 활동을 만드는 이슈(#25, #27, #29). 지금 부르는 활동이 없음 |
+| 전용 작업 큐 워커(TypeScript)의 본문 읽기 | 정해지지 않음. 그런 정의의 큰 이벤트는 거절 |
+| 버킷, S3 계정, NetworkPolicy | bot-deploy |
 
 ## 값과 참조
 
@@ -25,9 +24,25 @@
 - 활동이 다시 시도되면 객체를 새로 씀. 앞 시도의 객체도 같은 정리를 거침
 - `Get`은 `inline`과 `ref`가 둘 다 있거나 둘 다 없으면 거부. 비어 있는 `Value`가 빈 값으로 처리되지 않음
 
+## 이벤트 본문
+
+| 순서 | 하는 곳 | 하는 일 |
+|---|---|---|
+| 1 | 디스패처 | 차단을 확인한 뒤, 워크플로를 시작하기 직전에 128KiB를 넘는 본문을 `PutBody`로 쓰고 작업의 `body`를 `body_ref`로 바꿈 |
+| 2 | 처리기, 선언형, 에이전트 활동 | `Reader`로 읽어 `body`에 채움. 아래 「읽을 때 확인하는 것」을 모두 확인. 처리기와 프롬프트는 본문이 어디서 왔는지 모름 |
+| 3 | 디스패처 | 시작할 때와 그 뒤 6시간마다 `Clean`을 부름. 한 번은 5분까지. 실패하면 `경보 claim` 로그를 남기고 다음 주기에 다시 함 |
+
+- 쓰지 못하면 시작하지 않고 커서를 둔 채 [다시 시도](rt-wfid.md#dispatcher-run)함. 저장소가 멈추면 큰 이벤트 뒤의 이벤트도 기다림. 건너뛰면 그 이벤트를 잃음
+- 쓴 뒤 시작만 실패하면 같은 페이지에서는 쓴 객체를 다시 씀. 프로세스가 죽어 새로 쓴 객체와 시작하지 못한 실행의 객체는 `Clean`이 지움
+- 게시기는 inbox의 이벤트로 게시 대상을 다시 정하고 본문은 쓰지 않음. 저장소 설정이 없어도 큰 이벤트의 답을 올림
+- 같은 이벤트를 받는 봇마다 객체를 따로 씀. 객체는 워크플로 하나를 따라 지워짐
+- `kind: external` 정의는 저장소 설정이 있어도 `ErrBodyTooLarge`로 거절. 전용 워커가 `body_ref`를 읽지 못함
+- 활동은 읽기에 20초까지 씀. 연결 실패, 없는 객체, 모르는 키는 `claim_read`로 30초 뒤 다시 시도하고, 값이 다르거나 버킷이 다르면 다시 시도하지 않음
+- 선언형 봇은 본문을 2바이트당 한 토큰으로 어림하므로 128KiB 본문이 65,536토큰. `max_tokens_per_run`이 이보다 작으면 본문을 읽고도 `declarative_budget`으로 끝남
+
 ## 활동 안에서만 읽고 씀
 
-- `Put`과 `Get`은 활동의 `ctx`가 아니면 `ErrOutsideActivity`. 128KiB 이하인 값도 같음
+- `Put`과 `Get`은 활동의 `ctx`가 아니면 `ErrOutsideActivity`. 128KiB 이하인 값도 같음. `PutBody`는 워크플로 밖의 디스패처만 부르는 예외
 - 워크플로는 `Value`를 활동의 결과로 받아 다음 활동의 인자로 넘기기만 함
 
 ```go
@@ -96,16 +111,29 @@ SELECT count(*) FROM claim_object WHERE written_at < '<S>';
 
 ## 설정
 
-`claim.Open(ctx, <DB 접속 URL>, <코덱>, claim.Bucket{...})`. 마이그레이션이 없거나 버킷에 닿지 못하면 오류라 프로세스가 시작하지 않음
+| 환경 변수 | 디스패처, 활동 워커(`record` 큐 제외) |
+|---|---|
+| `CLAIM_S3_ENDPOINT` | 저장소 주소 |
+| `CLAIM_S3_BUCKET` | 버킷 이름 |
+| `CLAIM_S3_ACCESS_KEY_FILE`, `CLAIM_S3_SECRET_KEY_FILE` | 계정의 키가 든 파일. 디스패처와 워커가 다른 계정을 씀 |
+| `CLAIM_S3_REGION` | 비면 `us-east-1` |
+
+- 모두 비면 큰 이벤트를 지금처럼 [거절](rt-route.md#작업이-되지-않은-이벤트)함. 일부만 있으면 시작하지 않음
+- 켜는 순서는 활동 워커 먼저, 디스패처 다음. 반대면 그 사이의 큰 이벤트가 워커에서 실패로 끝남. 끌 때는 디스패처 먼저
+- 끄면 `Clean`도 멈춤. 남은 객체는 다시 켠 뒤에 지움
+- 디스패처의 `claim.Open`은 마이그레이션이 없거나 버킷에 닿지 못하면 오류라 프로세스가 시작하지 않음
+- 워커의 `claim.NewReader`는 연결을 확인하지 않음. 확인에 필요한 목록 권한을 워커에 주지 않으려는 것이고, 틀린 설정은 첫 큰 이벤트에서 `claim_read`로 드러남
+- 워크플로 워커는 `CLAIM_S3_ACCESS_KEY_FILE`이나 `CLAIM_S3_SECRET_KEY_FILE`이 있으면 시작하지 않음
 
 - S3 클라이언트는 [`netout`](rt-egress.md)을 거치지 않음. 사내 저장소만 부르고 로컬 주소는 `http`임. `HTTPS_PROXY`를 쓰는 프로세스는 저장소 호스트를 `NO_PROXY`에 넣음
 - SDK가 기본으로 붙이는 CRC32 체크섬은 끔. 값은 `Get`이 SHA-256으로 확인함
 
-| 역할 | `claim_object` | 버킷의 `claim/` |
+| 프로세스 | DB 역할의 `claim_object` | 버킷 |
 |---|---|---|
-| `Put`과 `Get`을 부르는 워커 | `INSERT` | 읽기, 쓰기 |
-| `Clean`을 부르는 역할 | `SELECT`, `UPDATE`, `DELETE` | 지우기 |
+| 디스패처 | `bot_dispatcher`: `SELECT`, `INSERT (key, namespace, workflow_id)`, `UPDATE (history_gone, check_at)`, `DELETE` | 목록, `claim/`의 쓰기와 지우기 |
+| 활동 워커(`core`, `domain-*`, `agent`) | 없음 | `claim/`의 읽기 |
 
+- 활동의 결과에 `Put`을 쓰는 워커가 생기면 그때 `INSERT`와 쓰기 계정을 따로 정함
 - `Open`은 버킷에 `HeadBucket`을 보냄. SeaweedFS에서는 버킷의 `List` 권한이 필요함
 
 ## 안전장치별 테스트
@@ -125,11 +153,19 @@ SELECT count(*) FROM claim_object WHERE written_at < '<S>';
 | 다시 보이는 실행의 객체 보존 | `TestClean_HistoryBack`(통합) |
 | 히스토리 삭제가 밀렸을 때의 확인 간격 | `TestClean_HistoryDeletionIsLate`(통합) |
 | 다른 네임스페이스의 객체 보존 | `TestClean_OtherNamespace`(통합) |
-| 설정 오류면 시작하지 않음 | `TestOpen_Rejects`(통합) |
+| 설정 오류면 시작하지 않음 | `TestOpen_Rejects`(통합), `TestReadBucket` |
+| 큰 본문은 참조만 작업에 남음 | `TestDispatcher_ClaimsLargeBody`, `TestRunCommand_ClaimsLargeBody`(통합. 히스토리 32KiB 이하) |
+| 본문을 쓰지 못하면 시작하지 않음 | `TestDispatcher_ClaimRetries` |
+| 차단된 봇의 본문은 쓰지 않음 | `TestDispatcher_BlockedBotClaimsNothing` |
+| 큰 이벤트의 답을 게시기가 올림 | `TestPublishOutput_LargeEvent` |
+| 전용 워커의 큰 이벤트 거절 | `TestRoute_ExternalRejectsLargeBody` |
+| 활동마다 본문을 채움, 읽지 못하면 모델과 처리기를 부르지 않음 | `TestRun_LoadsBodyRef`(`handler`, `worker/declarative`, `worker/agent`) |
+| 읽기 오류의 재시도 구분 | `TestReader_FinalErrors`, `TestReader_RetriesLater` |
+| 디스패처의 DB 권한만으로 쓰고 지움 | `TestPutBody_DispatcherRole`(통합) |
+| 다른 역할의 `claim_object` 거부 | `TestRoles_Denied`(통합) |
+| 정리의 주기와 시간 상한 | `TestCleanClaims` |
 
 ## 남은 것
 
-- 이벤트 본문. 디스패처가 워크플로를 시작하기 전에 객체를 써야 하는데 `Put`은 활동 안에서만 됨. 워크플로 ID를 받는 쓰기 함수, `task.FromEvent`의 `body_ref`, 처리기·선언형·에이전트 활동의 읽기를 함께 넣어야 함. 그 전까지 128KiB를 넘는 이벤트는 [지금처럼 거절](rt-route.md#작업이-되지-않은-이벤트)됨
-- README 「권한 경계」 표의 워커에 객체 저장소 계정. 사람 리뷰 두 명이 필요한 변경이라 나눔
 - Web UI에서 참조가 가리키는 값을 보는 `/download`
 - 정리한 수와 밀린 행 수의 지표

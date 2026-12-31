@@ -12,6 +12,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/handler"
 	"github.com/ai-workkit/bot-runtime/handler/example"
+	"github.com/ai-workkit/bot-runtime/task"
 )
 
 // handlers는 정의의 entry가 가리키는 Go 처리기다. 새 처리기는 여기에 한 줄을 더한다.
@@ -20,11 +21,12 @@ var handlers = map[string]handler.Handler{
 }
 
 // newHandlerWorker는 queue의 처리기 활동을 받는 워커를 만든다. 켜진 정의의 처리기가 handlers에 없으면 오류다.
-func newHandlerWorker(c client.Client, queue, botsDir, buildID string) (worker.Worker, error) {
+func newHandlerWorker(c client.Client, queue, botsDir, buildID string, bodies task.Bodies) (worker.Worker, error) {
 	runner, err := handler.New(botsDir, handlers)
 	if err != nil {
 		return nil, err
 	}
+	runner.Bodies = bodies
 	options, err := handlerOptions(queue, botsDir, buildID)
 	if err != nil {
 		return nil, err

@@ -83,6 +83,7 @@ type Config struct {
 	Slots     Slots
 	Daily     Daily
 	Queries   *Queries        // 온톨로지 저장된 질의를 쓰는 정의가 있으면 필수
+	Bodies    task.Bodies     // 128KiB를 넘는 본문을 읽는 곳. nil이면 그런 작업은 실패한다
 	Resend    []time.Duration // 일시 오류로 실패한 모델 요청을 다시 보내기 전에 기다릴 시간. 비면 다시 보내지 않는다
 }
 
@@ -102,6 +103,7 @@ type Runner struct {
 	queries *Queries
 	slots   Slots
 	daily   Daily
+	bodies  task.Bodies
 	resend  []time.Duration
 }
 
@@ -119,7 +121,7 @@ func New(c Config) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Runner{bots: map[string]bot{}, queries: c.Queries, slots: c.Slots, daily: c.Daily, resend: c.Resend}
+	r := &Runner{bots: map[string]bot{}, queries: c.Queries, slots: c.Slots, daily: c.Daily, bodies: c.Bodies, resend: c.Resend}
 	var errs []error
 	if len(defs) > 0 && c.Daily == nil {
 		errs = append(errs, errors.New("declarative: 모델 호출의 예산을 셀 곳이 없음"))
@@ -291,7 +293,9 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot) (Result, error) {
 	runrecord.Set(noted, botrecord.Span{botrecord.ConfigHash: b.hash})
 	out, err := r.answer(noted, t, b, &c)
 	part, partErr := notes.Partial()
-	err = errors.Join(err, partErr)
+	if partErr != nil { // 감싸면 본문을 읽지 못한 오류의 재시도 여부와 간격이 사라진다
+		err = errors.Join(err, partErr)
+	}
 	usage := Usage{c.usage, c.calls, c.refused}
 	kind := "ok"
 	var f *failure
@@ -331,6 +335,11 @@ func (r *Runner) answer(ctx context.Context, t task.Task, b bot, c *conversation
 	if t.DataScope != "internal" && b.external {
 		return task.Output{}, fail(ErrTypeDataScope, "data_scope가 %s인 작업을 외부 모델 제공자 %s로 보낼 수 없음", t.DataScope, b.settings.Provider)
 	}
+	if t.Input, err = t.Input.Load(ctx, r.bodies); errors.Is(err, task.ErrNoBodies) {
+		return task.Output{}, fail(ErrTypeTask, "%v", err)
+	} else if err != nil {
+		return task.Output{}, err
+	}
 	if c.event, err = firstMessage(t); err != nil {
 		return task.Output{}, fail(ErrTypeTask, "%v", err)
 	}
@@ -365,9 +374,6 @@ func (r *Runner) answer(ctx context.Context, t task.Task, b bot, c *conversation
 func firstMessage(t task.Task) (string, error) {
 	if t.Input == nil {
 		return fmt.Sprintf("예약 %s가 %s에 부른 실행이다. 이벤트 본문은 없다.", t.EventRef.Type, t.EventRef.ReceivedAt.Format(time.RFC3339)), nil
-	}
-	if t.Input.BodyRef != nil {
-		return "", errors.New("body_ref로 넘긴 본문은 아직 읽을 수 없음")
 	}
 	return eventMessage(t.Input.BodyOrigin, t.Input.Body)
 }

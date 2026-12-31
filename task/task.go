@@ -98,7 +98,7 @@ type Target struct {
 	Unknown    jsontext.Value `json:",embed"`
 }
 
-// ErrBodyTooLarge는 이벤트 본문이 MaxBodyBytes를 넘을 때의 오류다.
+// ErrBodyTooLarge는 이벤트 본문이 MaxBodyBytes를 넘는데 Run.LargeBody가 꺼져 있을 때의 오류다.
 var ErrBodyTooLarge = errors.New("task: 이벤트 본문이 128KiB를 넘음")
 
 // InvalidError는 값이나 문서가 계약에 맞지 않을 때의 오류다. Reason에는 위반한 값의 일부가 들어갈 수 있다.
@@ -115,11 +115,13 @@ type Run struct {
 	Version     string // botdef.Version
 	Deadline    time.Time
 	TraceParent string // 디스패처 span
+	// LargeBody면 MaxBodyBytes를 넘는 본문도 Body에 담는다. 부르는 쪽이 워크플로를 시작하기 전에 BodyRef로 바꿔야 한다.
+	LargeBody bool
 }
 
 // FromEvent는 inbox 이벤트로 작업을 만든다. slackApp은 e.App을 정의의 용도 이름으로 바꾼 값이고 Slack이 아니면 비운다.
 func FromEvent(r Run, e event.Event, inboxID int64, slackApp string) (Task, error) {
-	if len(e.Body) > MaxBodyBytes {
+	if len(e.Body) > MaxBodyBytes && !r.LargeBody {
 		return Task{}, ErrBodyTooLarge
 	}
 	requester, replyTo, err := readOrigin(e, slackApp)

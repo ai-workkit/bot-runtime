@@ -108,7 +108,8 @@ CLI ── stdio ──▶ bot-guard mcp ── srt 프록시 ──▶ bot-guar
 | `agent_memory` | 메모리 상한을 넘김 | 안 함 |
 | `agent_exit` | CLI의 종료 코드가 0이 아님 | 안 함 |
 | `agent_output` | 성공 조건에 맞지 않는 출력, `output.v1` 위반 | 안 함 |
-| `agent_task` | `body_ref` 본문 | 안 함 |
+| `agent_task` | `body_ref` 본문인데 워커에 `CLAIM_S3_*` 설정이 없음 | 안 함 |
+| `claim_read`, `claim_mismatch`, `claim_uri` | [본문을 읽지 못함](rt-claim.md#읽을-때-확인하는-것). CLI를 띄우지 않음 | `claim_read`만 30초 뒤 |
 | `agent_tool` | 도구 프록시의 목록이 정의와 다름, CLI에 도구 서버가 붙지 않음 | 안 함. 프록시에 닿지 못한 때만 함 |
 | `agent_budget` | 토큰 상한을 넘긴 답, 앞 시도가 토큰을 쓴 실행 | 안 함 |
 | `agent_budget_store` | DB 오류로 예약하지 못해 CLI를 띄우지 않음 | 함 |
@@ -144,6 +145,7 @@ CLI ── stdio ──▶ bot-guard mcp ── srt 프록시 ──▶ bot-guar
 | `AGENT_POLICY_DIR` | 예 | `<sandbox_policy>.toml`이 있는 디렉터리. 도구 프록시의 주소도 여기서 읽음 |
 | `WORKER_DATABASE_PASSWORD_FILE`, `PG*` | 예 | 예산 표가 있는 DB. 정책의 `read`와 `write` 밖에 둠 |
 | `WORKER_BUDGET_FILE` | 예 | 단가와 상한의 [예산 설정](rt-budget.md#설정-파일). 워크플로 워커와 같은 파일 |
+| `CLAIM_S3_*` | 아니요 | 128KiB를 넘는 본문을 읽는 [저장소 설정](rt-claim.md#설정). 정책의 `read`와 `write` 밖에 둠 |
 | `AGENT_WORK_DIR` | 예 | 실행 디렉터리를 만드는 곳. 정책의 `read`나 `write` 안 |
 | `AGENT_PASS_ENV` | 아니요 | 런처에 넘길 환경 변수 이름. 쉼표로 나눔. 정책의 `env.pass`에 있는 이름만 적음 |
 | `AGENT_MEMORY_LIMIT_BYTES` | 아니요 | 기본 2147483648 |
@@ -158,7 +160,6 @@ CLI ── stdio ──▶ bot-guard mcp ── srt 프록시 ──▶ bot-guar
 
 | 일 | 이슈 |
 |---|---|
-| `body_ref` 본문 읽기 | #20 |
 | 온톨로지 저장된 질의 도구. 실행별 [워크로드 토큰](rt-wltoken.md#샌드박스와-토큰)이 필요해 프록시를 실행마다 띄워야 함. 샌드박스 정책의 프록시 포트가 고정이고 프록시를 에이전트와 다른 OS 사용자로 띄워야 해 [선언형의 방식](rt-decl.md#온톨로지-저장된-질의)을 그대로 쓰지 못함. 지금은 이런 정의가 있으면 시작하지 않음 | 없음 |
 | 실제 CLI와 모델로 도구를 부르고 정산하는 확인 | 없음 |
 | [실행 기록](rt-record.md)에 넣을 토큰 사용량과 비용 | 없음 |

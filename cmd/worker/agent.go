@@ -18,6 +18,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/botdef"
 	"github.com/ai-workkit/bot-runtime/budget"
 	"github.com/ai-workkit/bot-runtime/dispatch"
+	"github.com/ai-workkit/bot-runtime/task"
 	"github.com/ai-workkit/bot-runtime/worker/agent"
 )
 
@@ -54,7 +55,7 @@ func runTraced(ctx context.Context, getenv func(string) string, interrupt <-chan
 }
 
 // runAgentWorker는 agent 큐의 활동 워커를 돌린다. 예산 DB에 닿지 못하면 작업을 받지 않는다.
-func runAgentWorker(ctx context.Context, c client.Client, getenv func(string) string, interrupt <-chan any) error {
+func runAgentWorker(ctx context.Context, c client.Client, getenv func(string) string, bodies task.Bodies, interrupt <-chan any) error {
 	config, err := agentConfig(getenv)
 	if err != nil {
 		return err
@@ -73,7 +74,7 @@ func runAgentWorker(ctx context.Context, c client.Client, getenv func(string) st
 		return err
 	}
 	defer daily.Close()
-	config.Daily = daily
+	config.Daily, config.Bodies = daily, bodies
 	return runTraced(ctx, getenv, interrupt, func(tracer trace.Tracer) (worker.Worker, error) {
 		config.Tracer = tracer
 		return newAgentWorker(c, config, getenv)

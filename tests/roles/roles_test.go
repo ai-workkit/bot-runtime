@@ -50,7 +50,7 @@ var tables = map[string]map[string]string{
 	"budget_notice":     {workerRole: "INSERT", publisherRole: "SELECT UPDATE(sent_at)"},
 	"bot_block":         {dispatcherRole: "SELECT", workerRole: "SELECT INSERT", publisherRole: "SELECT"},
 	"bot_cancel":        {},
-	"claim_object":      {},
+	"claim_object":      {dispatcherRole: "SELECT DELETE INSERT(key,namespace,workflow_id) UPDATE(history_gone,check_at)"},
 	"button_reply":      {gatewayRole: "INSERT", publisherRole: "SELECT DELETE"},
 	"approval_document": {gatewayRole: "SELECT(proposal_id,requested_at,answered_at) UPDATE(answered_at,envelope,code)", publisherRole: "SELECT DELETE INSERT(proposal_id)"},
 	"publication":       {publisherRole: "SELECT INSERT DELETE UPDATE(external_ref,sent_at)"},

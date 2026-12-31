@@ -33,7 +33,7 @@
 | `approval_document` | `SELECT (proposal_id, requested_at, answered_at)`, `UPDATE (answered_at, envelope, code)` | | | `SELECT`, `INSERT (proposal_id)`, `DELETE` |
 | `bot_block` | | `SELECT` | `SELECT`, `INSERT` | `SELECT` |
 | `bot_cancel` | | | | |
-| `claim_object` | | | | |
+| `claim_object` | | `SELECT`, `INSERT (key, namespace, workflow_id)`, `UPDATE (history_gone, check_at)`, `DELETE` | | |
 | `publication` | | | | `SELECT`, `INSERT`, `UPDATE (external_ref, sent_at)`, `DELETE` |
 
 | 함수 | 역할 |
@@ -50,6 +50,7 @@
 - `budget_notice`의 게시기 `UPDATE (sent_at)`: 보낸 시각을 적고, 보내는 동안 `FOR UPDATE SKIP LOCKED`로 잠금
 - `button_reply`의 게시기 `SELECT`: `DELETE ... RETURNING`과 보낼 행 찾기. 관문은 넣은 행을 다시 읽지 못함
 - `approval_document`의 관문 `SELECT`: 답이 없는 부탁 찾기. `envelope`와 `code`는 읽지 못함
+- `claim_object`의 디스패처 권한: 큰 이벤트 본문의 객체를 적고, 히스토리가 지워진 실행의 객체를 지움. 본문을 읽는 워커는 이 표를 보지 않음
 - `slot`의 워커 권한: `slot_acquire`는 부른 역할의 권한으로 돎
 
 `bot_runtime`은 표와 함수의 권한이 없음. bot-deploy [bot_runtime에서 옮기기](https://github.com/ai-workkit/bot-deploy/blob/main/docs/design/roles.md#bot_runtime에서-옮기기)의 역할 표대로 접속과 `USAGE`만 둠
@@ -61,7 +62,6 @@
 | `dispatcher block`, `unblock`, `cancel` | `bot_block`의 `INSERT`, `UPDATE (released_by, released_at)`, `bot_cancel`의 `INSERT` | 운영자 역할이 없음. 비상 접속을 씀 |
 | 전용 작업 큐 워커 | `slot_renew`의 `EXECUTE` | 역할 `bot_external_worker`가 없음 |
 | `budget.Daily.Clean` | `budget_run`의 `DELETE` | 부르는 프로세스가 없음 |
-| `claim.Store` | `claim_object`의 `SELECT`, `INSERT`, `UPDATE`, `DELETE` | 부르는 프로세스가 없음 |
 | `inbox`의 `ontology` 소비자 | `inbox` `SELECT`, `inbox_cursor` `SELECT`, `UPDATE (last_id)` | runtime DB에 그 역할이 없음 |
 
 부르는 프로세스를 더하는 PR이 새 마이그레이션으로 권한을 주고 위 표를 옮김

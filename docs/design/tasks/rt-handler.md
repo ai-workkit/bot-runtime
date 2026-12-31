@@ -9,7 +9,6 @@
 | 항목 | 맡는 이슈 |
 |---|---|
 | 활동을 부르는 워크플로 | [task.v1 워크플로](rt-task-workflow.md) |
-| `body_ref`로 넘긴 본문 읽기 | #20 |
 | 동시 실행·하루 상한 | #22, #23 |
 | 처리기가 쓸 모델·도구 클라이언트 | 정해지지 않음. 선언형(#25)의 `model/`과 `guardproxy/`를 쓸 수 있음 |
 | 출력 게시 | #28 |
@@ -83,7 +82,7 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 ## 실행 순서
 
 1. `bot_id`와 `bot_version`이 시작할 때 읽은 정의와 같은지 확인
-2. `body_ref`가 있거나 `deadline`이 지났으면 처리기를 부르지 않고 실패
+2. `deadline`이 지났으면 처리기를 부르지 않고 실패. `body_ref`가 있으면 [저장소에서 읽어](rt-claim.md#이벤트-본문) `body`에 채움. 읽지 못하면 처리기를 부르지 않음
 3. 정의의 `timeout`과 `deadline`까지 남은 시간 중 짧은 쪽을 상한으로 처리기를 부름
 4. 출력이 이 작업의 것이고(`task.CheckOutput`) `output.v1`에 맞는지 확인. 처리기는 작업의 사본을 받으므로 게시 대상을 고쳐도 이 비교를 통과하지 못함
 
@@ -92,7 +91,8 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 | 종류 | 뜻 | 재시도 |
 |---|---|---|
 | `handler_version` | 이 워커에 없는 봇이나 버전. 배포 중이면 다른 워커가 받음 | 2분 뒤 |
-| `handler_task` | `body_ref` 본문 | 안 함 |
+| `handler_task` | `body_ref` 본문인데 워커에 `CLAIM_S3_*` 설정이 없음 | 안 함 |
+| `claim_read`, `claim_mismatch`, `claim_uri` | [본문을 읽지 못함](rt-claim.md#읽을-때-확인하는-것) | `claim_read`만 30초 뒤 |
 | `handler_timeout` | `timeout`이나 `deadline`을 넘김. 늦게 나온 출력도 버림 | 안 함 |
 | `handler_panic` | 처리기의 패닉. 위치는 워커 로그에 남음 | 안 함 |
 | `handler_error` | 처리기가 돌려준 오류 | 함 |

@@ -281,7 +281,7 @@ func (p *Publisher) origin(ctx context.Context, t task.Task) (task.Task, error) 
 			return task.Task{}, err
 		}
 		page.Rows = slices.DeleteFunc(page.Rows, func(r inbox.Row) bool { return r.ID != t.EventRef.InboxID })
-		routed, err := p.Index.Route(page)
+		routed, err := p.Index.RouteStarted(page)
 		if err != nil {
 			return task.Task{}, err
 		}
