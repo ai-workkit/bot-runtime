@@ -362,7 +362,7 @@ go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontol
 | 프로세스 | 모델 | 갖는 비밀값·토큰 | 들어오는 신뢰할 수 없는 입력 |
 |---|---|---|---|
 | 관문 `gateway` | 없음 | Slack 앱 수준 토큰(`connections:write`), GitHub·Jira 웹훅 비밀값, inbox 쓰기 DB 계정(버튼 결과 `button_reply`에 넣기 포함) | 웹훅·이벤트 원문(서명 검증 전까지) |
-| 디스패처 `dispatcher` | 없음 | inbox 읽기 DB 계정, Temporal 워크플로 시작 권한 | inbox 이벤트 본문(라우팅 키만 읽음) |
+| 디스패처 `dispatcher` | 없음 | inbox 읽기 DB 계정, Temporal 워크플로 시작 권한과 실행 이력 읽기, 워크로드 토큰 서명 키 | inbox 이벤트 본문(라우팅 키만 읽음), 처리기가 낸 제안(정의의 `actions`와 대조한 뒤 온톨로지로만 보냄) |
 | 공용 워커 `worker` | 있음 | 모델 API 키, bot-guard 프록시 주소(읽기 전용 도구), 예산 DB 계정 | 이벤트 본문, 도구 결과, 모델 출력 |
 | 에이전트 워커 `worker`(`agent` 큐) | 샌드박스 안에서만 부름 | 예산 DB 계정, 런처에 넘길 모델 자격 증명(`AGENT_PASS_ENV`) | CLI 출력 |
 | 샌드박스 안 에이전트 | 있음 | 모델 자격 증명만(bot-guard 런처가 나머지 환경 변수 제거) | 이벤트 본문, 저장소 코드, 웹 페이지, 읽기 전용 도구의 결과 |
