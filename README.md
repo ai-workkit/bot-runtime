@@ -306,12 +306,13 @@ go run ./cmd/worker
 | `PUBLISHER_GITHUB_TOKEN_FILE` | 댓글과 리뷰를 쓰는 GitHub 토큰 파일 |
 | `PUBLISHER_APPROVAL_KEYS_FILE` | 승인 문서의 공개 키. `{"<key_id>": "<base64url 공개 키>"}` |
 | `PUBLISHER_APPROVAL_CHANNEL` | 선택. 승인 카드를 올릴 방의 id. 있으면 `approval` 앱의 토큰도 있어야 시작한다. 비면 카드를 올리지 못한다 |
+| `PUBLISHER_NOTICE_CHANNEL` | 선택. [예산 알림](docs/design/tasks/rt-publish.md#예산-알림)을 올릴 방의 id. 있으면 `notify` 앱의 토큰도 있어야 시작한다. 비면 알림을 올리지 않는다 |
 | `PUBLISHER_METRICS_ADDRESS` | 선택. [SDK 지표](docs/design/tasks/rt-queues.md#큐-대기-시간)를 `/metrics`로 낼 주소. 기본 `0.0.0.0:9090`. 열지 못하면 시작하지 않는다 |
 | `EGRESS_ALLOW` | `slack.com,api.github.com`이 있어야 시작한다 |
 | `HTTPS_PROXY`, `NO_PROXY` | 관문과 같음 |
 
-- 멈추라는 신호를 받으면 보내던 게시를 1분까지 끝내고 기록한다
-- 표의 변수가 비면 시작하지 않는다. `PUBLISHER_APPROVAL_CHANNEL`, `PUBLISHER_METRICS_ADDRESS`, `HTTPS_PROXY`, `NO_PROXY`는 선택이고, `TEMPORAL_TLS_*`는 모두 비우면 평문이다
+- 멈추라는 신호를 받으면 보내던 게시를 1분까지 끝내고 기록한다. 보내던 알림도 1분까지 기다린다
+- 표의 변수가 비면 시작하지 않는다. `PUBLISHER_APPROVAL_CHANNEL`, `PUBLISHER_NOTICE_CHANNEL`, `PUBLISHER_METRICS_ADDRESS`, `HTTPS_PROXY`, `NO_PROXY`는 선택이고, `TEMPORAL_TLS_*`는 모두 비우면 평문이다
 - 결과를 알 수 없는 게시는 다시 보내지 않는다. 남은 행을 찾고 정리하는 방법은 [계약](docs/design/tasks/rt-publish.md#한-번만-올리기)에 있다
 
 ## 고정 사례 평가
@@ -519,7 +520,7 @@ make itest
 - 확인: 연결 풀 4개에서 동시에 시작한 1,000건이 봇별·전체 상한을 지킴. Temporal 워커 프로세스를 SIGKILL로 죽이면 임대가 끝난 뒤 기다리던 실행이 자리를 받음. 상한, 회수, 갱신, 반납의 조건을 하나씩 빼면 테스트가 실패
 - 못 함: 실제 봇 실행에서의 동시 실행 상한. 워크플로 워커의 배포가 없고 에이전트 활동은 자리를 받지 않음. 임대 60초와 대기 간격은 측정값이 아님
 - 확인: 하루 실행 수·비용과 실행당 상한의 직전·직후, UTC 하루 경계, 동시에 부른 호출, 사용량이 없는 응답, 급증 차단. 실제 Postgres와 가짜 모델에서 실행. 안전장치를 하나씩 빼면 테스트가 실패
-- 못 함: 실제 모델 응답의 사용량으로 정산(ai-workkit/bot-runtime#25), Actions에서 도는 봇의 API 호출(ai-workkit/bot-runtime#41), 초과 알림 게시(ai-workkit/bot-runtime#28). 급증 배수와 단계 수 기본값은 정해진 운영 값이 없음
+- 못 함: 실제 모델 응답의 사용량으로 정산(ai-workkit/bot-runtime#25), Actions에서 도는 봇의 API 호출(ai-workkit/bot-runtime#41). 급증 배수와 단계 수 기본값은 정해진 운영 값이 없음
 - 확인: 다른 프로세스에서 건 차단 뒤 새 실행 0건, 예약 실행과 예산 확인에서의 차단, 진행 중 실행 취소, 하루 비용 상한 뒤 다음 UTC 자정까지의 멈춤. 실제 Postgres와 Temporal에서 실행. 안전장치를 하나씩 빼면 테스트가 실패
 - 못 함: 권한 회수를 쓰기 실행에 적용하는 일. 게시기는 게시 직전에 확인하고, 제안 제출(ai-workkit/bot-runtime#29)은 아직 없음
 - 확인: 서명한 GitHub 웹훅이 관문, inbox, 라우팅, Temporal을 거쳐 예제 처리기의 `output.v1`로 나옴. `cmd/worker` 테스트는 활동만 부르는 테스트용 워크플로를 씀
@@ -529,6 +530,7 @@ make itest
 - 못 함: 전용 워커의 활동을 `task.v1`로 부른 실제 서버 실행. 선언형과 에이전트는 `tests/e2e`의 가짜 모델과 런처로만 실행. 서버에서 일어난 Continue-As-New, mTLS 서버와 운영 DB 역할로 띄운 워크플로 워커
 - 확인: 가짜 Slack과 GitHub 서버, 실제 Postgres에서 출력과 승인된 리뷰를 한 번만 게시. 올린 리뷰의 id를 실행 기록의 `bot.external_ref`에 남김. 서명 없는 승인 문서, 다른 방과 PR, 비밀값, 허용 도메인 밖 링크의 검사를 하나씩 빼면 테스트가 실패
 - 확인: 가짜 Slack 서버에서 승인 카드를 승인 방에 한 번만 올리고, 카드의 글이나 버튼이 제안의 내용과 다르면 올리지 않음. 검사를 하나씩 빼면 테스트가 실패
+- 확인: 실제 Postgres에서 워커 역할이 남긴 예산 초과를 게시기 역할로 읽어 가짜 Slack에 한 번 올림. 속도 제한에 걸린 알림은 다시 보냄. 권한과 검사를 하나씩 빼면 테스트가 실패
 - 못 함: 실제 승인 게이트가 돌려준 카드로 게시. 카드를 넘기는 흐름(ai-workkit/bot-runtime#29)이 아직 없음
 - 못 함: 실제 Slack 앱과 GitHub 토큰으로 게시, 실제 속도 제한 응답, bot-approval이 발급한 문서로 게시, 리뷰 id를 온톨로지 `Execution` 객체로 옮기는 일(ai-workkit/ontology#31)
 - 확인: 한 작업 큐를 상한까지 채워도 다른 큐의 대기 시간이 그대로이고, 새 버전을 배포해도 시작한 실행은 이전 버전의 워커가 끝냄. 모르는 큐 이름 거부, 동시 활동 상한, 버전 고정을 하나씩 빼면 테스트가 실패

@@ -47,7 +47,7 @@ var tables = map[string]map[string]string{
 	"budget_day":      {workerRole: "SELECT INSERT UPDATE(bot_id,runs,tokens,cost_nano)"},
 	"budget_run":      {workerRole: "SELECT INSERT UPDATE(day)"},
 	"budget_call":     {workerRole: "SELECT INSERT UPDATE(tokens,cost_nano,settled)"},
-	"budget_notice":   {workerRole: "INSERT"},
+	"budget_notice":   {workerRole: "INSERT", publisherRole: "SELECT UPDATE(sent_at)"},
 	"bot_block":       {dispatcherRole: "SELECT", workerRole: "SELECT INSERT", publisherRole: "SELECT"},
 	"bot_cancel":      {},
 	"claim_object":    {},

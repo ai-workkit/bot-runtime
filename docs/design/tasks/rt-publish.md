@@ -2,7 +2,7 @@
 
 - 작업: `rt.publish.impl`(#28)
 - 앞 계약: [작업 메시지 task.v1과 output.v1](rt-task.md), [트리거 라우팅](rt-route.md), [무승인 동작 권한 회수](rt-killswitch.md#무승인-동작-권한-회수), [외부로 나가는 HTTP](rt-egress.md), [페이로드 암호화](rt-codec.md), [승인 문서 v2](https://github.com/ai-workkit/bot-approval)
-- 코드: `publish/`, `cmd/publisher/main.go`, `migrations/0009_publication.sql`
+- 코드: `publish/`, `cmd/publisher/main.go`, `migrations/0009_publication.sql`, `migrations/0012_notice_grants.sql`
 - 승인 카드의 화면과 버튼 값: bot-approval의 [게이트 API](https://github.com/ai-workkit/bot-approval/blob/main/docs/gate-api.md)와 `card` 패키지
 
 ## 범위 밖
@@ -118,6 +118,19 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 - 제안마다 한 번. 키는 `card:<proposal_id>`
 - 방이나 `approval` 앱의 토큰이 설정에 없으면 `publish_refused`. 다른 앱이나 작업의 방으로 올리지 않음
 
+## 예산 알림
+
+워커가 `budget_notice`에 남긴 초과를 알림 방(`PUBLISHER_NOTICE_CHANNEL`)에 `notify` 앱으로 올림. 시작할 때와 그 뒤 1분마다 `budget.Daily.SendNotices`를 부름
+
+- 글에는 봇 id, 정의의 `owner`, UTC 날짜, 이유만 있음. 봇, 날짜, 이유마다 한 번([규칙](rt-budget.md#워커에-연결하는-방법))
+- 하루 비용 상한의 [자동 멈춤](rt-killswitch.md#하루-비용-상한-자동-멈춤)도 이 알림으로 알림
+- 알림 행은 모델을 부르는 워커가 넣음. 봇 id가 정의의 id 형식이 아니거나 모르는 이유면 올리지 않고 오류 로그를 남김
+- 방은 하나. 담당 팀마다 다른 방으로 나누지 않고 글에 담당을 적음
+- 보내지 못하면 다음 차례에 다시 보냄. `publication`을 쓰지 않아, 결과를 모르는 실패 뒤에는 같은 알림이 두 번 올라갈 수 있음
+- 봇의 게시가 아니라 무승인 동작 권한을 회수한 봇의 알림도 올림
+- 방을 비우면 올리지 않고 시작할 때 경고를 남김. 나중에 방을 정하면 쌓인 알림이 모두 올라감. 지난 알림이 필요 없으면 먼저 `UPDATE budget_notice SET sent_at = now() WHERE sent_at IS NULL`
+- 1분은 설계 값이고 측정값이 아님
+
 ## 리뷰 id의 기록
 
 `publish.approved`가 실행 기록에 더하는 속성. ontology의 `review_of_pr` 규칙은 이 id와 제안으로 `dismiss_review_comment`의 리뷰를 확인함
@@ -193,6 +206,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 |---|---|
 | `publication` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
 | `inbox`, `bot_block` | `SELECT` |
+| `budget_notice` | `SELECT`, `UPDATE (sent_at)` |
 | Slack 봇 토큰 | `chat:write` |
 | GitHub 토큰 | 이슈와 PR의 쓰기 |
 
@@ -209,6 +223,8 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | 미리보기 끄기 | `TestSlack_Request` |
 | 승인 카드가 제안의 내용과 같음 | `TestPublishCard_Forged`, `TestCardDefinitions_Registered` |
 | 승인 카드의 앱, 방, 봇의 액션, 비밀값, 제안마다 한 번 | `TestPublishCard`, `TestPublishCard_Refuses`, `TestSlackRoom`(`cmd/publisher`) |
+| 예산 알림의 앱, 방, 글의 형식, 실패한 알림을 다시 보냄 | `TestPostNotice`, `TestPostNotice_Refuses`, `TestPostNotice_Postgres`(통합), `TestRun_SendsNotices`(통합, `cmd/publisher`) |
+| 멈출 때 보내던 알림을 끝냄 | `TestRepeat`(`cmd/publisher`) |
 | 1회 실행 | `TestPublishApproved_Once`, `TestPublishApproved_NonceOnce`, `TestOnce_Outcomes`, `TestOnce_RecordsAfterCancel`, `TestOnce_OneClaims`(통합), `TestPublishApproved_NonceOncePostgres`(통합), `TestPublishOutput_Postgres`(통합) |
 | 첨부 해시와 개수 | `TestPublishApproved_Attachment`, `TestPublishApproved_Rules` |
 | 올린 리뷰의 id를 실행 기록에 남김. 다시 읽기에 실패한 실행도 같음 | `TestPublishApproved_RecordsReviewID` |
@@ -223,7 +239,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 - `publish.card`와 `publish.approved`를 부르는 흐름(#29)
 - 카드에 적힌 요청자가 접수한 값과 같은지 확인하는 일. 제안을 읽는 온톨로지 API는 승인 게이트만 부를 수 있음
 - 온톨로지 `Execution` 객체. ontology에 실행 기록을 받는 API가 없어 `bot.external_ref`가 `Execution.external_ref`로 옮겨지지 않음. 그때까지 `review_of_pr`은 모든 제안을 거부함
-- 알림 게시. 초과와 멈춤 알림(`budget_notice`), 버튼 거부 이유를 `response_url`로 보여 주는 일은 이 활동의 입력(`output.v1`)이 아니라 따로 만들어야 함
+- 버튼 거부 이유를 `response_url`로 보여 주는 일
 - 워커가 예약 시각을 꾸미면 새 `task_id`가 되어 예약의 방에 한 번 더 올릴 수 있음. 방은 바뀌지 않음
 - `head_sha`가 PR의 지금 head인지는 서명 전에만 확인함. 서명 뒤 새 커밋이 올라오면 리뷰는 승인한 커밋에 달림
 - `dismiss_review_comment` 실행. `registry/actions.json`에는 있고 게시기에는 없음
