@@ -21,6 +21,9 @@ const (
 	SourceJira   = "jira"
 )
 
+// ButtonPrefix는 Slack 기록 버튼의 Type 앞부분이다. 뒤에 action_id가 붙는다.
+const ButtonPrefix = "block_actions."
+
 // Received는 관문 어댑터가 출처에서 받은 값이다. 본문의 구분과 출처는 New가 정하므로 필드가 없다.
 type Received struct {
 	Source      string

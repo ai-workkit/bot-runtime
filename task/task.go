@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -128,9 +129,15 @@ func FromEvent(r Run, e event.Event, inboxID int64, slackApp string) (Task, erro
 	if err != nil {
 		return Task{}, taskV1.invalid(err)
 	}
-	trigger := TriggerInterject
-	if e.Source == event.SourceSlack && (e.Type == "app_mention" || e.Type == "message.im") {
+	trigger, body := TriggerInterject, jsontext.Value(e.Body)
+	button := isButton(e)
+	if button || e.Source == event.SourceSlack && (e.Type == "app_mention" || e.Type == "message.im") {
 		trigger = TriggerHuman
+	}
+	if button {
+		if body, err = withoutResponseURL(body); err != nil {
+			return Task{}, taskV1.invalid(err)
+		}
 	}
 	return r.task(Task{
 		EventRef: EventRef{
@@ -139,7 +146,7 @@ func FromEvent(r Run, e event.Event, inboxID int64, slackApp string) (Task, erro
 		},
 		Trigger:    trigger,
 		OnBehalfOf: requester,
-		Input:      &Input{BodyRole: e.BodyRole, BodyOrigin: e.BodyOrigin, Body: jsontext.Value(e.Body)},
+		Input:      &Input{BodyRole: e.BodyRole, BodyOrigin: e.BodyOrigin, Body: body},
 		ReplyTo:    replyTo,
 	})
 }
@@ -185,6 +192,9 @@ func (r Run) task(t Task) (Task, error) {
 
 // readOrigin은 서명이 확인된 이벤트 본문에서 요청자와 게시할 자리를 읽는다.
 func readOrigin(e event.Event, slackApp string) (requester string, replyTo *Target, err error) {
+	if isButton(e) {
+		return readButton(e, slackApp)
+	}
 	switch e.Source {
 	case event.SourceSlack:
 		var body struct {
@@ -253,6 +263,51 @@ func readOrigin(e event.Event, slackApp string) (requester string, replyTo *Targ
 	default:
 		return "", nil, fmt.Errorf("모르는 출처 %q", e.Source)
 	}
+}
+
+// isButton은 관문이 넣은 기록 버튼인지다.
+func isButton(e event.Event) bool {
+	return e.Source == event.SourceSlack && strings.HasPrefix(e.Type, event.ButtonPrefix)
+}
+
+// readButton은 누른 사람과, 버튼이 달린 글의 스레드를 읽는다.
+func readButton(e event.Event, slackApp string) (requester string, replyTo *Target, err error) {
+	var body struct {
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+		Container struct {
+			ChannelID string `json:"channel_id"`
+			MessageTS string `json:"message_ts"`
+		} `json:"container"`
+		Message struct {
+			ThreadTS string `json:"thread_ts"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(e.Body, &body); err != nil {
+		return "", nil, err
+	}
+	if body.User.ID == "" {
+		return "", nil, errors.New("user.id가 없음")
+	}
+	thread := body.Message.ThreadTS
+	if thread == "" {
+		thread = body.Container.MessageTS
+	}
+	if thread == "" {
+		return "", nil, errors.New("container.message_ts가 없음") // 글이 아니라 홈 탭이나 창에 달린 버튼
+	}
+	return "slack:" + e.Tenant + "/" + body.User.ID, &Target{Kind: "slack", App: slackApp, Channel: body.Container.ChannelID, ThreadTS: thread}, nil
+}
+
+// withoutResponseURL은 버튼 본문에서 response_url을 뺀다. 이 주소를 아는 쪽은 토큰 없이 그 방에 글을 올릴 수 있다.
+func withoutResponseURL(body jsontext.Value) (jsontext.Value, error) {
+	var fields map[string]jsontext.Value
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return nil, err
+	}
+	delete(fields, "response_url")
+	return json.Marshal(fields, json.Deterministic(true))
 }
 
 // contract는 내장 스키마 하나와 그 이름이다.

@@ -115,7 +115,15 @@ func (x *Index) add(def *botdef.Definition, version string, s Settings) error {
 		case "schedule":
 			x.schedules = append(x.schedules, Schedule{Bot: def, Version: version, Trigger: t})
 			continue
-		default: // button은 inbox의 이벤트로 시작하지 않는다
+		case "button": // 관문이 Slack 이벤트로 넣는다. 어느 방에서 눌러도 받는다
+			appID := s.SlackApps[t.App]
+			if appID == "" {
+				return fmt.Errorf("설정의 slack_apps에 %s가 없음", t.App)
+			}
+			for _, id := range t.ActionIDs {
+				k := key{event.SourceSlack, appID, event.ButtonPrefix + id}
+				x.targets[k] = append(x.targets[k], to)
+			}
 			continue
 		}
 		if f := t.Filter; f != nil {

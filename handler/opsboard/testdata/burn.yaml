@@ -1,0 +1,13 @@
+schema: ops-board.burn_rule.v1
+id: slo-burn
+period: 720h
+windows:
+  - {long: 1h, short: 5m, factor: 14.4, severity: page}
+min_requests: 100
+stopped: {window: 1h, compare_offset: 168h}
+slos:
+  - id: demo-shop-errors
+    service: demo-shop
+    objective: 0.99
+    total: {metric: calls_total, labels: {service_name: demo-shop}}
+    errors: {metric: calls_total, labels: {service_name: demo-shop, status_code: ERROR}}

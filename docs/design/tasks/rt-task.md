@@ -26,7 +26,6 @@
 | 예약 실행 연결 | #31 |
 | `on_behalf_of`를 사람 객체로 바꾸기 | ontology#25([워크로드 토큰 계약](rt-wltoken.md)) |
 | 봇이 봇을 부르는 실행을 시작하는 경로 | 맡은 이슈가 없음 |
-| 버튼 트리거 | #33 |
 
 ## 결정
 
@@ -134,10 +133,17 @@
 
 | 이벤트 | 값 |
 |---|---|
-| Slack `app_mention`, `message.im` | `human` |
+| Slack `app_mention`, `message.im`, 기록 버튼(`block_actions.<action_id>`) | `human` |
 | 그 밖의 Slack `message.*`, GitHub, Jira | `interject`. 봇을 부르지 않은 이벤트에 봇이 반응함 |
 | 예약 | `schedule` |
 | 다른 봇이 부름 | `bot`. `CallFrom`이 정함. 예약 실행이 부른 봇도 `event_ref.source`는 `schedule` |
+
+### 버튼 이벤트
+
+- `trigger`에 `button`을 더하지 않고 `human`으로 둠(#39). 버튼도 사람이 부른 것이고, 버튼인지는 `event_ref.type`의 앞부분 `block_actions.`으로 앎. 값을 더하면 bot-record의 `bot.trigger`와 전용 워커의 스키마도 함께 바꿔야 함
+- 요청자는 `user.id`. 없으면 작업을 만들지 않음
+- 자리는 버튼이 달린 글의 스레드(`container.channel_id`, `message.thread_ts`나 `container.message_ts`). 홈 탭이나 창에 달린 버튼은 글이 없어 거절
+- `input.body`는 payload에서 `response_url`을 뺀 것. 토큰 없이 그 방에 글을 올릴 수 있는 주소라 워커에 넘기지 않음. inbox에는 남아 있음
 
 ## output.v1
 
@@ -367,7 +373,6 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
 | #29 | 제안에 `body_origins`를 함께 두고 실행 단계까지 넘김 |
 | #30 | `bot.actor_chain`은 `ActorChain`, `bot.trigger`는 `trigger`, `bot.event_id`는 `event_ref.dedupe_key`, `bot.on_behalf_of`는 `on_behalf_of` |
 | #31 | Schedule의 인자는 고정이라 작업을 미리 만들 수 없음. 워크플로의 첫 활동이 예약 시각으로 `FromSchedule`을 부름. Temporal이 워크플로 ID 뒤에 시각을 붙이므로([문서](https://docs.temporal.io/schedule)) `task_id`와 워크플로 ID가 다름 |
-| #33 | `trigger`에 `button` 추가 여부와 버튼 이벤트의 요청자·자리 |
 | #40 | 위 「다른 언어 구현」. 활동의 인자와 결과는 [전용 워커 계약](rt-uiqa.md) |
 | #46 | 권한 회수 때 `post_review_comment` 예외를 끄는 일 |
 
