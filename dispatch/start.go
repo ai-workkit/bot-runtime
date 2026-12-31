@@ -23,6 +23,7 @@ const (
 	pageSize     = 20 // 본문이 하나에 2MiB까지라 한 번에 읽는 양을 작게 둔다
 	pollEvery    = time.Second
 	startTimeout = 10 * time.Second // SDK가 안에서 다시 시도하는 시간까지 포함한다
+	claimTimeout = 10 * time.Second // 본문은 2MiB까지다
 	minRetry     = time.Second
 	maxRetry     = time.Minute
 )
@@ -37,7 +38,7 @@ type starter interface {
 	ExecuteWorkflow(ctx context.Context, o client.StartWorkflowOptions, workflow any, args ...any) (client.WorkflowRun, error)
 }
 
-// Dispatcher는 inbox의 이벤트로 봇마다 워크플로를 한 번씩 시작한다. 모든 필드가 필수다.
+// Dispatcher는 inbox의 이벤트로 봇마다 워크플로를 한 번씩 시작한다. Claim 말고 모든 필드가 필수다.
 // 같은 커서를 쓰는 프로세스를 여럿 띄워도 된다.
 type Dispatcher struct {
 	Index    func() *Index                                // 페이지마다 부른다
@@ -46,6 +47,10 @@ type Dispatcher struct {
 	Temporal starter                                      // client.Client
 	Blocked  func(ctx context.Context, botID string) bool // (*Blocks).StartBlocked. 작업마다 시작하기 직전에 부른다
 	Log      *slog.Logger
+	// Claim은 workflowID로 시작할 실행의 큰 본문을 저장소에 쓴다. 색인에 AllowLargeBodies를 켰으면 필수다.
+	Claim func(ctx context.Context, workflowID string, body []byte) (*task.BodyRef, error)
+
+	claimed map[string]*task.BodyRef // 지금 페이지에서 이미 쓴 본문. 페이지를 다시 할 때마다 객체를 새로 쓰지 않는다
 }
 
 // Run은 ctx가 끝나면 nil을 돌려준다. 오류는 이벤트와 관계없는 바이너리 결함이다.
@@ -95,7 +100,11 @@ func (d *Dispatcher) start(ctx context.Context, page inbox.Page, r Result) error
 			return fmt.Errorf("dispatch: 작업 %s 시작: %w", t.TaskID, err)
 		}
 	}
-	if err := d.Inbox.Advance(ctx, inbox.ConsumerDispatcher, page); err != nil {
+	err := d.Inbox.Advance(ctx, inbox.ConsumerDispatcher, page)
+	if err == nil || errors.Is(err, inbox.ErrCursorBackward) {
+		d.claimed = nil
+	}
+	if err != nil {
 		return err
 	}
 	r.Log(d.Log)
@@ -105,6 +114,9 @@ func (d *Dispatcher) start(ctx context.Context, page inbox.Page, r Result) error
 func (d *Dispatcher) startWorkflow(ctx context.Context, t task.Task) error {
 	queue, err := d.Queue(t.BotID)
 	if err != nil {
+		return err
+	}
+	if t, err = d.claim(ctx, t); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
@@ -126,6 +138,33 @@ func (d *Dispatcher) startWorkflow(ctx context.Context, t task.Task) error {
 	}
 	d.Log.Info(msg, "task_id", t.TaskID, "bot_version", t.BotVersion, "inbox_id", t.EventRef.InboxID)
 	return nil
+}
+
+// claim은 작업에 바로 넣을 수 없는 본문을 저장소에 쓰고 참조로 바꾼다. 쓰지 못하면 커서를 두고 다시 한다.
+func (d *Dispatcher) claim(ctx context.Context, t task.Task) (task.Task, error) {
+	if t.Input == nil || len(t.Input.Body) <= task.MaxBodyBytes {
+		return t, nil
+	}
+	if d.Claim == nil {
+		return task.Task{}, task.ErrBodyTooLarge
+	}
+	ref := d.claimed[t.TaskID]
+	if ref == nil {
+		ctx, cancel := context.WithTimeout(ctx, claimTimeout)
+		defer cancel()
+		var err error
+		if ref, err = d.Claim(ctx, t.TaskID, t.Input.Body); err != nil {
+			return task.Task{}, err
+		}
+		if d.claimed == nil {
+			d.claimed = map[string]*task.BodyRef{}
+		}
+		d.claimed[t.TaskID] = ref
+	}
+	in := *t.Input
+	in.Body, in.BodyRef = nil, ref
+	t.Input = &in
+	return t, nil
 }
 
 func sleep(ctx context.Context, d time.Duration) {

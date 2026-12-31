@@ -79,6 +79,7 @@ type Config struct {
 	MemoryLimit int64    // 바이트. 0이면 DefaultMemoryLimit
 	Tracer      trace.Tracer
 	Daily       Daily
+	Bodies      task.Bodies // 128KiB를 넘는 본문을 읽는 곳. nil이면 그런 작업은 실패한다
 }
 
 type bot struct {
@@ -99,6 +100,7 @@ type Runner struct {
 	tracer   trace.Tracer
 	bots     map[string]bot
 	daily    Daily
+	bodies   task.Bodies
 	grace    time.Duration
 }
 
@@ -142,7 +144,7 @@ func New(c Config) (*Runner, error) {
 	}
 	return &Runner{
 		launcher: c.Launcher, workDir: c.WorkDir, env: env, limit: c.MemoryLimit,
-		tracer: c.Tracer, bots: bots, daily: c.Daily, grace: killGrace,
+		tracer: c.Tracer, bots: bots, daily: c.Daily, bodies: c.Bodies, grace: killGrace,
 	}, nil
 }
 
@@ -259,7 +261,14 @@ func (r *Runner) Run(ctx context.Context, t task.Task) (task.Output, error) {
 		return task.Output{}, temporal.NewApplicationError(
 			fmt.Sprintf("이 워커에 없는 정의: %s@%s", t.BotID, t.BotVersion), ErrTypeVersion)
 	}
-	prompt, err := buildPrompt(b.prompt, t.Input)
+	input, err := t.Input.Load(ctx, r.bodies)
+	if errors.Is(err, task.ErrNoBodies) {
+		return task.Output{}, failure(ErrTypeTask, nil, "%v", err)
+	}
+	if err != nil {
+		return task.Output{}, err
+	}
+	prompt, err := buildPrompt(b.prompt, input)
 	if err != nil {
 		return task.Output{}, failure(ErrTypeTask, nil, "%v", err)
 	}
@@ -465,7 +474,7 @@ func buildPrompt(prompt string, in *task.Input) (string, error) {
 		return prompt, nil
 	}
 	if in.BodyRef != nil {
-		return "", errors.New("body_ref로 넘긴 본문은 아직 읽을 수 없음")
+		return "", errors.New("본문을 읽지 않은 body_ref")
 	}
 	body := in.Body.Clone()
 	if err := body.Compact(jsontext.EscapeForJS(true)); err != nil {

@@ -43,6 +43,14 @@ type Result struct {
 	Next     int64
 }
 
+// RouteStarted는 이미 시작한 작업을 이벤트에서 다시 만든다. 디스패처가 큰 본문을 저장소에 두고 시작한 작업도 나온다.
+// 새 실행을 시작하는 데 쓰지 않는다. 128KiB를 넘는 본문이 작업에 그대로 들어 있다.
+func (x *Index) RouteStarted(page inbox.Page) (Result, error) {
+	again := *x
+	again.large = true
+	return again.Route(page)
+}
+
 // Route는 page의 이벤트마다 맞는 봇의 작업을 만든다. 오류는 이벤트와 관계없는 바이너리 결함이고 커서를 옮기면 안 된다.
 func (x *Index) Route(page inbox.Page) (Result, error) {
 	r := Result{Ignored: map[Ignored]int{}, Next: page.Next}
@@ -93,6 +101,8 @@ func (x *Index) route(row inbox.Row, r *Result) error {
 			t, err = task.FromEvent(task.Run{
 				Bot: to.def, Version: to.version, TraceParent: trace,
 				Deadline: e.ReceivedAt.Add(MaxWait + to.def.Budget.Timeout.Duration),
+				// 전용 워커는 이 저장소의 코드가 아니라 body_ref를 읽지 못한다
+				LargeBody: x.large && to.def.Kind != "external",
 			}, e, row.ID, to.app)
 		}
 		var invalid *task.InvalidError

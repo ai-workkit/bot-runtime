@@ -16,10 +16,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/ai-workkit/bot-runtime/budget"
+	"github.com/ai-workkit/bot-runtime/claim"
 	"github.com/ai-workkit/bot-runtime/codec"
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/inbox"
@@ -313,5 +315,90 @@ func TestRunCommand_MetricsAndStopWaitsForActivity(t *testing.T) {
 	var got task.Task
 	if err := c.GetWorkflow(ctx, started.WorkflowID, started.FirstExecutionRunID).Get(ctx, &got); err != nil || got.BotID != "deploy-verify" {
 		t.Errorf("멈추는 동안 끝냈어야 할 예약 실행: 작업 %+v, %v", got, err)
+	}
+}
+
+// 128KiB를 넘는 이벤트도 실행이 되고, 히스토리에는 본문 대신 참조만 남는다. 워커는 저장소 설정만으로 본문을 읽는다.
+func TestRunCommand_ClaimsLargeBody(t *testing.T) {
+	b, dir := testenv.S3(t), t.TempDir()
+	access, secret := filepath.Join(dir, "access"), filepath.Join(dir, "secret")
+	write(t, access, b.AccessKey)
+	write(t, secret, b.SecretKey)
+	settings := map[string]string{
+		claim.EndpointEnv: b.Endpoint, claim.BucketEnv: b.Name, claim.AccessKeyFileEnv: access, claim.SecretKeyFileEnv: secret,
+	}
+	var env []string
+	for name, value := range settings {
+		env = append(env, name+"="+value)
+	}
+	p, db, _, c := startRun(t, env...)
+	store, err := inbox.Open(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	bot := worker.New(c, "core", worker.Options{})
+	bot.RegisterWorkflowWithOptions(taskWorkflow, workflow.RegisterOptions{Name: dispatch.WorkflowType})
+	if err := bot.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer bot.Stop()
+	p.logged(t, `"msg":"지난 본문 정리"`)
+
+	event := push("large", "example-org/deploy")
+	event.Body = []byte(strings.TrimSuffix(string(event.Body), "}") + `,"pad":"` + strings.Repeat("x", task.MaxBodyBytes) + `"}`)
+	if got, err := store.Put(t.Context(), event); err != nil || got != inbox.Stored {
+		t.Fatalf("Put = %q, %v", got, err)
+	}
+	page, err := store.Read(t.Context(), 0, 10)
+	if err != nil || len(page.Rows) != 1 {
+		t.Fatalf("읽기 %+v, %v", page, err)
+	}
+	stored := len(page.Rows[0].Event.Body)
+	const id = "deploy-verify:github:large"
+	p.logged(t, `"msg":"started","task_id":"`+id+`"`)
+	ctx, cancel := context.WithTimeout(t.Context(), patience)
+	defer cancel()
+	var got task.Task
+	if err := c.GetWorkflow(ctx, id, "").Get(ctx, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Input.Body != nil || got.Input.BodyRef == nil {
+		t.Fatalf("작업의 본문 %d바이트, 참조 %+v", len(got.Input.Body), got.Input.BodyRef)
+	}
+	described, err := c.DescribeWorkflow(ctx, id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size := described.RawResponse.WorkflowExecutionInfo.HistorySizeBytes; size == 0 || size > 32<<10 {
+		t.Errorf("히스토리 %d바이트", size)
+	}
+
+	keyring := filepath.Join(dir, "keyring.json")
+	write(t, keyring, keyringJSON)
+	payloads, err := codec.Load(keyring)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket, err := claim.ReadBucket(func(name string) string { return settings[name] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	activities := new(testsuite.WorkflowTestSuite).NewTestActivityEnvironment()
+	read := func(ctx context.Context, t task.Task) (int, error) {
+		in, err := t.Input.Load(ctx, claim.NewReader(payloads, *bucket))
+		if err != nil {
+			return 0, err
+		}
+		return len(in.Body), nil
+	}
+	activities.RegisterActivity(read)
+	value, err := activities.ExecuteActivity(read, got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var size int
+	if err := value.Get(&size); err != nil || size != stored {
+		t.Errorf("읽은 본문 %d바이트, %v. 기대값 %d", size, err, stored)
 	}
 }

@@ -58,7 +58,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
 | `tools/ajvcases/` | `task/testdata/cases.json`에서 `approval`을 뺀 사례를 Ajv로 판정해 기대값과 비교 | 있음 |
 | `codec/`, `cmd/codec-server/` | Temporal 페이로드 암호화, 두 변환기를 채운 연결(`Dial`), Web UI·CLI용 복호화 서버([계약](docs/design/tasks/rt-codec.md)) | 있음. `cmd/worker`가 `Dial`로 연결 |
-| `claim/` | 128KiB를 넘는 값을 암호화해 객체 저장소에 쓰고 참조로 바꾸기, 해시를 확인하는 읽기, 보관 기간이 지난 객체 정리([계약](docs/design/tasks/rt-claim.md)) | 있음. 부르는 활동과 정리를 주기적으로 부르는 프로세스는 계획 |
+| `claim/` | 128KiB를 넘는 값을 암호화해 객체 저장소에 쓰고 참조로 바꾸기, 해시를 확인하는 읽기, 보관 기간이 지난 객체 정리([계약](docs/design/tasks/rt-claim.md)) | 있음. 이벤트 본문에 씀. 활동의 결과에 쓰는 것은 계획 |
 | `testdata/codec/` | 다른 언어 구현이 받아 가는 페이로드 암호화 테스트 벡터 | 있음 |
 | `testdata/external/` | 전용 작업 큐 워커(ui-qa)의 활동 인자·결과·오류 골든 벡터와 옮길 정의([계약](docs/design/tasks/rt-uiqa.md)) | 있음. 워커 코드는 ui-qa 저장소에 두며 계획 |
 | `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 디스패처가 제안을 낼 때 발급. 질의 토큰을 발급하는 프로세스는 계획 |
@@ -219,6 +219,7 @@ DATABASE_URL=<접속 문자열> TEMPORAL_ADDRESS=<호스트:포트> TEMPORAL_NAM
 - `SIGTERM`을 받으면 새 작업을 받지 않고, 받은 예약 작업을 10초까지 끝낸 뒤 종료 코드 0으로 끝난다. 예약 실행에 작업을 주는 워커가 되살아날 수 없는 오류로 멈추면 종료 코드 1로 끝난다
 - 네임스페이스에 정의가 다른 디스패처를 함께 띄우지 않는다. 서로의 예약을 지운다
 - `DISPATCHER_ONTOLOGY_URL`과 `DISPATCHER_WLTOKEN_KEY_FILE`이 있으면 봇의 제안을 온톨로지에 낸다. 비면 제안을 낸 실행만 실패한다. 값은 [제안 제출 계약](docs/design/tasks/rt-propose.md#디스패처-설정)에 있다
+- `CLAIM_S3_*`가 있으면 128KiB를 넘는 이벤트 본문을 객체 저장소에 두고 지난 본문을 지운다. 없으면 그런 이벤트는 작업이 되지 않는다. 값과 켜는 순서는 [큰 본문 계약](docs/design/tasks/rt-claim.md#설정)에 있다
 - 규칙은 [시작 계약](docs/design/tasks/rt-wfid.md#dispatcher-run)과 [예약 계약](docs/design/tasks/rt-schedule.md)에 있다
 
 ## 라우팅 미리 보기
@@ -288,6 +289,7 @@ go run ./cmd/worker
 | `WORKER_METRICS_ADDRESS` | 아니요 | [SDK 지표](docs/design/tasks/rt-queues.md#큐-대기-시간)를 `/metrics`로 낼 주소. 기본 `0.0.0.0:9090`. 열지 못하면 시작하지 않는다 |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `agent`, `record`만 | span을 보낼 전체 주소 |
 | `LANGFUSE_TRACING_ENVIRONMENT` | 아니요. `agent`, `record`만 읽음 | [Langfuse의 환경 이름](docs/design/tasks/rt-record.md#langfuse의-환경-이름) |
+| `CLAIM_S3_*` | `record` 말고 선택 | 128KiB를 넘는 이벤트 본문을 읽는 [저장소 설정](docs/design/tasks/rt-claim.md#설정). 디스패처보다 먼저 켠다 |
 | `AGENT_*` | `agent`만 | [에이전트 워커 설정](docs/design/tasks/rt-agent.md#워커-설정) |
 | `WORKER_DATABASE_PASSWORD_FILE`, `WORKER_BUDGET_FILE`, `PG*` | `agent`와 켜진 선언형 정의가 있는 큐 | 예산 DB와 단가 |
 | `WORKER_ANTHROPIC_KEY_FILE`, `EGRESS_ALLOW`, `WORKER_TOOL_PROXY` | 켜진 선언형 정의가 있는 큐만 | [선언형 워커 설정](docs/design/tasks/rt-decl.md#워커-설정) |
@@ -580,7 +582,8 @@ make itest
 - 확인: 서버를 4분 멈췄을 때 `skip`과 `run_once`의 동작. macOS에서 한 번 실행했고 CI에는 없음
 - 확인: SeaweedFS 4.23과 Temporal 1.33.0에서 1MB 도구 출력을 다룬 실행의 히스토리가 16KiB 이하이고 객체는 암호문. 해시·크기 대조, 버킷 확인, 활동 밖 호출 거부, 보관 기간의 조건을 하나씩 빼면 테스트가 실패
 - 못 함: 실제 30일 보관 기간이 지난 뒤의 객체 정리. 테스트는 실행을 지우고 확인 시각을 당김. SeaweedFS가 아닌 S3 호환 저장소, `https` 주소
-- 못 함: 128KiB를 넘는 이벤트 본문 처리(ai-workkit/bot-runtime#20)
+- 확인: 128KiB를 넘는 이벤트로 시작한 실행의 히스토리에 참조만 남고, 디스패처의 DB 권한만으로 객체를 쓰고 지움(PostgreSQL 18.7, Temporal 개발 서버, 서명을 확인하는 가짜 S3)
+- 못 함: 전용 작업 큐 워커의 128KiB를 넘는 이벤트. 거절하고 로그에 남김
 - 확인: 시간 건너뛰기 환경에서 이벤트 2만 건을 넘는 실행이, 실제 Temporal에서 1만 건을 넘는 실행이 Continue-As-New로 이어지고 신호와 업데이트를 한 번씩 처리함. 기준, 처리기 대기, 취소 확인을 하나씩 빼면 테스트가 실패
 - 못 함: 실제 봇의 긴 실행
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행

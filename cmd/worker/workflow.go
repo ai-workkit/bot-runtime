@@ -13,6 +13,7 @@ import (
 
 	"github.com/ai-workkit/bot-runtime/botdef"
 	"github.com/ai-workkit/bot-runtime/budget"
+	"github.com/ai-workkit/bot-runtime/claim"
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/publish"
 	"github.com/ai-workkit/bot-runtime/runrecord"
@@ -33,7 +34,7 @@ var activityOnly = []string{
 	modelKeyFile, toolProxy,
 	"AGENT_LAUNCHER", "AGENT_POLICY_DIR", "AGENT_WORK_DIR", "AGENT_PASS_ENV", "AGENT_MEMORY_LIMIT_BYTES", "AGENT_MAX_CONCURRENT",
 	"PUBLISHER_SLACK_TOKEN_FILES", "PUBLISHER_GITHUB_TOKEN_FILE", "PUBLISHER_ONTOLOGY_PUBLISHER_KEY_FILE",
-	"DISPATCHER_WLTOKEN_KEY_FILE",
+	"DISPATCHER_WLTOKEN_KEY_FILE", claim.AccessKeyFileEnv, claim.SecretKeyFileEnv,
 }
 
 // workflowSettings는 Temporal에 연결하기 전에 확인하는 워크플로 워커의 설정이다.

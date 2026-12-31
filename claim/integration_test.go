@@ -406,3 +406,44 @@ func TestOpen_Rejects(t *testing.T) {
 		}
 	}
 }
+
+// 디스패처의 DB 권한만으로 본문을 쓰고, 시작하지 못한 실행의 본문까지 지운다. 히스토리에는 참조만 남는다.
+func TestPutBody_DispatcherRole(t *testing.T) {
+	e := newEnv(t)
+	c := loadCodec(t, "k")
+	store, err := Open(t.Context(), testenv.As(t, e.db, "bot_dispatcher"), c, e.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	body := toolOutput(MaxInline + 1)
+	ref, err := store.PutBody(t.Context(), e.namespace, "never-started", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := e.onlyRow().Key
+	if ref.URI != "s3://"+e.bucket.Name+"/"+key || ref.Size != int64(len(body)) {
+		t.Errorf("참조 %+v, 키 %s", ref, key)
+	}
+	inActivity(t, func(ctx context.Context) {
+		if got, err := NewReader(c, e.bucket).Body(ctx, *ref); err != nil || !bytes.Equal(got, body) {
+			t.Errorf("%d바이트, 오류 %v", len(got), err)
+		}
+	})
+	clean := func(want int) {
+		t.Helper()
+		if got, err := store.Clean(t.Context(), e.temporal, e.namespace); err != nil || got != want {
+			t.Fatalf("지운 객체 %d, 오류 %v. 기대값 %d", got, err, want)
+		}
+	}
+	e.exec("UPDATE claim_object SET check_at = now()")
+	clean(0)
+	if !e.onlyRow().HistoryGone || !e.hasObject(key) {
+		t.Error("히스토리가 없는 실행의 객체를 바로 지웠거나 적지 않음")
+	}
+	e.exec("UPDATE claim_object SET check_at = now()")
+	clean(1)
+	if len(e.rows()) != 0 || e.hasObject(key) {
+		t.Error("객체나 행이 남음")
+	}
+}

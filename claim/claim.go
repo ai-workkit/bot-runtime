@@ -126,21 +126,30 @@ func (s *Store) Put(ctx context.Context, data []byte) (Value, error) {
 		}
 		return Value{Inline: data}, nil
 	}
-	sealed, err := s.seal(data)
+	info := activity.GetInfo(ctx)
+	ref, err := s.write(ctx, info.Namespace, info.WorkflowExecution.ID, data)
 	if err != nil {
 		return Value{}, err
 	}
+	return Value{Ref: ref}, nil
+}
+
+// write는 data를 암호화해 새 객체로 쓴다. 객체는 namespace의 workflowID 실행을 따라 지워진다.
+func (s *Store) write(ctx context.Context, namespace, workflowID string, data []byte) (*Ref, error) {
+	sealed, err := s.seal(data)
+	if err != nil {
+		return nil, err
+	}
 	key := "claim/" + rand.Text()
-	info := activity.GetInfo(ctx)
 	// 객체보다 먼저 적는다. 순서를 바꾸면 그 사이에 죽었을 때 아무도 지우지 않는 객체가 남는다.
 	if _, err := s.pool.Exec(ctx, "INSERT INTO claim_object (key, namespace, workflow_id) VALUES ($1, $2, $3)",
-		key, info.Namespace, info.WorkflowExecution.ID); err != nil {
-		return Value{}, fmt.Errorf("claim: 객체 기록: %w", err)
+		key, namespace, workflowID); err != nil {
+		return nil, fmt.Errorf("claim: 객체 기록: %w", err)
 	}
 	if _, err := s.s3.PutObject(ctx, &s3.PutObjectInput{Bucket: &s.bucket, Key: &key, Body: bytes.NewReader(sealed)}); err != nil {
-		return Value{}, fmt.Errorf("claim: 객체 쓰기: %w", err)
+		return nil, fmt.Errorf("claim: 객체 쓰기: %w", err)
 	}
-	return Value{Ref: &Ref{URI: "s3://" + s.bucket + "/" + key, SHA256: digest(data), Size: int64(len(data))}}, nil
+	return &Ref{URI: "s3://" + s.bucket + "/" + key, SHA256: digest(data), Size: int64(len(data))}, nil
 }
 
 // Get은 Put에 넘긴 값을 돌려준다. 참조면 버킷에서 읽어 크기와 해시를 확인한다.

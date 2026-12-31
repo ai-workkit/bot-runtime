@@ -18,11 +18,13 @@ import (
 	"go.temporal.io/sdk/worker"
 
 	"github.com/ai-workkit/bot-runtime/budget"
+	"github.com/ai-workkit/bot-runtime/claim"
 	"github.com/ai-workkit/bot-runtime/codec"
 	"github.com/ai-workkit/bot-runtime/internal/sdkmetrics"
 	"github.com/ai-workkit/bot-runtime/model"
 	"github.com/ai-workkit/bot-runtime/netout"
 	"github.com/ai-workkit/bot-runtime/runrecord"
+	"github.com/ai-workkit/bot-runtime/task"
 	"github.com/ai-workkit/bot-runtime/worker/agent"
 	"github.com/ai-workkit/bot-runtime/worker/declarative"
 )
@@ -92,17 +94,21 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 	if workflows {
 		return runWorkflowWorker(ctx, c, settings, interrupt)
 	}
-	switch values[2] {
-	case agent.TaskQueue:
-		return runAgentWorker(ctx, c, getenv, interrupt)
-	case runrecord.TaskQueue:
+	if values[2] == runrecord.TaskQueue {
 		return runTraced(ctx, getenv, interrupt, func(tracer trace.Tracer) (worker.Worker, error) { return newRecordWorker(c, tracer, values[3]) })
 	}
-	w, err := newHandlerWorker(c, values[2], values[3], getenv(buildID))
+	bodies, err := bodyReader(getenv, payloads)
 	if err != nil {
 		return err
 	}
-	stop, err := registerDeclarative(ctx, w, getenv, values[2], values[3])
+	if values[2] == agent.TaskQueue {
+		return runAgentWorker(ctx, c, getenv, bodies, interrupt)
+	}
+	w, err := newHandlerWorker(c, values[2], values[3], getenv(buildID), bodies)
+	if err != nil {
+		return err
+	}
+	stop, err := registerDeclarative(ctx, w, getenv, values[2], values[3], bodies)
 	if err != nil {
 		return err
 	}
@@ -112,7 +118,7 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 
 // registerDeclarative는 queue에 켜진 선언형 정의가 있을 때만 활동을 등록한다.
 // 없으면 아무것도 읽지 않아 처리기만 있는 큐의 워커는 모델 키 없이 뜬다. stop은 작업이 모두 끝난 뒤에 부른다.
-func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv func(string) string, queue, botsDir string) (stop func(), err error) {
+func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv func(string) string, queue, botsDir string, bodies task.Bodies) (stop func(), err error) {
 	defs, err := declarative.Definitions(botsDir, queue)
 	if err != nil || len(defs) == 0 {
 		return func() {}, err
@@ -152,6 +158,7 @@ func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv 
 		ToolProxy: getenv(toolProxy),
 		Slots:     slots,
 		Daily:     daily,
+		Bodies:    bodies,
 		Resend:    declarative.ResendWaits,
 	})
 	if err != nil {
@@ -160,6 +167,15 @@ func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv 
 	}
 	runner.Register(w)
 	return stop, nil
+}
+
+// bodyReader는 128KiB를 넘는 이벤트 본문을 읽는다. 저장소 설정이 없으면 nil이고 그런 작업은 실패한다.
+func bodyReader(getenv func(string) string, payloads *codec.Codec) (task.Bodies, error) {
+	bucket, err := claim.ReadBucket(getenv)
+	if err != nil || bucket == nil {
+		return nil, err
+	}
+	return claim.NewReader(payloads, *bucket), nil
 }
 
 // databaseURL의 나머지 접속 정보는 pgx가 PGHOST 같은 libpq 환경 변수에서 읽는다.

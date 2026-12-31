@@ -10,7 +10,6 @@
 |---|---|
 | 온톨로지 질의의 토큰을 워커에 주는 일 | 아래 「남은 것」 |
 | `task.v1`을 받아 `kind`에 맞는 활동을 부르는 워크플로 | [task.v1 워크플로](rt-task-workflow.md) |
-| `body_ref`로 넘긴 본문 읽기 | #20 |
 | 출력 게시 | #28 |
 | `actions` 제안과 제출 | #29 |
 | `record.Run` 기록 | [실행 기록](rt-record.md) |
@@ -129,7 +128,8 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 | 종류 | 뜻 | 재시도 |
 |---|---|---|
 | `declarative_version` | 이 워커에 없는 봇이나 버전. 배포 중이면 다른 워커가 받음 | 30초 뒤 |
-| `declarative_task` | `body_ref` 본문 | 안 함 |
+| `declarative_task` | `body_ref` 본문인데 워커에 `CLAIM_S3_*` 설정이 없음 | 안 함 |
+| `claim_read`, `claim_mismatch`, `claim_uri` | [본문을 읽지 못함](rt-claim.md#읽을-때-확인하는-것). 모델을 부르지 않음 | `claim_read`만 30초 뒤 |
 | `declarative_data_scope` | 고객 데이터를 외부 모델에 보내는 작업 | 안 함 |
 | `declarative_timeout` | `timeout`이나 `deadline`을 넘김 | 안 함 |
 | `declarative_model` | 모델 호출 실패, 잘린 답, 거절 | 일시 오류이고 토큰을 쓰지 않았을 때만 |

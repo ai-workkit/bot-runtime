@@ -78,7 +78,11 @@ type bot struct {
 }
 
 // Runner는 처리기 활동이다.
-type Runner struct{ bots map[string]bot }
+type Runner struct {
+	Bodies task.Bodies // 128KiB를 넘는 본문을 읽는 곳. nil이면 그런 작업은 실패한다
+
+	bots map[string]bot
+}
 
 // New는 botsDir의 켜진 kind: handler 정의를 entry가 가리키는 처리기와 잇는다. handlers의 키가 entry다.
 // 등록되지 않은 entry가 하나라도 있으면 오류라서 워커가 작업을 받지 않는다.
@@ -110,7 +114,7 @@ func New(botsDir string, handlers map[string]Handler) (*Runner, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Runner{bots}, nil
+	return &Runner{bots: bots}, nil
 }
 
 // Register는 활동을 워커에 등록한다.
@@ -137,9 +141,6 @@ func (r *Runner) Run(ctx context.Context, t task.Task) (Result, error) {
 			fmt.Sprintf("이 워커에 없는 처리기 정의: %s@%s", t.BotID, t.BotVersion), ErrTypeVersion,
 			temporal.ApplicationErrorOptions{NextRetryDelay: versionRetry})
 	}
-	if t.Input != nil && t.Input.BodyRef != nil {
-		return Result{}, failure(ErrTypeTask, "body_ref로 넘긴 본문은 아직 읽을 수 없음")
-	}
 	limit := min(time.Duration(t.Budget.TimeoutSeconds)*time.Second, time.Until(t.Deadline))
 	if limit <= 0 {
 		return Result{}, failure(ErrTypeTimeout, "deadline이 지난 작업")
@@ -147,11 +148,18 @@ func (r *Runner) Run(ctx context.Context, t task.Task) (Result, error) {
 	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	go heartbeat(limited)
+	input, err := t.Input.Load(ctx, r.Bodies)
+	if errors.Is(err, task.ErrNoBodies) {
+		return Result{}, failure(ErrTypeTask, "%v", err)
+	}
+	if err != nil {
+		return Result{}, err
+	}
 
 	// 처리기가 포인터로 게시 대상이나 표시를 고쳐도 아래의 checkOutput은 받은 작업과 비교한다.
 	given := t
-	if t.Input != nil {
-		given.Input = new(*t.Input)
+	if input != nil {
+		given.Input = new(*input)
 	}
 	if t.ReplyTo != nil {
 		given.ReplyTo = new(*t.ReplyTo)
