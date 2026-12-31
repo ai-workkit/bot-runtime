@@ -23,6 +23,24 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// brokenEvents는 /events만 실패하는 모드다. /stats는 그대로 답한다.
+var brokenEvents = map[string]func(http.ResponseWriter){
+	"serve-fail": func(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) },
+	// 응답 없이 연결을 끊는다.
+	"serve-drop": func(http.ResponseWriter) { panic(http.ErrAbortHandler) },
+	// 200을 보낸 뒤 본문 중간에 연결을 끊는다.
+	"serve-cut": func(w http.ResponseWriter) {
+		w.Header().Set("Content-Length", "10")
+		if _, err := io.WriteString(w, "half"); err != nil {
+			panic(err)
+		}
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			panic(err)
+		}
+		panic(http.ErrAbortHandler)
+	},
+}
+
 func serveHelper(mode string, args []string) {
 	fs := flag.NewFlagSet(mode, flag.ExitOnError)
 	limit := fs.Int("limit", 0, "")
@@ -37,11 +55,11 @@ func serveHelper(mode string, args []string) {
 		panic(err)
 	}
 	h := d.Handler()
-	if mode == "serve-fail" {
+	if broken, ok := brokenEvents[mode]; ok {
 		inner := h
 		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/events" {
-				w.WriteHeader(http.StatusServiceUnavailable)
+				broken(w)
 				return
 			}
 			inner.ServeHTTP(w, r)
@@ -111,12 +129,16 @@ func TestMeasureReportsRejected(t *testing.T) {
 }
 
 func TestMeasureReportsFails(t *testing.T) {
-	got := measure(t, "serve-fail", 10, []int{20})
-	if f := *got["conc20"].Fails; f != 20 {
-		t.Fatalf("conc fails = %d", f)
-	}
-	if r := got["load"]; *r.Fails == 0 || r.Acks != 0 {
-		t.Fatalf("load fails=%d acks=%d", *r.Fails, r.Acks)
+	for mode := range brokenEvents {
+		t.Run(mode, func(t *testing.T) {
+			got := measure(t, mode, 10, []int{20})
+			if f := *got["conc20"].Fails; f != 20 {
+				t.Fatalf("conc fails = %d", f)
+			}
+			if r := got["load"]; *r.Fails == 0 || r.Acks != 0 {
+				t.Fatalf("load fails=%d acks=%d", *r.Fails, r.Acks)
+			}
+		})
 	}
 }
 
