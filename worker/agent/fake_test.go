@@ -72,6 +72,16 @@ func writePID(dir, name string, pid int) {
 	check(os.Rename(filepath.Join(dir, name+".tmp"), filepath.Join(dir, name+".pid")))
 }
 
+// up은 names의 pid 파일이 모두 있는지 본다. 이름을 바꿔 한 번에 쓰므로 있으면 빈 파일이 아니다.
+func up(dir string, names ...string) bool {
+	for _, name := range names {
+		if _, err := os.Stat(filepath.Join(dir, name+".pid")); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 // sleeper는 SIGTERM을 무시하고 잠드는 자식을 띄운다. 부른 쪽의 프로세스 그룹에 남는다.
 func sleeper(dir, name string) {
 	cmd := exec.Command(os.Args[0], "fake-sleep")
@@ -106,18 +116,28 @@ func fakeLauncher(args []string) int {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	check(cmd.Start())
 	if s.Launcher == "die" {
+		for deadline := time.Now().Add(30 * time.Second); !up(s.Out, "cli", "child"); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				panic("가짜 CLI가 뜨지 않음")
+			}
+		}
 		time.Sleep(3 * sampleInterval) // 활동이 명령의 그룹을 한 번은 보게 한다
 		check(syscall.Kill(os.Getpid(), syscall.SIGKILL))
 	}
+	cleaned := make(chan struct{})
 	go func() {
 		<-term
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		check(os.WriteFile(filepath.Join(s.Out, "cleaned"), nil, 0o600))
+		close(cleaned)
 	}()
 	_ = cmd.Wait()
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	if status := cmd.ProcessState.Sys().(syscall.WaitStatus); status.Signaled() {
-		time.Sleep(50 * time.Millisecond) // cleaned를 쓸 시간
+		select {
+		case <-cleaned:
+		case <-time.After(5 * time.Second): // SIGTERM 없이 명령만 죽은 경우
+		}
 		return 128 + int(status.Signal())
 	}
 	return cmd.ProcessState.ExitCode()
