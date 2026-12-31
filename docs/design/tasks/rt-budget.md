@@ -47,6 +47,23 @@
 - 모델이 예약보다 많이 썼다고 알리면 그대로 적고 다음 호출부터 막음
 - 비용은 1e-9 USD 정수로 셈. 호출마다 올림
 
+### 워커가 모델을 부르다 죽은 실행(#189)
+
+죽은 호출은 예약한 만큼 쓴 것으로 셈. 선언형 실행이 다시 부르려면 예약 하나와 다시 부를 자리가 모두 `max_tokens_per_run` 안에 있어야 함
+
+| 값 | 토큰 | 코드 |
+|---|---|---|
+| 죽은 호출의 예약 | 입력 + 32,000 | `botdef.MaxReplyTokens` |
+| 다시 부르는 데 필요한 가장 작은 자리 | 입력 + 1,024 | `botdef.MinReplyTokens` |
+| 다시 부를 수 있는 가장 작은 상한 | 33,024 + 입력 × 2 | `TestRun_AgainAfterDeadWorker` |
+
+- 정한 것: 적게 세지 않고 그대로 둠. 모르는 사용량을 예약보다 적게 세면 상한을 넘겨 쓸 수 있음. 대신 `botdef lint`가 33,024보다 작은 선언형 정의를 경고함(종료 코드는 0)
+- 경고는 입력을 빼고 셈. 이벤트와 도구 설명의 크기는 실행마다 달라 정의만 보고 알 수 없음. 경고가 나오면 반드시 다시 부르지 못하고, 나오지 않아도 입력이 크면 다시 부르지 못할 수 있음
+- 첫 호출에서 죽은 경우의 값. 앞 호출이 쓴 토큰이 있으면 그만큼 더 필요함
+- 상한이 33,024보다 작으면 첫 호출이 남은 상한을 모두 예약하거나 1,024토큰도 남기지 않음
+- 토큰이 남아도 `max_steps_per_run`이 1이거나 비용 상한에 닿으면 다시 부르지 못함. 단가는 정의에 없어 경고하지 않음
+- 에이전트는 실행 전체를 예약하므로 상한을 올려도 다시 부르지 못함. 경고하지 않음
+
 입력 크기를 모르는 실행(에이전트 CLI, 밖에서 도는 봇)
 
 - 실행 전체를 호출 하나로 예약. 입력은 0, 출력 상한은 입력까지 합친 토큰
@@ -187,6 +204,7 @@ GitHub Actions의 [OIDC 토큰](https://docs.github.com/en/actions/reference/sec
 | 하루 경계(UTC) | `TestDaily_UTCBoundary`(통합) |
 | 실행당 단계·토큰·비용 | `TestDailyCall_RunLimits`, `TestDailyCall_ConcurrentInRun`(통합) |
 | 모르는 사용량을 0으로 치지 않음 | `TestDailyCall_Settles`(통합), `TestUsageKnown` |
+| 상한이 작아 워커가 죽으면 다시 부르지 못하는 정의를 알림 | `TestWarnings`, `TestWarnings_TokensOnlyDeclarative`(`botdef`), `TestRun_AgainAfterDeadWorker`(통합, `worker/declarative`) |
 | 취소된 실행의 정산 | `TestDailyCall_SettlesAfterCancel`(통합) |
 | 겹친 정산을 한 번만 셈 | `TestDaily_SettleTogether`(통합) |
 | 급증 차단 | `TestDaily_Spike`(통합) |

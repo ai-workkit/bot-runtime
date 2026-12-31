@@ -16,11 +16,13 @@ import (
 	"go.temporal.io/api/history/v1"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/ai-workkit/bot-runtime/botdef"
 	"github.com/ai-workkit/bot-runtime/budget"
+	"github.com/ai-workkit/bot-runtime/eval"
 	"github.com/ai-workkit/bot-runtime/internal/testenv"
 	"github.com/ai-workkit/bot-runtime/model"
 	"github.com/ai-workkit/bot-runtime/task"
@@ -40,13 +42,8 @@ func start(t *testing.T, m model.Client, toolProxy, dir string) (client.Client, 
 	return startOn(t, testenv.As(t, testenv.Postgres(t, "../../migrations"), "bot_worker"), m, toolProxy, dir)
 }
 
-func startOn(t *testing.T, db string, m model.Client, toolProxy, dir string) (client.Client, client.WorkflowRun, *budget.Slots) {
+func openDaily(t *testing.T, db string, limits func(id string) (botdef.Budget, error)) *budget.Daily {
 	t.Helper()
-	slots, err := budget.OpenSlots(t.Context(), db, Limits(dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(slots.Close)
 	prices := filepath.Join(t.TempDir(), "budget.yaml")
 	write(t, prices, `max_steps_per_run: 10
 spike: {days: 7, multiplier: 5, min_tokens: 200000}
@@ -56,17 +53,28 @@ prices: [{provider: anthropic, name: claude-test, input: 1, cache_read: 0.1, cac
 	if err != nil {
 		t.Fatal(err)
 	}
-	daily, err := budget.OpenDaily(t.Context(), db, config, func(id string) (botdef.Budget, error) {
+	daily, err := budget.OpenDaily(t.Context(), db, config, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(daily.Close)
+	return daily
+}
+
+func startOn(t *testing.T, db string, m model.Client, toolProxy, dir string) (client.Client, client.WorkflowRun, *budget.Slots) {
+	t.Helper()
+	slots, err := budget.OpenSlots(t.Context(), db, Limits(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(slots.Close)
+	daily := openDaily(t, db, func(id string) (botdef.Budget, error) {
 		defs, err := Definitions(dir, queue)
 		if err != nil || len(defs) != 1 || defs[0].ID != id {
 			return botdef.Budget{}, fmt.Errorf("봇 %s의 정의: %v", id, err)
 		}
 		return defs[0].Budget, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(daily.Close)
 	runner, err := New(Config{
 		BotsDir: dir, Queue: queue, Models: map[string]model.Client{"anthropic": m}, ToolProxy: toolProxy, Slots: slots, Daily: daily,
 	})
@@ -177,5 +185,48 @@ func TestExecute_PanicIsNotRetried(t *testing.T) {
 	}
 	if n := m.calls.Load(); n != 1 {
 		t.Errorf("모델을 %d번 부름", n)
+	}
+}
+
+// 정의 검사의 경고가 말하는 값이 실제 예약의 경계다. 모델을 부르다 워커가 죽으면 예약이 남고, 다음 시도는 그만큼 뺀 상한으로 부른다.
+func TestRun_AgainAfterDeadWorker(t *testing.T) {
+	settings := eval.Settings{Provider: "anthropic", Model: "claude-test", Prompt: "질문에 답한다."}
+	const event = "질문"
+	input := estimate(len(system(settings, rules{nil, maxToolCalls})) + len(event))
+	boundary := botdef.MaxReplyTokens + botdef.MinReplyTokens + 2*input
+	limits := botdef.Budget{MaxRunsPerDay: 10, MaxCostPerDay: 10}
+	daily := openDaily(t, testenv.As(t, testenv.Postgres(t, "../../migrations"), "bot_worker"),
+		func(string) (botdef.Budget, error) { return limits, nil })
+	for name, c := range map[string]struct {
+		tokens int64
+		again  bool
+	}{"경계": {boundary, true}, "하나 모자람": {boundary - 1, false}} {
+		limits.MaxTokensPerRun = c.tokens
+		if err := daily.Start(t.Context(), "doc-bot", name); err != nil {
+			t.Fatal(err)
+		}
+		attempt := func(m model.Client) error {
+			run := func(ctx context.Context) error {
+				_, err := (&conversation{
+					client: m, settings: settings, maxTokens: c.tokens, event: event,
+					cost: func(budget.Usage) *float64 { return nil },
+					charge: func(ctx context.Context, call budget.Call, send func(context.Context, int64) (*budget.Usage, error)) error {
+						return daily.Call(ctx, "doc-bot", name, call, send)
+					},
+				}).run(ctx)
+				return err
+			}
+			env := new(testsuite.WorkflowTestSuite).NewTestActivityEnvironment()
+			env.RegisterActivity(run)
+			_, err := env.ExecuteActivity(run)
+			return err
+		}
+		if err := attempt(new(broken)); err == nil { // 패닉은 정산을 건너뛴다
+			t.Fatal("모델을 부르다 끝나지 않음")
+		}
+		answer := &script{replies: []func() (model.Response, error){says("답")}}
+		if err := attempt(answer); (err == nil) != c.again || len(answer.requests) == 1 != c.again {
+			t.Errorf("%s: 상한 %d에서 모델을 %d번 다시 부름, 오류 %v", name, c.tokens, len(answer.requests), err)
+		}
 	}
 }

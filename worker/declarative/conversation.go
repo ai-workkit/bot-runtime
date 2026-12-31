@@ -14,6 +14,7 @@ import (
 
 	"go.temporal.io/sdk/temporal"
 
+	"github.com/ai-workkit/bot-runtime/botdef"
 	"github.com/ai-workkit/bot-runtime/budget"
 	"github.com/ai-workkit/bot-runtime/eval"
 	"github.com/ai-workkit/bot-runtime/model"
@@ -26,9 +27,9 @@ var ResendWaits = []time.Duration{time.Second, 5 * time.Second}
 
 // 측정값이 아닌 설계 값이다.
 const (
-	maxToolCalls = 20      // 실행 하나의 도구 호출 수. 거부한 호출도 센다
-	maxReply     = 32_000  // 호출 한 번의 출력 토큰. 추론 토큰도 들어간다
-	minReply     = 1_024   // 남은 토큰이 이보다 적으면 부르지 않는다
+	maxToolCalls = 20 // 실행 하나의 도구 호출 수. 거부한 호출도 센다
+	maxReply     = botdef.MaxReplyTokens
+	minReply     = botdef.MinReplyTokens
 	compactAt    = 100_000 // 다음 입력이 이 토큰을 넘으면 대화를 압축한다
 	// bytesPerToken은 아직 세지 않은 글의 토큰을 크게 잡는 값이다. 실제로는 한 토큰이 이보다 길다.
 	bytesPerToken = 2
