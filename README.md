@@ -65,9 +65,9 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에, 워커와 평가가 모델에, 게시기가 Slack과 GitHub에 씀 |
 | `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)), 봇 차단과 실행 취소([계약](docs/design/tasks/rt-killswitch.md)) | 있음. 시작한 실행은 `workflow/`의 `task.v1`이 받음 |
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. `dispatcher run`이 1분마다 맞춤 |
-| `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)), 하루 비용 상한에 닿은 봇의 자동 멈춤 | 있음. 선언형 활동이 자리의 임대를 갱신함. 워크플로가 실행마다 하루 실행 수를 셈. 선언형 활동이 모델 요청마다 비용을 예약하고 정산함. 에이전트의 비용 연결과 API를 띄우는 프로세스는 계획 |
+| `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)), 하루 비용 상한에 닿은 봇의 자동 멈춤 | 있음. 선언형 활동이 자리의 임대를 갱신함. 워크플로가 실행마다 하루 실행 수를 셈. 선언형 활동이 모델 요청마다 비용을 예약하고 정산함. 에이전트 활동은 실행 전체를 예약하고 CLI가 알려 준 사용량으로 정산함. API를 띄우는 프로세스는 계획 |
 | `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)) | 있음. 제안 제출은 계획 |
-| `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음 |
+| `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하고 정의의 도구를 `bot-guard mcp`로 연결하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음 |
 | `model/` | 모델 제공자 인터페이스와 Anthropic 구현([계약](docs/design/tasks/rt-decl.md#모델-제공자)) | 있음 |
 | `worker/declarative/` | 선언형 정의의 모델 호출과 도구 루프를 실행하는 활동, bot-guard 도구 프록시 클라이언트([계약](docs/design/tasks/rt-decl.md)) | 있음. 온톨로지 질의 도구는 계획 |
 | `workflow/` | [task.v1 워크플로](docs/design/tasks/rt-task-workflow.md), 히스토리가 길어진 실행을 신호와 상태를 잃지 않고 새 실행으로 넘기기([계약](docs/design/tasks/rt-can.md)) | 있음. 제안 제출과 승인 대기는 계획 |
@@ -284,7 +284,8 @@ go run ./cmd/worker
 | `WORKER_METRICS_ADDRESS` | 아니요 | [SDK 지표](docs/design/tasks/rt-queues.md#큐-대기-시간)를 `/metrics`로 낼 주소. 기본 `0.0.0.0:9090`. 열지 못하면 시작하지 않는다 |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `agent`, `record`만 | span을 보낼 전체 주소 |
 | `AGENT_*` | `agent`만 | [에이전트 워커 설정](docs/design/tasks/rt-agent.md#워커-설정) |
-| `WORKER_*_FILE`, `PG*`, `EGRESS_ALLOW`, `WORKER_TOOL_PROXY` | 켜진 선언형 정의가 있는 큐만 | [선언형 워커 설정](docs/design/tasks/rt-decl.md#워커-설정) |
+| `WORKER_DATABASE_PASSWORD_FILE`, `WORKER_BUDGET_FILE`, `PG*` | `agent`와 켜진 선언형 정의가 있는 큐 | 예산 DB와 단가 |
+| `WORKER_ANTHROPIC_KEY_FILE`, `EGRESS_ALLOW`, `WORKER_TOOL_PROXY` | 켜진 선언형 정의가 있는 큐만 | [선언형 워커 설정](docs/design/tasks/rt-decl.md#워커-설정) |
 
 - `kind`가 `handler`나 `declarative`인 정의가 쓰지 않는 큐면 시작하지 않는다. 오타가 난 이름과 `external-<id>` 큐가 여기서 걸린다
 - `agent` 큐는 `kind: agent` 정의가 하나도 없으면 시작하지 않는다
@@ -506,7 +507,7 @@ make itest
 - 확인: 워크로드 토큰의 만료, 대상, `alg` 고정, 다른 봇 거부, 사슬 확인을 하나씩 빼면 테스트가 실패. 봇이 부른 실행의 토큰과 `record.Run`의 사슬이 같음
 - 확인: `testdata/wltoken/vectors.json` 75개를 Node 22의 jose 6.3.1과 Ajv 8.20.0으로 실행한 판정이 Go와 같음. jose만으로는 다름. 세 조각의 base64url 정규형 확인을 빼면 6개, 중복 claim 확인을 빼면 3개가 `ok`로 바뀜. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 확인: OpenSSL 3.6.5와 LibreSSL 3.3.6으로 [키 만들기](docs/design/tasks/rt-wltoken.md#키) 명령을 실행한 키를 읽음
-- 못 함: 토큰을 발급하는 Temporal 활동(ai-workkit/bot-runtime#29), 샌드박스 환경 변수에 토큰이 없는지(ai-workkit/bot-runtime#27), 온톨로지 API의 검증(ai-workkit/ontology#25)
+- 못 함: 토큰을 발급하는 Temporal 활동(ai-workkit/bot-runtime#29), 온톨로지 API의 검증(ai-workkit/ontology#25)
 - 확인: Go와 TypeScript SDK가 쓴 `testdata/external` 벡터를 Go가 읽음. 코덱의 추가 인증 데이터를 바꾸거나 벡터의 게시 대상, 출처, 기록 속성을 고치면 테스트가 실패
 - 확인: 저장소 밖 시제품으로 TypeScript 워커가 Temporal 개발 서버에서 `task.v1`을 받아 `output.v1`과 `record.Run`을 돌려줌. 임대 갱신, 자리 상실, 재시도, 시간 상한 포함
 - 못 함: ui-qa 저장소의 실제 TypeScript 워커와 대사(ai-workkit/bot-runtime#40)
@@ -518,8 +519,10 @@ make itest
 - 확인: bot-deploy의 egress 프록시(Envoy v1.40.2 컨테이너)를 거친 요청 성공, 목록 밖 404, 없는 호스트 503, 프록시 중단의 분류. macOS에서 한 번 실행했고 CI에는 없음
 - 못 함: `netout.proxy.failures` 수집. bot-deploy의 Collector가 trace만 받고, 관문은 지표를 내보내지 않음
 - 확인: 가짜 CLI로 에이전트 활동의 정상, 시간 초과, 비정상 종료. 런처 확인, 시간 초과 뒤 프로세스 그룹 종료, 메모리 상한을 하나씩 빼면 테스트가 실패
+- 확인: 가짜 CLI와 도구 프록시로 에이전트에 `bot-guard mcp`를 넘기고, 프록시의 도구가 정의와 다르거나 도구 서버가 붙지 않은 실행을 거부함. 실행 전체를 예약하고 CLI의 사용량으로 정산하는 것은 실제 Postgres와 Temporal에서도 실행. 비교, 거부, 예약, 정산을 하나씩 빼면 테스트가 실패
+- 확인: 워커의 환경 변수와 토큰 파일에 둔 워크로드 토큰이 에이전트 CLI의 환경 변수, 인자, 표준 입력에 없음
 - 확인: macOS에서 bot-guard 866be85, srt 0.0.84, Claude Code 2.1.357을 가짜 모델 API에 붙여 활동이 답을 받음. 저장소 밖에서 한 번 실행했고 CI에는 없음
-- 못 함: 실제 모델 계정으로 에이전트 실행, Codex의 정상 응답, Linux의 실제 샌드박스 안 실행
+- 못 함: 실제 모델 계정으로 에이전트 실행, 실제 CLI가 샌드박스 안에서 도구를 부르는 것과 알려 주는 사용량, Codex의 정상 응답, Linux의 실제 샌드박스 안 실행
 - 확인: 정의 300개 라우팅 표. 봇 글, 꺼진 정의, 정의에 없는 방, 이전 정의 유지의 조건을 하나씩 빼면 테스트가 실패
 - 확인: Postgres 18.7에서 `dispatcher preview`가 커서 뒤의 이벤트만 나누고 커서를 그대로 둠
 - 확인: 연결 풀 4개에서 동시에 시작한 1,000건이 봇별·전체 상한을 지킴. Temporal 워커 프로세스를 SIGKILL로 죽이면 임대가 끝난 뒤 기다리던 실행이 자리를 받음. 상한, 회수, 갱신, 반납의 조건을 하나씩 빼면 테스트가 실패

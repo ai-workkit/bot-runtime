@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,7 +22,7 @@ func TestMain(m *testing.M) {
 		case "run":
 			os.Exit(fakeLauncher(os.Args[2:]))
 		case "fake-cli":
-			os.Exit(fakeCLI(os.Args[2], os.Args[3], os.Args[4:]))
+			os.Exit(fakeCLI(os.Args[2], os.Args[3], os.Args[4], os.Args[5], os.Args[6:]))
 		case "fake-sleep":
 			ignoreTERM()
 			time.Sleep(time.Minute)
@@ -36,6 +37,18 @@ type scenario struct {
 	Launcher string // 빈 문자열이면 bot-guard처럼, refuse면 거부, stuck이면 SIGTERM 무시, die면 명령을 두고 죽음
 	CLI      string // fakeCLI의 mode
 	Out      string // 결과를 적을 디렉터리
+	Stdout   string // print일 때 CLI가 쓸 글
+	Exit     int    // print일 때 CLI의 종료 코드
+	Domains  []string
+}
+
+// policy는 정책 파일의 글이다. 가짜의 동작은 활동이 읽지 않는 주석에 적는다.
+func (s scenario) policy() string {
+	data, err := json.Marshal(s)
+	check(err)
+	domains, err := json.Marshal(append([]string{"api.example.com"}, s.Domains...))
+	check(err)
+	return "# " + string(data) + "\nversion = 1\n[network]\ndomains = " + string(domains) + "\n"
 }
 
 // seen은 가짜 CLI가 받은 것이다.
@@ -75,7 +88,8 @@ func fakeLauncher(args []string) int {
 	data, err := os.ReadFile(args[1])
 	check(err)
 	var s scenario
-	check(json.Unmarshal(data, &s))
+	line, _, _ := bytes.Cut(bytes.TrimPrefix(data, []byte("# ")), []byte("\n"))
+	check(json.Unmarshal(line, &s))
 	if s.Launcher == "refuse" {
 		_, _ = fmt.Fprintln(os.Stderr, "bot-guard: warning: 경고\nbot-guard: refused: backend_probe: 샌드박스가 뜨지 않음")
 		return 125
@@ -87,7 +101,7 @@ func fakeLauncher(args []string) int {
 		sleeper(s.Out, "helper")
 	}
 	_, _ = fmt.Fprintln(os.Stderr, `bot-guard: run: {"v":1,"env":["PATH"],"domains":[]}`)
-	cmd := exec.Command(os.Args[0], append([]string{"fake-cli", s.CLI, s.Out}, args[3:]...)...)
+	cmd := exec.Command(os.Args[0], append([]string{"fake-cli", s.CLI, s.Out, s.Stdout, strconv.Itoa(s.Exit)}, args[3:]...)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	check(cmd.Start())
@@ -109,7 +123,7 @@ func fakeLauncher(args []string) int {
 	return cmd.ProcessState.ExitCode()
 }
 
-func fakeCLI(mode, out string, args []string) int {
+func fakeCLI(mode, out, stdout, exit string, args []string) int {
 	stdin, err := io.ReadAll(os.Stdin)
 	check(err)
 	dir, err := os.Getwd()
@@ -118,6 +132,11 @@ func fakeCLI(mode, out string, args []string) int {
 	check(err)
 	check(os.WriteFile(filepath.Join(out, "seen.json"), data, 0o600))
 	switch mode {
+	case "print":
+		fmt.Println(stdout)
+		code, err := strconv.Atoi(exit)
+		check(err)
+		return code
 	case "ok", "slow":
 		if mode == "slow" {
 			time.Sleep(3 * sampleInterval)

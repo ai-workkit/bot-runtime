@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"time"
 
@@ -110,8 +109,7 @@ func dailyLimits(botsDir string) func(botID string) (botdef.Budget, error) {
 
 // runWorkflowWorker는 interrupt를 받을 때까지 task.v1을 받는다.
 func runWorkflowWorker(ctx context.Context, c client.Client, s workflowSettings, interrupt <-chan any) error {
-	// 나머지 접속 정보는 pgx가 PGHOST 같은 libpq 환경 변수에서 읽는다.
-	dsn := "postgres://?password=" + url.QueryEscape(s.password)
+	dsn := databaseURL(s.password)
 	slots, err := budget.OpenSlots(ctx, dsn, declarative.Limits(s.botsDir))
 	if err != nil {
 		return err

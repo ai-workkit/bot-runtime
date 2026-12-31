@@ -15,6 +15,7 @@ import (
 	"github.com/ai-workkit/bot-record/otelrecord"
 
 	"github.com/ai-workkit/bot-runtime/botdef"
+	"github.com/ai-workkit/bot-runtime/budget"
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/worker/agent"
 )
@@ -40,13 +41,35 @@ func runTraced(ctx context.Context, getenv func(string) string, interrupt <-chan
 	return w.Run(interrupt)
 }
 
-// newAgentWorker는 agent 큐의 활동 워커를 만든다. bot-guard 런처나 정책 파일이 없으면 오류다.
-func newAgentWorker(c client.Client, tracer trace.Tracer, getenv func(string) string) (worker.Worker, error) {
+// runAgentWorker는 agent 큐의 활동 워커를 돌린다. 예산 DB에 닿지 못하면 작업을 받지 않는다.
+func runAgentWorker(ctx context.Context, c client.Client, getenv func(string) string, interrupt <-chan any) error {
 	config, err := agentConfig(getenv)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	config.Tracer = tracer
+	paths, err := require(getenv, databasePasswordFile, budgetFile)
+	if err != nil {
+		return err
+	}
+	password, passwordErr := readSecret(paths[0])
+	prices, pricesErr := budget.ReadConfig(paths[1])
+	if err := errors.Join(passwordErr, pricesErr); err != nil {
+		return err
+	}
+	daily, err := budget.OpenDaily(ctx, databaseURL(password), prices, dailyLimits(config.BotsDir))
+	if err != nil {
+		return err
+	}
+	defer daily.Close()
+	config.Daily = daily
+	return runTraced(ctx, getenv, interrupt, func(tracer trace.Tracer) (worker.Worker, error) {
+		config.Tracer = tracer
+		return newAgentWorker(c, config, getenv)
+	})
+}
+
+// newAgentWorker는 agent 큐의 활동 워커를 만든다. bot-guard 런처나 정책 파일이 없으면 오류다.
+func newAgentWorker(c client.Client, config agent.Config, getenv func(string) string) (worker.Worker, error) {
 	// 실행 하나가 메모리 상한까지 쓸 수 있어 여럿을 함께 돌리려면 호스트 메모리를 보고 정해야 한다
 	concurrency, err := positive(getenv, "AGENT_MAX_CONCURRENT", 1)
 	if err != nil {
@@ -65,7 +88,7 @@ func newAgentWorker(c client.Client, tracer trace.Tracer, getenv func(string) st
 	return w, nil
 }
 
-// agentConfig는 환경 변수에서 Tracer를 뺀 실행 설정을 읽는다.
+// agentConfig는 환경 변수에서 Tracer와 Daily를 뺀 실행 설정을 읽는다.
 func agentConfig(getenv func(string) string) (agent.Config, error) {
 	values, err := require(getenv, "BOTS_DIR", "AGENT_LAUNCHER", "AGENT_POLICY_DIR", "AGENT_WORK_DIR")
 	if err != nil {

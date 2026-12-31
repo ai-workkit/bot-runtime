@@ -68,7 +68,7 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 
 | `WORKER_TASK_QUEUE` | 워커 | 더 필요한 설정 |
 |---|---|---|
-| `agent` | [에이전트 워커](rt-agent.md#워커-설정) | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `AGENT_*` |
+| `agent` | [에이전트 워커](rt-agent.md#워커-설정) | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `AGENT_*`, `WORKER_DATABASE_PASSWORD_FILE`, `WORKER_BUDGET_FILE`, `PG*` |
 | `kind: handler`나 `declarative` 정의가 쓰는 큐(`core`, `domain-<owner>`) | 처리기와 선언형 워커 | 켜진 선언형 정의가 있으면 [선언형 워커 설정](rt-decl.md#워커-설정) |
 | 그 밖의 이름, 빈 값 | 시작하지 않음 | |
 
