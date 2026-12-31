@@ -72,7 +72,7 @@ type Daily interface {
 	Call(ctx context.Context, botID, runID string, c budget.Call, send func(ctx context.Context, maxOutput int64) (*budget.Usage, error)) error
 }
 
-// Config는 워커 하나의 설정이다. ToolProxy와 Resend 말고는 모두 필수다.
+// Config는 워커 하나의 설정이다. ToolProxy, Queries, Resend 말고는 모두 필수다.
 type Config struct {
 	BotsDir   string
 	Queue     string                  // 이 큐를 쓰는 정의만 읽는다
@@ -80,11 +80,13 @@ type Config struct {
 	ToolProxy string                  // guardproxy.New의 주소. 도구를 쓰는 정의가 있으면 필수
 	Slots     Slots
 	Daily     Daily
+	Queries   *Queries        // 온톨로지 저장된 질의를 쓰는 정의가 있으면 필수
 	Resend    []time.Duration // 일시 오류로 실패한 모델 요청을 다시 보내기 전에 기다릴 시간. 비면 다시 보내지 않는다
 }
 
 type bot struct {
 	version  string
+	queries  []string // settings.Tools 가운데 온톨로지 저장된 질의
 	settings eval.Settings
 	hash     string
 	client   model.Client
@@ -93,11 +95,12 @@ type bot struct {
 
 // Runner는 선언형 활동이다.
 type Runner struct {
-	bots   map[string]bot
-	tools  toolbox
-	slots  Slots
-	daily  Daily
-	resend []time.Duration
+	bots    map[string]bot
+	tools   toolbox
+	queries *Queries
+	slots   Slots
+	daily   Daily
+	resend  []time.Duration
 }
 
 // New는 켜진 kind: declarative 정의를 읽는다. 실행할 수 없는 정의가 하나라도 있으면 오류라서 워커가 작업을 받지 않는다.
@@ -114,7 +117,7 @@ func New(c Config) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Runner{bots: map[string]bot{}, slots: c.Slots, daily: c.Daily, resend: c.Resend}
+	r := &Runner{bots: map[string]bot{}, queries: c.Queries, slots: c.Slots, daily: c.Daily, resend: c.Resend}
 	var errs []error
 	if len(defs) > 0 && c.Daily == nil {
 		errs = append(errs, errors.New("declarative: 모델 호출의 예산을 셀 곳이 없음"))
@@ -139,7 +142,12 @@ func New(c Config) (*Runner, error) {
 		if b.version, err = botdef.Version(dir); err != nil {
 			return nil, err
 		}
-		if len(def.Tools) > 0 && r.tools == nil {
+		for _, name := range def.Tools {
+			if reg.Tools[name].OntologyQuery != "" {
+				b.queries = append(b.queries, name)
+			}
+		}
+		if len(def.Tools) > len(b.queries) && r.tools == nil {
 			if r.tools, err = guardproxy.New(c.ToolProxy); err != nil {
 				return nil, err
 			}
@@ -184,8 +192,15 @@ func runnable(def *botdef.Definition, reg *registry.Registry, c Config) error {
 		return errors.New("actions를 제안하는 선언형 정의는 아직 실행할 수 없음")
 	}
 	for _, name := range def.Tools {
-		if reg.Tools[name].BotGuardPath == "" {
+		query := reg.Tools[name].OntologyQuery
+		if query == "" {
+			continue
+		}
+		if c.Queries == nil {
 			return fmt.Errorf("도구 %s가 부르는 온톨로지 질의는 아직 실행할 수 없음", name)
+		}
+		if err := c.Queries.Proxy.Check(name, query); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -308,23 +323,34 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot) (Result, error) {
 }
 
 // answer는 작업을 검사하고 대화를 돌려 output.v1을 만든다.
-func (r *Runner) answer(ctx context.Context, t task.Task, b bot, c *conversation) (task.Output, error) {
+func (r *Runner) answer(ctx context.Context, t task.Task, b bot, c *conversation) (out task.Output, err error) {
 	// botdef.Lint도 정의의 같은 조합을 거부한다. 작업의 값과 실제로 부를 제공자로 모델 앞에서 한 번 더 본다.
 	if t.DataScope != "internal" && b.external {
 		return task.Output{}, fail(ErrTypeDataScope, "data_scope가 %s인 작업을 외부 모델 제공자 %s로 보낼 수 없음", t.DataScope, b.settings.Provider)
 	}
-	var err error
 	if c.event, err = firstMessage(t); err != nil {
 		return task.Output{}, fail(ErrTypeTask, "%v", err)
 	}
 	if err := ctx.Err(); err != nil { // deadline이 지난 작업
 		return task.Output{}, err
 	}
+	if len(b.queries) > 0 {
+		run, stop, err := r.queries.start(ctx, t, b.queries)
+		if err != nil {
+			return task.Output{}, err
+		}
+		defer func() {
+			if stopErr := stop(); stopErr != nil { // 토큰 파일이 남았을 수 있다. 답은 이미 나왔으므로 버리지 않는다
+				activity.GetLogger(ctx).Error("질의 프록시의 디렉터리를 지우지 못함", "task_id", t.TaskID, "error", stopErr)
+			}
+		}()
+		c.tools = routed{b.queries, run, r.tools}
+	}
 	text, err := c.run(ctx)
 	if err != nil {
 		return task.Output{}, err
 	}
-	out, err := t.NewOutput(task.Result{
+	out, err = t.NewOutput(task.Result{
 		Body: text, ReadOrigins: c.origins, EvidenceRefs: c.read.refs, EvidenceComplete: !c.read.unknown,
 	})
 	if err != nil { // 위반한 값에 답의 일부가 들어갈 수 있어 err를 붙이지 않는다

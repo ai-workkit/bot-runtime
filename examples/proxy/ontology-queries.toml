@@ -1,0 +1,59 @@
+# 온톨로지 저장된 질의를 부르는 bot-guard 프록시 설정의 예시. 형식은 bot-guard README 「도구 프록시」.
+# 선언형 워커가 실행마다 이 파일에서 봇 정의의 도구만 남기고 token_file을 채운 사본으로 프록시를 띄운다.
+# 인자의 이름과 범위는 ontology의 queries/<질의>.yaml과 같아야 한다. limits의 값은 측정값이 아니다.
+version = 1
+
+[limits]
+body_bytes = 131072
+calls_per_minute = 60
+
+[upstreams.ontology]
+base_url = "https://ontology.example.com"
+accept = "application/json"
+
+[[tools]]
+name = "slow_endpoints"
+description = "최근 14일에 p50이 300ms 이상이던 시간이 min_hours 이상인 엔드포인트. 많은 순서"
+upstream = "ontology"
+path = "/v1/queries/slow-endpoints?min_hours={min_hours}"
+
+[tools.args.min_hours]
+kind = "integer"
+min = 1
+max = 336
+
+[[tools]]
+name = "board_team"
+description = "팀 하나의 이름과 slug. team은 팀의 slug"
+upstream = "ontology"
+path = "/v1/queries/board-team?team={team}"
+
+[tools.args.team]
+kind = "segment"
+
+[[tools]]
+name = "board_issues"
+description = "팀이 소유한 GitHub 저장소의 끝나지 않은 이슈. team은 팀의 slug"
+upstream = "ontology"
+path = "/v1/queries/board-issues?team={team}"
+
+[tools.args.team]
+kind = "segment"
+
+[[tools]]
+name = "board_issue_prs"
+description = "이슈 하나를 해결하는 PR. issue는 객체 id에서 앞의 issue와 쌍점을 뺀 GitHub node ID"
+upstream = "ontology"
+path = "/v1/queries/board-issue-prs?issue={issue}"
+
+[tools.args.issue]
+kind = "segment"
+
+[[tools]]
+name = "board_issue_checks"
+description = "이슈 하나를 해결하는 열린 PR의 모든 커밋에서 돈 점검. issue는 객체 id에서 앞의 issue와 쌍점을 뺀 GitHub node ID"
+upstream = "ontology"
+path = "/v1/queries/board-issue-checks?issue={issue}"
+
+[tools.args.issue]
+kind = "segment"

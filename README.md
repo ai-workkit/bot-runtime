@@ -50,6 +50,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `schema/` | `bot.v1`, `event.v1`, `task.v1`, `output.v1`, `wltoken.v1` JSON Schema | 있음 |
 | `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef lint`(스키마·의미 검사, 등록부 대조), `botdef version`, 버전으로 커밋을 찾는 `botdef locate` 있음 |
 | `examples/bots/` | 정의 예시 3개(선언형, 처리기형, 에이전트형) | 있음 |
+| `examples/proxy/` | 온톨로지 저장된 질의를 부르는 bot-guard 프록시의 설정 예시 | 있음 |
 | `registry/` | 도구 등록부(`tools.yaml`), 액션 등록부(`actions.json`)와 생성기(`genactions`) | 있음 |
 | `gateway/`, `cmd/gateway/` | 웹훅 서명 검증과 출처별 수신([GitHub](docs/design/tasks/rt-github.md), [Jira](docs/design/tasks/rt-jira.md)), Slack Socket Mode 수신([계약](docs/design/tasks/rt-slack-socket.md))과 버튼 전달([계약](docs/design/tasks/rt-slack-interact.md)), 수신 span과 일일 집계([계약](docs/design/tasks/rt-gw-record.md)) | 있음 |
 | `tools/replay/` | GitHub 전송 기록에서 받아 둔 delivery를 관문으로 재생 | 있음 |
@@ -70,7 +71,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)) | 있음 |
 | `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하고 정의의 도구를 `bot-guard mcp`로 연결하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음 |
 | `model/` | 모델 제공자 인터페이스와 Anthropic 구현([계약](docs/design/tasks/rt-decl.md#모델-제공자)) | 있음 |
-| `worker/declarative/` | 선언형 정의의 모델 호출과 도구 루프를 실행하는 활동, bot-guard 도구 프록시 클라이언트([계약](docs/design/tasks/rt-decl.md)) | 있음. 온톨로지 질의 도구는 계획 |
+| `worker/declarative/` | 선언형 정의의 모델 호출과 도구 루프를 실행하는 활동, bot-guard 도구 프록시 클라이언트([계약](docs/design/tasks/rt-decl.md)) | 있음. 온톨로지 질의는 토큰을 주는 곳이 없어 아직 켜지 못함 |
 | `workflow/` | [task.v1 워크플로](docs/design/tasks/rt-task-workflow.md), 히스토리가 길어진 실행을 신호와 상태를 잃지 않고 새 실행으로 넘기기([계약](docs/design/tasks/rt-can.md)) | 있음. 제안을 내고 승인 카드를 올림. 승인 대기는 계획 |
 | `runrecord/`, `cmd/reconcile-expect/` | 실행마다 `record.Run` 기록, 정의 목록에서 대사 기대 목록 만들기와 하루치 대사([계약](docs/design/tasks/rt-record.md)) | 있음. 대사를 하루 한 번 돌리는 프로세스는 계획 |
 | `tests/e2e/`, `.github/workflows/probe-image.yml` | 이벤트에서 실행 기록까지의 통합 테스트, 배포한 스택에 예제 이벤트 1건을 보내는 [확인 이미지](docs/design/tasks/rt-record.md#스모크-확인-이미지) | 있음. bot-deploy 스모크 연결은 계획 |
@@ -560,7 +561,8 @@ make itest
 - 확인: macOS에서 bot-guard 1ef5fa5의 프록시를 유닉스 소켓과 `127.0.0.1`로 띄워 도구 목록, 정상·잘린 본문, 거부를 받음. 상류는 가짜 서버. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 확인: 선언형 활동이 모델 요청마다 하루·실행당 상한을 예약하고 사용량으로 정산함. 하루 비용 상한에 닿은 봇의 다음 요청은 모델에 닿지 않음. 실제 Postgres와 Temporal, 가짜 모델에서 실행. 예약, 다시 보낼 때의 새 예약, 처리되지 않은 요청만 0으로 하는 정산, SDK 재시도 끄기를 하나씩 빼면 테스트가 실패
 - 못 함: 실제 모델 호출. 추론 블록 되돌려 보내기, 캐시, 거절의 실제 응답은 SDK에 넣은 가짜 스트림으로만 봄
-- 못 함: 온톨로지 저장된 질의 도구
+- 확인: 정의에 적은 온톨로지 질의만 가짜 온톨로지에 닿고, 토큰이 모델 요청, 결과와 오류, 로그, 프록시의 인자와 환경 변수에 없으며, 실행이 끝나면 토큰 파일과 프록시가 없어짐. 가짜 온톨로지는 실제 검증기로 토큰을 봄. 도구 거르기, 빈 환경 변수, 지우기를 하나씩 빼면 테스트가 실패. macOS에서 bot-guard 721d0b8의 프록시로도 같은 테스트를 한 번 실행했고(`BOT_GUARD=<실행 파일의 절대 경로>`) CI는 가짜 프록시를 씀
+- 못 함: 운영 워커에서 온톨로지 질의 실행. 토큰을 워커에 주는 곳이 없어 질의를 쓰는 정의로는 선언형과 에이전트 워커가 시작하지 않음. 실제 온톨로지 API의 응답도 확인하지 못함
 - 확인: 처리기와 에이전트 워커 프로세스가 빌드 id를 가진 배포 버전으로 폴링하고, 현재 버전으로 정한 뒤 활동을 실행하고, 큐 대기 시간을 `/metrics`에 냄. 버전 설정과 지표 연결을 하나씩 빼면 테스트가 실패
 - 못 함: `record` 큐 워커의 버전 고정. 큐마다 나눈 배포와 현재 버전 바꾸기, 운영 Prometheus의 워커 지표 수집
 - 확인: 실제 Temporal 개발 서버에서 디스패처와 게시기의 `/metrics`에 SDK 지표가 나오고, 멈추라는 신호를 받아도 하던 활동의 결과를 보냄. 에이전트와 선언형 활동의 취소 대기, 두 워커의 종료 대기 시간을 하나씩 빼면 테스트가 실패

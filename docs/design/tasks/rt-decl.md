@@ -8,7 +8,7 @@
 
 | 항목 | 맡는 이슈 |
 |---|---|
-| 온톨로지 저장된 질의를 부르는 도구 | 아래 「남은 것」 |
+| 온톨로지 질의의 토큰을 워커에 주는 일 | 아래 「남은 것」 |
 | `task.v1`을 받아 `kind`에 맞는 활동을 부르는 워크플로 | [task.v1 워크플로](rt-task-workflow.md) |
 | `body_ref`로 넘긴 본문 읽기 | #20 |
 | 출력 게시 | #28 |
@@ -103,6 +103,18 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 | `bad_args`, `upstream_*`, `response_withheld`, `request_too_large`, 끝까지 풀리지 않은 `busy`·`rate_limited` | 실패 종류를 도구 결과로 돌려줌 |
 | `unknown_tool`, `token_unavailable`, 그 밖의 거부, 연결 실패 | 실행 실패. 프록시 설정이 정의와 어긋난 경우 |
 
+## 온톨로지 저장된 질의
+
+- 등록부의 `ontology_query` 도구. 질의의 정의와 응답은 ontology의 [저장된 질의](https://github.com/ai-workkit/ontology/blob/main/docs/design/stored-queries.md)
+- [워크로드 토큰](rt-wltoken.md#샌드박스와-토큰)이 실행마다 달라 bot-guard 프록시를 실행마다 하나 띄움. 나머지 도구는 `WORKER_TOOL_PROXY`의 프록시를 그대로 씀
+- 워커가 실행별 디렉터리(0700)에 토큰 파일(0600), 설정, 유닉스 소켓을 만들고 실행이 끝나면 프록시를 끝낸 뒤 지움
+- 설정은 [`examples/proxy/ontology-queries.toml`](../../../examples/proxy/ontology-queries.toml) 형식의 파일에서 정의에 적은 질의만 남기고 `token_file`을 채운 것. 정의에 없는 질의는 프록시가 `unknown_tool`로 거부하고, 온톨로지도 토큰의 `queries`로 다시 거부함
+- 상류는 하나만 받음. 둘이면 토큰이 온톨로지가 아닌 곳으로 나갈 수 있음
+- 프록시에 환경 변수를 넘기지 않고, 인자에는 설정 파일과 소켓의 경로만 있음. 프록시의 출력은 첫 줄의 거부 코드만 오류에 옮김
+- 토큰을 받지 못하거나 프록시가 뜨지 않으면 모델을 부르지 않고 `declarative_tool`로 실패. 다시 시도함
+- 결과의 `objects[].id`가 모두 [근거](rt-publish.md#근거를-빠뜨린-답)가 됨. 형식이 다르거나, 잘렸거나, 실행 전체에서 100개를 넘으면 모르는 것으로 봄
+- `Config.Queries`가 없으면 질의 도구를 쓰는 정의로 시작하지 않음. 토큰을 주는 곳이 아직 없어 `cmd/worker`는 이 값을 채우지 않음
+
 ## 모델 제공자
 
 - `model.Client`를 구현하고 `cmd/worker`와 `cmd/boteval`에 등록함. 지금은 `anthropic` 하나
@@ -151,7 +163,7 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 
 - 위의 필수 값이 없거나 `api.anthropic.com`이 허용 목록에 없음
 - 정의의 제공자에 호출 구현이 없음, `reasoning_effort`가 없음
-- `actions`가 있거나 온톨로지 질의 도구를 쓰는 선언형 정의. 빼고 실행하면 제안이나 자료가 없는 답이 정상 결과로 게시됨
+- `actions`가 있거나 온톨로지 질의 도구를 쓰는 선언형 정의(`Config.Queries`가 없을 때). 빼고 실행하면 제안이나 자료가 없는 답이 정상 결과로 게시됨
 
 ## 평가
 
@@ -178,6 +190,11 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 | 잘린 답·거절 거부, 토큰을 쓴 뒤 재시도 금지, 오류에 본문 없음 | `TestRun_Failures` |
 | 부른 도구의 출처 표시 | `TestRun_EventToOutput` |
 | 도구 결과의 객체를 근거로 모음 | `TestRun_CollectsEvidence`, `TestRun_EvidenceStaysUnknown`, `TestEvidence_UnlistedTool` |
+| 정의에 적은 질의만 나감 | `TestRun_StoredQueries`, `TestLauncher_OnlyGivenTools` |
+| 토큰이 모델 요청, 결과와 오류, 로그, 프록시의 인자와 환경 변수에 없음. 끝나면 프록시와 디렉터리가 없음 | `TestRun_StoredQueries`, `TestLauncher_OnlyGivenTools` |
+| 질의를 쓸 수 없으면 모델을 부르지 않음 | `TestRun_StoredQueriesUnavailable` |
+| 질의 설정이 등록부와 다르거나 상류가 둘이면 시작하지 않음 | `TestNew_RejectsQueryConfig`, `TestStoredQueries_Registered` |
+| 질의 결과의 객체를 근거로 모음 | `TestEvidence_Queries` |
 | 재생할 때 모델을 부르지 않음, 자리 반납 | `TestExecute_EventToOutputAndReplay`(통합) |
 | 패닉을 다시 시도하지 않음 | `TestExecute_PanicIsNotRetried`(통합) |
 | 프록시 주소 제한, 재시도, 오류 구분 | `guardproxy`의 `TestNew_Address`, `TestCall_Replies` |
@@ -186,7 +203,9 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 
 ## 남은 것
 
-- 온톨로지 저장된 질의. 온톨로지 API와 실행별 토큰을 만드는 활동(#29)이 필요함. 등록부에 질의 도구가 아직 없음
+- 온톨로지 질의의 토큰을 워커에 주는 일. 서명 키는 디스패처에만 있고 발급 활동이 없음. [토큰 계약](rt-wltoken.md#서명-키는-디스패처에만)의 활동은 결과인 토큰이 (암호화된) Temporal 이력에 남아, 이력에 남기지 않는 방법으로 할지 먼저 정해야 함. 정한 뒤 `Config.Queries.Token`과 워커의 설정(bot-guard 실행 파일, 질의 설정, 디렉터리)을 연결함
+- 워커가 `SIGKILL`로 죽으면 실행별 디렉터리의 토큰 파일과 프록시가 남음. 토큰은 실행 시간 상한에 만료됨. 디렉터리는 tmpfs에 두고 워커와 같은 컨테이너에서 띄워야 함께 없어짐
+- 온톨로지 질의의 인자 범위는 ontology의 정의를 손으로 옮긴 값. 정의가 바뀌어도 CI가 알려 주지 않음
 - 실제 모델 호출. 테스트는 고정 응답만 씀
 - 워커가 죽어 다시 시도된 실행은 처음부터 다시 돌아 토큰을 또 씀. 죽기 전에 보낸 요청은 예산에는 남고(정산 전이면 예약한 만큼) 실행 기록의 사용량에는 남지 않음
 - 빈 답은 `output.v1` 규칙대로 정상 결과이고 게시되지 않음. 모델이 할 말을 빠뜨린 것과 구분하지 못함

@@ -9,3 +9,19 @@ read_issue:
 read_pull_request:
   read_only: true
   bot_guard_path: /repos/{repo}/pulls/{number}
+# 온톨로지 저장된 질의. 정의와 돌려주는 속성은 ontology의 queries/, 프록시 설정은 examples/proxy/ontology-queries.toml
+slow_endpoints:
+  read_only: true
+  ontology_query: slow-endpoints
+board_team:
+  read_only: true
+  ontology_query: board-team
+board_issues:
+  read_only: true
+  ontology_query: board-issues
+board_issue_prs:
+  read_only: true
+  ontology_query: board-issue-prs
+board_issue_checks:
+  read_only: true
+  ontology_query: board-issue-checks

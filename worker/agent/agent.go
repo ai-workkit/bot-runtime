@@ -26,6 +26,7 @@ import (
 	"github.com/ai-workkit/bot-record/record"
 	"github.com/ai-workkit/bot-runtime/botdef"
 	"github.com/ai-workkit/bot-runtime/budget"
+	"github.com/ai-workkit/bot-runtime/registry"
 	"github.com/ai-workkit/bot-runtime/task"
 	"github.com/ai-workkit/bot-runtime/worker/declarative/guardproxy"
 )
@@ -162,10 +163,19 @@ func loadBots(dir, policyDir, launcher string) (map[string]bot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("agent: %w", err)
 	}
+	reg, err := registry.Load()
+	if err != nil {
+		return nil, err
+	}
 	bots := map[string]bot{}
 	for _, def := range defs {
 		if def.Kind != "agent" || !def.Enabled {
 			continue
+		}
+		for _, name := range def.Tools {
+			if reg.Tools[name].OntologyQuery != "" { // 토큰이 실행마다 다른데 배포가 띄운 프록시는 토큰 하나를 함께 쓴다
+				return nil, fmt.Errorf("agent: 정의 %s의 도구 %s가 부르는 온톨로지 질의는 아직 실행할 수 없음", def.ID, name)
+			}
 		}
 		version, err := botdef.Version(filepath.Join(dir, def.ID))
 		if err != nil {
