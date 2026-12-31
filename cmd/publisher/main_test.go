@@ -147,6 +147,13 @@ func TestOntology(t *testing.T) {
 		if (rooms != nil) != c.rooms || (err == nil) != c.ok {
 			t.Errorf("%s: %v %v", name, rooms, err)
 		}
+		if !c.ok {
+			continue
+		}
+		// 같은 설정으로 제안의 상태를 읽는다
+		if d, err := decisions(getenv(map[string]string{ontologyURL: c.url, ontologyKeyFile: c.key, ontologyCAFile: c.ca})); (d != nil) != c.rooms || err != nil {
+			t.Errorf("%s: 제안의 상태 %v %v", name, d, err)
+		}
 	}
 }
 

@@ -25,11 +25,15 @@ import (
 	"go.temporal.io/api/enums/v1"
 	historypb "go.temporal.io/api/history/v1"
 	"go.temporal.io/api/serviceerror"
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/ai-workkit/bot-approval/reqauth"
+	"github.com/ai-workkit/bot-record/record"
 
 	"github.com/ai-workkit/bot-runtime/botdef"
 	"github.com/ai-workkit/bot-runtime/budget"
@@ -37,9 +41,12 @@ import (
 	"github.com/ai-workkit/bot-runtime/event"
 	"github.com/ai-workkit/bot-runtime/handler"
 	"github.com/ai-workkit/bot-runtime/inbox"
+	"github.com/ai-workkit/bot-runtime/internal/signedhttp"
 	"github.com/ai-workkit/bot-runtime/internal/testenv"
+	"github.com/ai-workkit/bot-runtime/propose"
 	"github.com/ai-workkit/bot-runtime/publish"
 	"github.com/ai-workkit/bot-runtime/runrecord"
+	"github.com/ai-workkit/bot-runtime/schedule"
 	"github.com/ai-workkit/bot-runtime/task"
 )
 
@@ -59,6 +66,9 @@ func (b behavior) Handle(ctx context.Context, t task.Task) (task.Output, []handl
 		return task.Output{}, nil, ctx.Err()
 	}
 	out, err := t.NewOutput(task.Result{Body: "바뀐 파일 3개"})
+	if strings.HasPrefix(t.EventRef.DedupeKey, "propose") {
+		return out, []handler.ProposedAction{{Action: "create_issue", Params: map[string]any{}, Reason: "이유", EvidenceRefs: []string{}}}, err
+	}
 	return out, nil, err
 }
 
@@ -99,6 +109,31 @@ func (g *fakeGitHub) posted() []string {
 	return append([]string(nil), g.comments...)
 }
 
+// fakeOntology는 제안 p-1의 상태를 답한다. answers를 차례로 주고 마지막은 되풀이한다.
+type fakeOntology struct {
+	mu      sync.Mutex
+	answers []string
+	asked   int
+}
+
+func (o *fakeOntology) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet || r.URL.Path != "/v1/proposals/p-1/status" {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	answer := o.answers[min(o.asked, len(o.answers)-1)]
+	o.asked++
+	_, _ = io.WriteString(w, `{"proposal_id":"p-1",`+answer+`}`)
+}
+
+func (o *fakeOntology) count() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.asked
+}
+
 // toServer는 운영 코드의 주소를 바꾸지 않고 요청을 가짜 서버로 보낸다.
 type toServer struct{ url *url.URL }
 
@@ -114,6 +149,8 @@ type system struct {
 	temporal client.Client
 	inbox    *inbox.Store
 	github   *fakeGitHub
+	ontology *fakeOntology
+	blocks   *dispatch.Blocks
 	records  *tracetest.InMemoryExporter
 	handler  behavior
 }
@@ -194,6 +231,7 @@ func newSystem(t *testing.T, dailyRuns string) *system {
 		t.Fatal(err)
 	}
 	t.Cleanup(blocks.Close)
+	s.blocks = blocks
 	once, err := publish.OpenOnce(ctx, s.db)
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +244,7 @@ func newSystem(t *testing.T, dailyRuns string) *system {
 		t.Fatal(err)
 	}
 	publisher := &publish.Publisher{
-		Index: defs.Index(), Inbox: s.inbox, Once: once, Allow: blocks.CheckApproval,
+		Index: defs.Index(), Inbox: s.inbox, Once: once, Allow: blocks.CheckApproval, Blocked: blocks.StartBlocked,
 		GitHub: publish.NewGitHub(func() (string, error) { return "test-token", nil }, &http.Client{Transport: toServer{address}}),
 	}
 
@@ -215,6 +253,19 @@ func newSystem(t *testing.T, dailyRuns string) *system {
 		t.Fatal(err)
 	}
 	runner, err := handler.New(bots, map[string]handler.Handler{"pr-size": s.handler})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s.ontology = &fakeOntology{answers: []string{`"status":"pending","expires_at":1`, `"status":"approved","expires_at":1`,
+		`"status":"executed","expires_at":1,"execution":{"result":"succeeded"}`}}
+	decided := httptest.NewServer(s.ontology)
+	t.Cleanup(decided.Close)
+	key, err := reqauth.ParseKey(strings.Repeat("0b", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	publisher.Decisions, err = publish.NewDecisions(signedhttp.Config{URL: decided.URL, Key: key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,6 +286,13 @@ func newSystem(t *testing.T, dailyRuns string) *system {
 	start(botQueue, worker.Options{DisableWorkflowWorker: true}, func(w worker.Worker) { runner.Register(w) })
 	start(runrecord.TaskQueue, worker.Options{DisableWorkflowWorker: true}, func(w worker.Worker) { recorder.Register(w) })
 	start(publish.TaskQueue, worker.Options{DisableWorkflowWorker: true}, func(w worker.Worker) { publisher.Register(w) })
+
+	// 온톨로지가 바로 승인한 제안이다. 카드가 없어 게시기의 승인 방이 필요하지 않다
+	start(schedule.TaskQueue, worker.Options{DisableWorkflowWorker: true}, func(w worker.Worker) {
+		w.RegisterActivityWithOptions(func(context.Context, handler.ProposedAction) (propose.Receipt, error) {
+			return propose.Receipt{ProposalID: "p-1", Status: propose.StatusApproved, ExpiresAt: time.Now().Add(time.Hour).UTC()}, nil
+		}, activity.RegisterOptions{Name: propose.Activity})
+	})
 
 	dispatching, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
@@ -357,6 +415,28 @@ func (s *system) failRun(t *testing.T) string {
 	return id
 }
 
+func (s *system) propose(t *testing.T) string {
+	t.Helper()
+	id := s.put(t, "propose-1")
+	if err := s.wait(t, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.record(t, id); got[record.ProposalID] != "p-1" || got[record.ApprovalStatus] != "approved" || got[runrecord.PublishedRef] != "900" {
+		t.Errorf("기록 %v", got)
+	}
+	// 다시 읽는 횟수는 이력에 남지 않는다
+	scheduled := 0
+	for _, e := range history(t, s.temporal, id).Events {
+		if e.GetActivityTaskScheduledEventAttributes().GetActivityType().GetName() == publish.DecisionActivity {
+			scheduled++
+		}
+	}
+	if n := s.ontology.count(); n != 3 || scheduled != 1 {
+		t.Errorf("상태를 %d번 읽고 이력에 %d번 남음", n, scheduled)
+	}
+	return id
+}
+
 // 취소는 heartbeat의 응답으로 오므로 10초쯤 걸린다.
 func (s *system) cancelRun(t *testing.T) string {
 	t.Helper()
@@ -394,6 +474,9 @@ func (s *system) cancelWhilePublishing(t *testing.T) string {
 	if err := s.wait(t, id); err != nil {
 		t.Errorf("올라간 실행의 오류 %v", err)
 	}
+	s.github.mu.Lock()
+	s.github.hold = nil // 뒤의 게시가 held에 막히지 않게 한다
+	s.github.mu.Unlock()
 	if n := len(s.github.posted()); n != before+1 {
 		t.Errorf("게시 %d건, 기대값 %d", n, before+1)
 	}
@@ -457,7 +540,7 @@ func TestTask_CancelWhilePublishing(t *testing.T) {
 func TestTask_RecordsHistory(t *testing.T) {
 	s := newSystem(t, "200")
 	for name, run := range map[string]func(*testing.T) string{
-		histories[0]: s.succeed, histories[1]: s.failRun, histories[2]: s.cancelRun, histories[3]: s.cancelWhilePublishing,
+		histories[0]: s.succeed, histories[1]: s.failRun, histories[2]: s.cancelRun, histories[3]: s.cancelWhilePublishing, histories[4]: s.propose,
 	} {
 		t.Run(name, func(t *testing.T) {
 			id := run(t)
@@ -496,6 +579,39 @@ func save(t *testing.T, path string, h *historypb.History) {
 	}
 	if err := os.WriteFile(path, out.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// 결정을 기다리는 실행은 운영자의 취소를 바로, 봇의 차단을 다음에 읽을 때 듣는다.
+func TestTask_StopsWaiting(t *testing.T) {
+	for kind, stop := range map[string]func(s *system) error{
+		"canceled": func(s *system) error {
+			_, err := s.blocks.Cancel(t.Context(), s.temporal, "pr-size", "운영자", "멈춤")
+			return err
+		},
+		budget.Blocked: func(s *system) error {
+			return s.blocks.Block(t.Context(), "pr-size", dispatch.ScopeStart, "운영자", "멈춤")
+		},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			s := newSystem(t, "200")
+			s.ontology.answers = []string{`"status":"pending","expires_at":1`}
+			id := s.put(t, "propose-stop")
+			for end := time.Now().Add(time.Minute); s.ontology.count() == 0; time.Sleep(100 * time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatal("상태를 읽지 않음")
+				}
+			}
+			if err := stop(s); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.wait(t, id); err == nil {
+				t.Error("성공으로 끝남")
+			}
+			if got := s.record(t, id); got[runrecord.ErrorType] != kind || got[record.ProposalID] != "p-1" || got[record.ApprovalStatus] != "approved" {
+				t.Errorf("기록 %v", got)
+			}
+		})
 	}
 }
 

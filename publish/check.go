@@ -45,6 +45,7 @@ const (
 	OutputActivity   = "publish.output"
 	ApprovedActivity = "publish.approved"
 	CardActivity     = "publish.card"
+	DecisionActivity = "publish.decision"
 )
 
 // 활동이 돌려주는 ApplicationError의 종류. ErrTypeNotSent와 ErrTypeUnavailable은 다시 시도하고,
@@ -98,6 +99,8 @@ type Publisher struct {
 	Verifier *signature.Verifier
 	// Allow는 (*dispatch.Blocks).CheckApproval이다.
 	Allow func(ctx context.Context, botID string, approvers []string) error
+	// Blocked는 (*dispatch.Blocks).StartBlocked다.
+	Blocked func(ctx context.Context, botID string) bool
 	// ApprovalRoom은 승인 카드를 올리는 방이다. 비면 카드를 올리지 못한다.
 	ApprovalRoom string
 	// NoticeRoom은 예산 알림을 올리는 방이다. 비면 알림을 올리지 못한다.
@@ -106,6 +109,8 @@ type Publisher struct {
 	Rooms *Rooms
 	// Executions는 승인된 리뷰의 id를 온톨로지에 남긴다. nil이면 실행 기록에만 남는다.
 	Executions *Executions
+	// Decisions는 제안이 끝났는지 온톨로지에서 읽는다. nil이면 제안을 낸 실행이 실패한다.
+	Decisions *Decisions
 
 	now func() time.Time // nil이면 time.Now
 }
@@ -135,6 +140,9 @@ func (p *Publisher) Register(w worker.ActivityRegistry) {
 		ref, err := p.PublishCard(ctx, c)
 		return finish(ref, runrecord.Partial{}, err)
 	}, activity.RegisterOptions{Name: CardActivity})
+	w.RegisterActivityWithOptions(func(ctx context.Context, w Waiting) (Decision, error) {
+		return p.decide(ctx, w)
+	}, activity.RegisterOptions{Name: DecisionActivity})
 }
 
 // Options는 워크플로가 게시 활동을 부를 때 쓰는 설정이다.

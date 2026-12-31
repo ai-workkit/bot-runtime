@@ -10,7 +10,7 @@
 | 항목 | 맡는 이슈 |
 |---|---|
 | `publish.output`을 부르는 워크플로 | [task.v1 워크플로](rt-task-workflow.md) |
-| 승인 결과를 받아 `publish.approved`를 부르는 일 | #29 |
+| 승인된 뒤 `publish.approved`를 부르는 일 | #29의 남은 부분 |
 | 기록을 내보내는 일 | [실행 기록](rt-record.md)(#30). 게시기는 리뷰의 id를 넘김 |
 | `dismiss_review_comment`(되돌리기) | 아래 「남은 것」 |
 | 배포 차트 | bot-deploy |
@@ -25,6 +25,7 @@
 | `publish.output` | `task.Task`, `task.Output` | 필요 없음 | 작업을 부른 Slack 방·스레드(근거에 따라 [요청자의 개인 메시지](#방의-공개-범위)), GitHub 이슈·PR의 댓글 |
 | `publish.approved` | `publish.Approved` | v2 봉투가 있어야 함 | PR 리뷰 하나(`post_review_comment`) |
 | `publish.card` | `publish.ApprovalCard` | 필요 없음 | 설정한 승인 방의 승인 카드 하나([아래](#승인-카드)) |
+| `publish.decision` | `publish.Waiting` | 필요 없음 | 없음. 온톨로지에서 [제안의 상태](rt-task-workflow.md#결정을-기다림)를 읽음 |
 
 ```go
 ctx = workflow.WithActivityOptions(ctx, publish.Options())
@@ -246,6 +247,17 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | `publish_unrecorded` | 리뷰를 올렸지만 온톨로지에 결과를 남기지 못함. 문구에 리뷰 id가 있음 | 연결 실패, 5xx, 429만 함 |
 | `publish_unavailable` | 게시 전의 DB나 GitHub 읽기 실패 | 함 |
 
+`publish.decision`의 종류
+
+| 종류 | 뜻 | 재시도 |
+|---|---|---|
+| `decision_pending` | 제안이 아직 끝나지 않음 | 함 |
+| `decision_unavailable` | 응답 없음, 5xx, 429, 408 | 함 |
+| `decision_refused` | 그 밖의 4xx와 리다이렉트. 404는 온톨로지가 모르는 제안 | 안 함 |
+| `decision_answer` | 모르는 상태이거나 다른 제안의 답 | 안 함 |
+| `decision_unconfigured` | 게시기에 온톨로지 설정이 없음 | 안 함 |
+| `bot_blocked` | 기다리는 동안 봇이 차단됨 | 안 함 |
+
 - 속도 제한은 429, 403(`Retry-After`, 남은 수 0, secondary rate limit), Slack의 `ratelimited`. 서비스가 알려 준 시간 뒤에 다시 시도함. 알려 주지 않으면 재시도 정책의 간격
 - 최대 6회 시도, 한 번에 3분까지
 
@@ -273,7 +285,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | `budget_notice` | `SELECT`, `UPDATE (sent_at)` |
 | `button_reply` | `SELECT`, `DELETE` |
 | Slack 봇 토큰 | `chat:write`. `chat`, `notify` 앱은 방의 구성원과 개인 메시지에 `channels:read`, `groups:read`, `users:read`, `im:write`도 |
-| 온톨로지 | 호출자 `bot-runtime`의 키. `POST /v1/authz/room-check`만 부름 |
+| 온톨로지 | 호출자 `bot-runtime`의 키. `POST /v1/authz/room-check`와 `GET /v1/proposals/{id}/status`를 부름 |
 | GitHub 토큰 | 이슈와 PR의 쓰기 |
 
 ## 안전장치별 테스트
@@ -308,7 +320,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 
 ## 남은 것
 
-- `publish.approved`를 부르는 흐름(#29). 승인 결과와 승인 문서를 워크플로에 보내는 쪽의 계약이 없음
+- `publish.approved`를 부르는 흐름(#29)
 - 도구를 쓰는 에이전트와 처리기의 답을 방에 올리는 일. 에이전트는 bot-guard 프록시가 부른 도구와 객체를 워커에 알려 줘야 하고, 처리기는 런타임이 주는 도구 클라이언트가 있어야 함
 - 등록부의 도구를 거치지 않고 읽은 글. 샌드박스 정책이 열어 준 파일과 도메인, 처리기가 자기 클라이언트로 읽고 출처를 적지 않은 글은 게시기가 알지 못함
 - 카드에 적힌 요청자가 접수한 값과 같은지 확인하는 일. 제안을 읽는 온톨로지 API는 승인 게이트만 부를 수 있음

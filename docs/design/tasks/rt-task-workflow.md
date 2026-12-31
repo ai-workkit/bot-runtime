@@ -14,7 +14,7 @@
 
 | 항목 | 맡는 이슈 |
 |---|---|
-| 승인 결과를 받아 `publish.approved`를 부르는 일. 보내는 쪽의 계약이 없음 | #29 |
+| 승인된 리뷰를 `publish.approved`로 올리는 일 | #29의 남은 부분 |
 | `body_ref` 본문 읽기. 그때까지 활동이 거부하고 실행은 실패로 기록됨 | #20 |
 | 워커, 게시기 역할의 `GRANT` | #154 |
 | 전용 워커(`external.run`)의 코드 | #40 |
@@ -48,6 +48,8 @@ func Run(ctx workflow.Context, given *task.Task, state State) error
 type State struct {
 	Output *task.Output   `json:"output,omitempty"` // 봇의 활동이 끝났으면 있다
 	Run    jsontext.Value `json:"run,omitzero"`     // 그 활동이 남긴 기록
+
+	Proposals []proposal `json:"proposals,omitempty"` // 그 활동의 제안
 }
 
 // Definitions는 정의의 상위 디렉터리에서 봇의 kind를 읽는다.
@@ -89,7 +91,8 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 7. `kind`의 활동을 부르고 결과를 `task.CheckOutput`으로 확인. 제안이 있으면 [하나씩 냄](#제안)
 8. `Signals.Continue`. 넘길 때가 아니면 그대로 이어짐
 9. `reply_to`와 본문이 있으면 `publish.output`
-10. 게시 결과를 기록에 더하고 끝남. `Execute`가 기록 하나를 씀
+10. 끝나지 않은 제안이 있으면 [결정을 기다림](#결정을-기다림)
+11. 게시 결과와 제안의 결과를 기록에 더하고 끝남. `Execute`가 기록 하나를 씀
 
 ### 작업 확인
 
@@ -134,10 +137,35 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 | `bot.action_type_version` | 접수된 카드의 정의 버전 |
 | `bot.refusal` | 거부 코드. `validation:<id>`는 그대로, 나머지는 bot-record의 형식에 맞춰 `:`을 `_`로 바꿈(`limit_per_day`) |
 
-- 결정을 기다리지 않음. 접수된 제안은 `pending`으로 남고 실행은 이어서 답을 게시하고 끝남
 - 거부된 제안이 있으면 나머지를 낸 뒤 `proposal_refused`로 끝남. 거절되거나 만료되거나 실행에 실패한 것으로 돌아왔으면 `proposal_closed`. 둘 다 답을 게시하지 않음. 답에는 제안했다는 말이 들어 있을 수 있음
 - 제출이나 카드 게시가 실패하면 남은 제안을 내지 않고 그 오류로 끝남. 앞에서 낸 제안은 기록에 남음
 - 제출하는 동안 취소돼도 결과를 기다려 제안 ID를 기록함. 카드는 올리지 않음
+
+### 결정을 기다림
+
+답과 카드를 올린 뒤 `pending`이나 `approved`인 제안을 모두 함께 기다림. 제안마다 게시기의 `publish.decision` 활동 하나이고, 활동은 온톨로지의 `GET /v1/proposals/{id}/status`를 읽음(ontology `docs/design/proposals.md`의 「런타임이 읽는 상태」)
+
+- 신호로 받지 않고 읽어 감. 보내는 쪽에 Temporal 접속 권한과 페이로드 키를 줄 필요가 없음
+- 다시 읽기는 활동의 재시도. 서버가 세므로 몇 번을 읽어도 이력은 활동 하나(3건)뿐이고 Continue-As-New가 필요하지 않음. 간격은 5초에서 1.2배씩 늘어 1분까지
+- 다시 읽는 것은 `pending`, `approved`, 응답 없음, 5xx, 429, 408. 404와 그 밖의 4xx, 모르는 상태, 다른 제안의 답은 바로 실패
+- 온톨로지에 만료를 기록하는 쪽이 없어 `expires_at`에서 5분이 지나면 마지막으로 읽은 상태로 끝냄. 5분은 기한 전의 결정이나 실행 결과가 늦게 도착하는 시간. 읽지 못하는 상태가 이어지면 10분 더 기다린 뒤 실패
+- 읽을 때마다 봇의 [새 실행 차단](rt-killswitch.md#새-실행-차단)도 봄. 차단됐고 제안이 끝나지 않았으면 `bot_blocked`로 끝남. 하루 비용 상한이 건 차단도 같음
+- 취소는 읽는 간격과 상관없이 바로 들음. 운영자의 [`cancel`](rt-killswitch.md)도 이 길로 옴
+
+| 끝난 상태 | 실행 결과 | `bot.approval_status` |
+|---|---|---|
+| `executed` | 성공 | `approved` |
+| `rejected`, `expired` | `proposal_closed` | 그대로 |
+| 기한까지 `pending` | `proposal_closed` | `expired` |
+| 기한까지 `approved`. 실행 결과가 없음 | `proposal_closed` | `approved` |
+| `failed` | `proposal_closed` | 실행까지 갔으면 `approved`, 아니면 없음 |
+| `refused` | `proposal_refused` | 없음 |
+| 읽지 못함, 차단, 취소 | `decision_*`, `bot_blocked`, `canceled` | 제안을 냈을 때의 값 |
+
+- 앞에서 실패한 실행(다른 제안의 거부, 제출이나 답 게시 실패)도 접수된 제안은 끝까지 기다려 결과를 기록함. 오류는 앞의 것
+- 실행 기록은 기다림이 끝난 뒤에 남음. `bot.latency_ms`에 기다린 시간이 들어감
+- 예약 봇이 승인을 기다리는 동안에는 [겹침 규칙](rt-schedule.md)이 다음 예약을 건너뜀. 길어도 제안의 기한에 15분을 더한 시간
+- 5초, 1.2배, 1분, 5분, 10분은 설계 값이고 측정값이 아님
 
 ### 정의를 읽는 규칙
 
@@ -162,9 +190,9 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 | `task_timeout` | 활동을 부르기 전에 `deadline`이 지남 | `timeout` |
 | `task_output` | 출력이 `CheckOutput`에 걸림. 문구에 본문을 넣지 않음 | `failure` |
 | `proposal_refused` | 거부된 제안이 있음. 문구에는 거부 코드만 있음 | `failure` |
-| `proposal_closed` | 승인 없이 끝난 제안이 있음 | `failure` |
+| `proposal_closed` | 실행되지 않고 끝난 제안이 있음 | `failure` |
 
-`handler_*`, `declarative_*`, `agent_*`, `external_*`, `slot_*`, `budget_exceeded`, `bot_blocked`, `publish_*`, `proposal_*`, `continue_state`, `run_record`는 원래 종류 그대로 나옴. 활동의 오류를 감싸지 않음
+`handler_*`, `declarative_*`, `agent_*`, `external_*`, `slot_*`, `budget_exceeded`, `bot_blocked`, `publish_*`, `proposal_*`, `decision_*`, `continue_state`, `run_record`는 원래 종류 그대로 나옴. 활동의 오류를 감싸지 않음
 
 ## 실패, 취소, 시간 초과
 
@@ -172,7 +200,9 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 |---|---|---|---|
 | 봇의 활동 실패 | 안 함 | 1건. 오류 details의 기록을 포함 | 실패 |
 | 출력 검사 실패 | 안 함 | 1건. 활동의 기록을 포함 | 실패 |
-| 제안 거부, 제출이나 카드 게시 실패 | 안 함 | 1건. 봇의 활동과 낸 제안의 기록을 포함 | 실패 |
+| 제안 거부, 제출이나 카드 게시 실패 | 안 함 | 1건. 봇의 활동과 낸 제안의 기록을 포함. 접수된 제안의 결정을 기다린 뒤에 남음 | 실패 |
+| 제안이 실행되지 않고 끝남, 상태를 읽지 못함 | 함 | 1건. `failure`, 제안의 마지막 상태를 포함 | 실패 |
+| 결정을 기다리는 중 취소 | 함 | 1건. `canceled`, 제안 ID를 포함 | 취소 |
 | 게시 실패 | 게시기가 정함. 결과를 모르면 다시 보내지 않음 | 1건. 봇의 활동이 남긴 단계와 속성을 포함 | 실패(`publish_*`) |
 | 활동 중 취소 | 안 함 | 1건. `failure`, `bot.error_type`은 `canceled` | 취소 |
 | 게시 요청 뒤 취소 | 게시기가 끝낸 결과를 따름 | 1건. 올라갔으면 `success`와 `bot.published_ref` | 올라갔으면 성공 |
@@ -205,26 +235,29 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 ## 버전 고정
 
 - `dispatch.WorkerOptions`의 `Pinned`를 그대로 씀. 배포 이름은 큐 이름. 같은 큐의 워크플로 워커와 활동 워커는 같은 이미지와 `WORKER_BUILD_ID`로 띄움
-- 시작한 실행은 끝까지 같은 빌드가 받아 `GetVersion` 분기를 두지 않음
+- 시작한 실행은 끝까지 같은 빌드가 받음
+- 결정을 기다리는 코드는 `GetVersion`(`await-proposals`)으로도 나눔. 실행이 제안의 기한까지 길어져, 이전 워커를 끝까지 띄워 두지 못하고 새 빌드로 옮기는 실행이 생길 수 있음. 앞 코드가 답을 올리기 시작한 실행은 옮겨도 기다리지 않고 끝남
 - Continue-As-New로 이어진 실행도 같은 빌드에 남음([SDK `ContinueAsNewVersioningBehavior`](https://pkg.go.dev/go.temporal.io/sdk/workflow#ContinueAsNewVersioningBehavior))
 - 배포 순서는 [작업 큐 계약](rt-queues.md#배포-중-실행-보호)과 같음. 두 워커를 모두 띄운 뒤에 현재 버전을 정함
 
 ## Continue-As-New
 
 - 넘기는 자리는 봇의 활동이 끝난 뒤, 게시 전 한 곳. 여기서 넘기면 봇의 활동을 다시 부르지 않음
-- 지금 이력은 성공한 실행이 25건, 자리를 1시간 기다린 실행이 약 1,500건(계산값)이라 서버가 제안하는 4,096건에 닿지 않음. 승인 대기(#29)가 들어올 때 같은 `Signals`와 `State`를 씀
+- 지금 이력은 성공한 실행이 25건, 자리를 1시간 기다린 실행이 약 1,500건(계산값)이라 서버가 제안하는 4,096건에 닿지 않음. 승인을 기다려도 제안마다 활동 하나(3건)만 늘어남
+- 낸 제안의 단계와 기한도 넘김. 이어진 실행은 제안을 다시 내지 않고 결정을 기다림
 - 예약 실행이 이어지면 1에서 받은 작업을 인자로 넘기므로 `schedule.Task`를 다시 부르지 않음
 - 넘기는 상태가 128KiB를 넘으면 `continue_state`로 실패하고 게시하지 않음. 본문이 40,000자까지라 한글 본문은 약 117KiB가 될 수 있음
 - 이어진 실행의 기록은 마지막 실행의 시작 시각을 씀. 앞 실행의 단계 시각은 그 시작으로 옮겨짐
 
 ## 재생 테스트
 
-- `workflow/testdata/history/`에 실제 서버에서 받은 이력 넷(`success`, `activity-failed`, `canceled`, `canceled-while-publishing`)을 JSON으로 둠
+- `workflow/testdata/history/`에 실제 서버에서 받은 이력 다섯(`success`, `activity-failed`, `canceled`, `canceled-while-publishing`, `proposed`)을 JSON으로 둠
+- `proposed-before-await`는 결정을 기다리지 않던 코드(b30e8e7)로 받은 이력. 다시 쓰지 않음. `await-proposals`를 나누지 않으면 재생이 실패함
 - 단위 테스트 `TestRun_ReplaysHistory`가 서버 없이 재생함. 활동을 부르는 순서나 종류를 바꾸면 실패함
 - 재생기는 워크플로 ID를 `ReplayId`로 바꿔 넣어 작업 확인이 걸림. `ReplayWorkflowHistoryWithOptions`의 `OriginalExecution.ID`에 원래 ID를 넘겨야 함. `ReplayWorkflowHistoryFromJSONFile`에는 이 옵션이 없음
 - 이력의 고정 큐(sticky queue) 이름에 워커의 호스트명이 들어감. 저장할 때 `sticky`로 바꾸고 클라이언트의 `Identity`는 `itest`로 정함. 바꾼 이력도 재생됨(시제품 확인)
 - 이력은 `UPDATE_HISTORY=1`로 실행한 `TestTask_RecordsHistory`(통합)가 다시 씀. 평소에는 받은 이력을 바로 재생만 함
-- 순서를 바꾸는 변경은 이력을 다시 만들어 함께 올림. 이전 빌드의 실행은 이전 워커가 끝내므로 옛 이력을 남기지 않음
+- 순서를 바꾸는 변경은 이력을 다시 만들어 함께 올림. 이전 빌드의 실행은 이전 워커가 끝내므로 `GetVersion`으로 나눈 자리만 옛 이력을 남김
 
 ## 중복 이벤트
 
@@ -298,6 +331,13 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 | 다른 실행의 작업, 예약을 흉내 낸 인자 거부 | `TestRun_RejectsOtherTask` |
 | `kind`마다 맞는 활동과 큐, 모르는 `kind` | `TestRun_CallsActivityByKind` |
 | 제안을 내고 카드를 올림, 거부와 만료를 성공으로 끝내지 않음, 제안 ID와 거부 코드 기록 | `TestRun_SubmitsProposal`, `TestRun_RefusedProposal`, `TestRun_DecidedProposal`, `TestRun_KeepsProposalAfterFailure` |
+| 실행된 제안만 성공, 기한이 지난 `pending`과 `approved`는 실패 | `TestRun_WaitsForDecision`, `TestDecisions_Status` |
+| 404, 503, 모르는 상태를 끝난 상태로 읽지 않음 | `TestDecisions_Failures`, `TestRun_UnreadableDecision` |
+| 기다리는 중의 취소와 차단을 들음 | `TestRun_CancelWhileWaiting`, `TestDecisions_Blocked`, `TestTask_StopsWaiting`(통합) |
+| 앞에서 실패해도 접수된 제안을 기다림, 여럿을 함께 기다림 | `TestRun_WaitsAfterFailure`, `TestRun_WaitsTogether` |
+| 넘긴 뒤 제안을 다시 내지 않고 결정을 기다림 | `TestRun_ContinuesWithProposals` |
+| 다시 읽는 횟수가 이력에 남지 않음 | `TestTask_RecordsHistory`(통합) |
+| 기다리지 않던 실행의 이력을 재생함 | `TestRun_ReplaysHistory` |
 | 전용 워커의 `slot_lost` 뒤 자리를 다시 얻어 부름 | `TestRun_ExternalSlotLost` |
 | 다른 작업의 출력은 게시하지 않고 기록은 남김 | `TestRun_RejectsOutput` |
 | 활동 실패와 게시 전 취소 뒤에 게시하지 않음 | `TestRun_NoPostAfterFailure` |

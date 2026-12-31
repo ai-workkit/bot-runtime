@@ -1,4 +1,4 @@
-// Package signedhttp는 사내 서비스에 POST를 보낸다. Client는 bot-approval의 reqauth로 서명하고, Endpoint는 부르는 쪽이 인증 머리글을 단다.
+// Package signedhttp는 사내 서비스를 부른다. Client는 bot-approval의 reqauth로 서명하고, Endpoint는 부르는 쪽이 인증 머리글을 단다.
 // 외부로 나가지 않아 netout을 쓰지 않는다. 클라이언트를 밖에 내주지 않고 설정한 주소로만 보낸다.
 package signedhttp
 
@@ -89,16 +89,31 @@ func (c *Client) At(path string) *Client {
 
 // Post는 JSON 본문을 바이트 그대로 보내고 상태 코드와 응답 본문을 돌려준다. maxAnswer를 넘는 응답은 잘린다.
 func (c *Client) Post(ctx context.Context, body []byte) (int, []byte, error) {
-	return c.endpoint.Post(ctx, body, func(r *http.Request) { reqauth.Sign(r, body, c.caller, c.key, time.Now()) })
+	return c.endpoint.do(ctx, http.MethodPost, body, c.authorize(body))
+}
+
+// Get은 본문 없이 읽는다. 나머지는 Post와 같다.
+func (c *Client) Get(ctx context.Context) (int, []byte, error) {
+	return c.endpoint.do(ctx, http.MethodGet, nil, c.authorize(nil))
+}
+
+func (c *Client) authorize(body []byte) func(*http.Request) {
+	return func(r *http.Request) { reqauth.Sign(r, body, c.caller, c.key, time.Now()) }
 }
 
 // Post는 authorize가 인증 머리글을 단 요청을 보낸다. 나머지는 Client.Post와 같다.
 func (e *Endpoint) Post(ctx context.Context, body []byte, authorize func(*http.Request)) (int, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.url, bytes.NewReader(body))
+	return e.do(ctx, http.MethodPost, body, authorize)
+}
+
+func (e *Endpoint) do(ctx context.Context, method string, body []byte, authorize func(*http.Request)) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, e.url, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	authorize(req)
 	res, err := e.client.Do(req)
 	if err != nil {

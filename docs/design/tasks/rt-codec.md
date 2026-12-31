@@ -282,7 +282,7 @@ HTTP 응답
 | #20 | 객체도 `Encode`로 암호화한 `Payload`의 protobuf 바이트로 저장. 다른 키나 형식을 만들지 않음. Web UI의 `/download`가 필요하면 #20이 추가 |
 | #25, #26 | `Dial`로 연결하고 `WorkflowPanicPolicy`를 바꾸지 않음. 워크플로 ID와 `task_id`가 같은지 확인(아래 「남는 위험」) |
 | #27 | 샌드박스 안 에이전트에 키 파일 경로와 `TEMPORAL_CODEC_KEYRING_FILE`을 넘기지 않음. 정책의 읽기 허용 목록에 비밀값 폴더를 넣지 않음 |
-| #29 | 승인 결과를 신호로 보내는 프로세스도 `Dial`을 씀. 코덱 없이 보낸 신호는 버려짐 |
+| #29 | 승인 결과는 신호가 아니라 게시기의 활동 결과로 들어오므로 게시기의 `Dial`이 암호화함 |
 | #31 | 예약을 만들 때와 키 교체 2단계에서 `Args`를 다시 채워 `Update` |
 | #40 | 위 「다른 언어 구현」과 부록 B. 코드는 ui-qa 저장소에 두고 활동의 계약은 [전용 워커 계약](rt-uiqa.md) |
 | ai-workkit/bot-deploy#35 | 키 파일을 읽기 전용 파일로 주입(제안: Secret `temporal-codec`, 키 `keyring.json`), `cmd/codec-server` 이미지, 환경 변수, Web UI의 `passAccessToken`, 앞단 프록시와 Codec Server 사이를 NetworkPolicy와 내부 네트워크로 제한. Codec Server에서 IdP로 나가는 경로. 어느 그룹이 볼 수 있는지 |
