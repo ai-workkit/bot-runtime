@@ -317,7 +317,7 @@ HTTP 응답
 - README 「권한 경계」 표. 사람 리뷰 두 명이 필요한 변경이라 구현과 나눔. 더할 내용
   - 행: `codec-server`, 모델 없음, Temporal 코덱 키, Web UI·CLI가 보낸 페이로드(토큰 검증 전까지)
   - 디스패처, 공용 워커, 게시기의 비밀값에 Temporal 코덱 키
-- `.github/CODEOWNERS`의 `/codec/`과 `/cmd/codec-server/` 줄
+- `.github/CODEOWNERS`의 `/codec/`과 `/cmd/codec-server/` 줄. #119에서 더함
 
 ## 테스트
 

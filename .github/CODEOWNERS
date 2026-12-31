@@ -1,4 +1,5 @@
 # 여러 줄이 맞으면 마지막 줄만 적용된다. /로 시작하는 경로만 쓴다.
+# Go 파일이 있는 최상위 디렉터리와 cmd 아래 프로그램은 저마다 줄이 있어야 한다. tools/botdiff 테스트가 확인한다.
 # /bots/<id>/ 소유자는 정의의 owner 팀, tier: core면 런타임 담당 팀이다. tools/botdiff가 대조한다.
 /.github/ @dj258255
 /schema/ @dj258255
@@ -13,6 +14,28 @@
 /cmd/botdef/ @dj258255
 /eval/ @dj258255
 /cmd/boteval/ @dj258255
+/bench/ @dj258255
+/budget/ @dj258255
+/claim/ @dj258255
+/codec/ @dj258255
+/dispatch/ @dj258255
+/gateway/ @dj258255
+/handler/ @dj258255
+/internal/ @dj258255
+/model/ @dj258255
+/netout/ @dj258255
+/publish/ @dj258255
+/runrecord/ @dj258255
+/schedule/ @dj258255
+/tests/ @dj258255
+/worker/ @dj258255
+/workflow/ @dj258255
+/cmd/codec-server/ @dj258255
+/cmd/dispatcher/ @dj258255
+/cmd/gateway/ @dj258255
+/cmd/publisher/ @dj258255
+/cmd/reconcile-expect/ @dj258255
+/cmd/worker/ @dj258255
 /tools/ @dj258255
 /go.mod @dj258255
 /go.sum @dj258255
