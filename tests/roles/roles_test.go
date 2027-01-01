@@ -33,16 +33,17 @@ const (
 	publisherRole  = "bot_publisher"
 	budgetRole     = "bot_budget_api"
 	externalRole   = "bot_external_worker" // 표의 권한이 없다
-	sharedRole     = "bot_runtime"         // 옮기는 동안 남는 옛 역할. 표와 함수의 권한이 없다
+	ontologyRole   = "bot_ontology_collector"
+	sharedRole     = "bot_runtime" // 옮기는 동안 남는 옛 역할. 표와 함수의 권한이 없다
 )
 
-var roles = []string{gatewayRole, dispatcherRole, workerRole, publisherRole, budgetRole, externalRole, sharedRole}
+var roles = []string{gatewayRole, dispatcherRole, workerRole, publisherRole, budgetRole, externalRole, ontologyRole, sharedRole}
 
 // tables는 public의 모든 표와 역할별 권한이다. 표를 더하면 여기에도 적어야 한다.
 var tables = map[string]map[string]string{
-	"inbox":             {gatewayRole: "INSERT", dispatcherRole: "SELECT", publisherRole: "SELECT"},
+	"inbox":             {gatewayRole: "INSERT", dispatcherRole: "SELECT", publisherRole: "SELECT", ontologyRole: "SELECT"},
 	"inbox_dedupe":      {gatewayRole: "SELECT INSERT"},
-	"inbox_cursor":      {dispatcherRole: "SELECT UPDATE(last_id)"},
+	"inbox_cursor":      {dispatcherRole: "SELECT UPDATE(last_id)", ontologyRole: "SELECT UPDATE(last_id)"},
 	"inbox_duplicate":   {gatewayRole: "SELECT INSERT UPDATE(count)"},
 	"gateway_receipt":   {gatewayRole: "SELECT INSERT UPDATE(count)", dispatcherRole: "SELECT"},
 	"slot":              {workerRole: "SELECT INSERT DELETE UPDATE(running,expires_at)"},
@@ -308,6 +309,81 @@ func TestRoles_Dispatcher(t *testing.T) {
 	}
 	if calls, err := (daily.Calls{DB: connect(t, role)}).CountCalls(t.Context(), day); err != nil || len(calls) != 1 {
 		t.Errorf("수신 수 %v, %v", calls, err)
+	}
+}
+
+// 온톨로지 수집기의 역할로 docs/design/tasks/rt-inbox.md 「Go를 쓰지 않는 소비자」의 순서가 되고, 자기 커서만 옮긴다.
+func TestRoles_OntologyCollector(t *testing.T) {
+	db := testenv.Postgres(t, "../../migrations")
+	gateway, err := inbox.Open(t.Context(), testenv.As(t, db, gatewayRole))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gateway.Close()
+	for _, key := range []string{"k1", "k2"} {
+		if got, err := gateway.Put(t.Context(), received(key)); err != nil || got != inbox.Stored {
+			t.Fatalf("Put = %q, %v", got, err)
+		}
+	}
+	conn := connect(t, testenv.As(t, db, ontologyRole))
+	var bound int64
+	if err := conn.QueryRow(t.Context(), `SELECT max(id) FROM (SELECT id FROM inbox
+		WHERE id > (SELECT last_id FROM inbox_cursor WHERE consumer = 'ontology') ORDER BY id LIMIT 10) ids`).Scan(&bound); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(t.Context(), "SET LOCAL lock_timeout = '1s'; SELECT pg_advisory_xact_lock(1768841839, 1)"); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := conn.Query(t.Context(), "SELECT * FROM inbox WHERE id <= $1 AND state = 'stored' ORDER BY id", bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if events, err := pgx.CollectRows(rows, pgx.RowToMap); err != nil || len(events) != 2 {
+		t.Fatalf("읽은 이벤트 %v, %v", events, err)
+	}
+	cursors := func() string {
+		t.Helper()
+		var got string
+		if err := conn.QueryRow(t.Context(), "SELECT string_agg(consumer || ' ' || last_id, ', ' ORDER BY consumer) FROM inbox_cursor").Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	// 조건이 없는 UPDATE도 디스패처의 행에서 막혀 모두 되돌아간다.
+	for _, sql := range []string{
+		"UPDATE inbox_cursor SET last_id = $1 WHERE consumer = 'dispatcher'",
+		"UPDATE inbox_cursor SET last_id = $1 WHERE consumer <> 'ontology'",
+		"UPDATE inbox_cursor SET last_id = $1",
+	} {
+		if _, err := conn.Exec(t.Context(), sql, bound); !denied(err) {
+			t.Errorf("%q 오류 %v, 기대값은 권한 없음", sql, err)
+		}
+	}
+	if got := cursors(); got != "dispatcher 0, ontology 0" {
+		t.Errorf("거부한 뒤의 커서 %q", got)
+	}
+	if _, err := conn.Exec(t.Context(), "UPDATE inbox_cursor SET last_id = $1 WHERE consumer = 'ontology'", bound); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cursors(), fmt.Sprintf("dispatcher 0, ontology %d", bound); got != want {
+		t.Errorf("옮긴 뒤의 커서 %q, 기대값 %q", got, want)
+	}
+	// 역행과 저장된 적 없는 id는 이 역할에서도 거부된다.
+	for _, last := range []int64{0, bound + 1} {
+		var pgErr *pgconn.PgError
+		if _, err := conn.Exec(t.Context(), "UPDATE inbox_cursor SET last_id = $1 WHERE consumer = 'ontology'", last); !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+			t.Errorf("커서 %d의 오류 %v", last, err)
+		}
+	}
+	// 나중에 더한 소비자의 커서도 옮기지 못한다. 트리거가 걸리는 것은 이 역할뿐이라 디스패처는 그대로다.
+	if _, err := connect(t, db).Exec(t.Context(), "INSERT INTO inbox_cursor VALUES ('later', 0)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(t.Context(), "UPDATE inbox_cursor SET last_id = $1 WHERE consumer = 'later'", bound); !denied(err) {
+		t.Errorf("새 소비자의 커서 오류 %v, 기대값은 권한 없음", err)
+	}
+	if tag, err := connect(t, testenv.As(t, db, dispatcherRole)).Exec(t.Context(), "UPDATE inbox_cursor SET last_id = $1", bound); err != nil || tag.RowsAffected() != 3 {
+		t.Errorf("디스패처의 %s, %v", tag, err)
 	}
 }
 

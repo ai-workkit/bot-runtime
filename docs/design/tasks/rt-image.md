@@ -30,7 +30,7 @@
 - Secret은 이름과 키만 받음. 파일로 붙이고, 디스패처의 DB 비밀번호만 `PGPASSWORD`로 줌(접속 문자열에 넣지 않음)
 - `agent` 큐의 활동 워커는 이 차트로 띄우지 못함. bot-guard 런처와 샌드박스가 있는 호스트가 필요함([계약](rt-agent.md)). 이 큐의 워크플로 워커는 띄울 수 있고 두 워커의 `WORKER_BUILD_ID`가 같아야 함
 - 네트워크 정책은 두지 않음. bot-deploy가 구성요소의 라벨로 만듦
-- 마이그레이션을 적용하기 전에 [DB 역할](../db-roles.md)이 모두 있어야 함. 켜지 않는 `budget-api`의 `bot_budget_api`와 이 차트가 띄우지 않는 화면 QA 워커의 `bot_external_worker`도 없으면 권한 마이그레이션이 실패함
+- 마이그레이션을 적용하기 전에 [DB 역할](../db-roles.md)이 모두 있어야 함. 켜지 않는 `budget-api`의 `bot_budget_api`와 이 차트가 띄우지 않는 화면 QA 워커의 `bot_external_worker`, 온톨로지 수집기의 `bot_ontology_collector`도 없으면 권한 마이그레이션이 실패함
 
 ## 큰 이벤트 본문의 저장소
 

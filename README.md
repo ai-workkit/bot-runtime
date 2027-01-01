@@ -429,6 +429,7 @@ go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontol
 | 게시기 `outbox` | 없음 | Slack 봇 토큰(`chat:write`, 답을 올리는 앱은 `channels:read`·`groups:read`·`users:read`·`im:write`), GitHub 댓글·리뷰 토큰, 게시 기록 DB 계정 `bot_publisher`(inbox 읽기 포함), Temporal 인증서 `bot-worker`와 코덱 키, 온톨로지 room-check·제안 상태 읽기 호출 키, 온톨로지 `publisher` 호출 키(승인된 리뷰의 실행 결과 기록) | 워커 출력 `output.v1`(검사 통과분만 게시), 승인 카드(다시 만든 것과 같을 때만), 워커가 남긴 예산 알림 행(봇 id와 이유만), 관문이 넘긴 버튼 결과와 `response_url`(Slack 주소만), 관문이 채운 승인 문서(서명 검증 전까지) |
 | 전용 워커(화면 QA). 코드는 ui-qa 저장소, 아직 배포하지 않음 | 없음 | Temporal 코덱 키, 자기 자리의 임대만 늘리는 DB 계정 `bot_external_worker`(`slot_renew` 하나, 표 권한 없음) | 이벤트 본문, 웹 페이지 |
 | 예산 API `budget-api` | 없음 | 예산 DB 계정 `bot_budget_api` | GitHub Actions의 OIDC 토큰(서명 검증 전까지), 봇이 보낸 실행 id와 모델 이름, 토큰 수 |
+| 온톨로지 수집기 `collector`. 코드는 ontology 저장소, 아직 배포하지 않음 | 없음 | inbox 읽기 DB 계정 `bot_ontology_collector`(모든 출처의 이벤트 본문을 읽고 `ontology` 커서만 옮김). 출처를 읽는 키와 온톨로지 DB 계정은 [ontology](https://github.com/ai-workkit/ontology/blob/main/docs/design/image.md#명령과-db-역할)가 정함 | inbox 이벤트 본문(객체 ID만 뽑음), 출처 API의 응답 |
 | 코덱 서버 `codec-server` | 없음 | Temporal 코덱 키 | Web UI·CLI가 보낸 페이로드(토큰 검증 전까지) |
 | 일일 대사 `reconcile-expect -check` | 없음 | DB 계정 `bot_dispatcher`(읽기만 함), Temporal 인증서와 코덱 키, Langfuse 프로젝트 키 | Langfuse의 trace |
 | bot-approval | 없음 | 승인 서명 키, 승인 상태 DB 계정 `bot_approval`, 호출자(`ontology`, `runtime`) 확인 키, 온톨로지 제안·역할 읽기 키 | 제안, 버튼 콜백 |
@@ -497,12 +498,12 @@ internal/testenv/run.sh "$PWD/tests/image.sh" # 이미지로 역할마다 프로
 
 ## DB 역할
 
-- 관문, 디스패처, 워커, 게시기, 예산 API, 전용 워커는 `bot_gateway`, `bot_dispatcher`, `bot_worker`, `bot_publisher`, `bot_budget_api`, `bot_external_worker`로 접속한다. 표와 열, 함수의 권한은 이 저장소의 마이그레이션이 준다([권한 표](docs/design/db-roles.md))
+- 관문, 디스패처, 워커, 게시기, 예산 API, 전용 워커, 온톨로지 수집기는 `bot_gateway`, `bot_dispatcher`, `bot_worker`, `bot_publisher`, `bot_budget_api`, `bot_external_worker`, `bot_ontology_collector`로 접속한다. 표와 열, 함수의 권한은 이 저장소의 마이그레이션이 준다([권한 표](docs/design/db-roles.md))
 - 역할은 bot-deploy가 만든다. 역할이 없는 DB에는 마이그레이션이 적용되지 않는다
-- 로컬에서 `migrations/`를 직접 적용할 때는 superuser로 여섯 역할을 먼저 만든다. `make itest`와 CI는 스스로 만든다
+- 로컬에서 `migrations/`를 직접 적용할 때는 superuser로 일곱 역할을 먼저 만든다. `make itest`와 CI는 스스로 만든다
 
 ```sh
-for role in bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api bot_external_worker; do psql -d postgres -c "CREATE ROLE $role"; done
+for role in bot_gateway bot_dispatcher bot_worker bot_publisher bot_budget_api bot_external_worker bot_ontology_collector; do psql -d postgres -c "CREATE ROLE $role"; done
 ```
 
 ## 통합 테스트

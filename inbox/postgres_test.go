@@ -63,7 +63,7 @@ func prepare() error {
 		conn, err := pgx.Connect(ctx, server.String())
 		if err == nil {
 			_, err = conn.Exec(ctx, `CREATE ROLE runtime LOGIN PASSWORD 'runtime';
-				CREATE ROLE bot_gateway; CREATE ROLE bot_dispatcher; CREATE ROLE bot_worker; CREATE ROLE bot_publisher; CREATE ROLE bot_budget_api; CREATE ROLE bot_external_worker`)
+				CREATE ROLE bot_gateway; CREATE ROLE bot_dispatcher; CREATE ROLE bot_worker; CREATE ROLE bot_publisher; CREATE ROLE bot_budget_api; CREATE ROLE bot_external_worker; CREATE ROLE bot_ontology_collector`)
 			if closeErr := conn.Close(ctx); err == nil {
 				err = closeErr
 			}
