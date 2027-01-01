@@ -85,7 +85,7 @@ out, err := t.NewOutput(task.Result{Body: render(value), ReadOrigins: []string{t
 | 예산 | 실행은 `budget.Begin`으로 한 번만 셈. 에이전트는 `max_tokens_per_run` 전부를 같은 실행 ID로 예약하고 정산 |
 | 실행 자리 | 큐 `agent`와 호스트의 `AGENT_MAX_CONCURRENT`. 정의의 `max_concurrency`는 자기 큐와 `agent` 큐의 합에 모두 들어감. `agent.run`처럼 [자리](rt-slots.md)는 아직 받지 않음 |
 | 시간 | `agent.Options`와 정의의 `timeout`. 활동마다 따로 재므로 세 번을 더하면 `timeout`보다 길 수 있고, 전체는 `deadline`이 막음. `timeout`은 30분 이하 |
-| 기록 | `agent <CLI>` span. 실행 기록에는 처음부터 다시 돈 처리기의 것만 남김. 에이전트가 실패하면 첫 호출이 남긴 것 |
+| 기록 | `agent <CLI>` span. 실행 기록에는 처음부터 다시 돈 처리기의 것과 에이전트의 [토큰과 비용](rt-record.md#단계의-비용)을 남김. 에이전트가 실패하면 처리기의 것은 첫 호출이 남긴 것 |
 | 취소 | 에이전트 활동에 닿고 CLI가 끝나기를 기다림 |
 
 어긋난 처리기

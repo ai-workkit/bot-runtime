@@ -147,6 +147,8 @@ func (a *asker) Handle(ctx context.Context, t task.Task) (task.Output, []handler
 
 type freeDaily struct{ calls int }
 
+func (d *freeDaily) Cost(string, string, budget.Usage) *float64 { return new(0.25) }
+
 func (d *freeDaily) Call(ctx context.Context, _, _ string, c budget.Call, send func(context.Context, int64) (*budget.Usage, error)) error {
 	d.calls++
 	_, err := send(ctx, c.MaxOutputTokens)
@@ -226,6 +228,126 @@ func TestRun_HandlerAsksAgentCLI(t *testing.T) {
 			}
 			if c.posted > 0 && (h.posted[0].Body != c.answer || !slices.Contains(h.posted[0].BodyOrigins, task.OriginAgentSandbox)) {
 				t.Errorf("게시 %+v", h.posted[0])
+			}
+		})
+	}
+}
+
+// costs는 기록의 단계가 수신기에 보낸 비용이다. 실행의 합은 단계의 비용뿐이다.
+func (h *harness) costs(t *testing.T) []any {
+	t.Helper()
+	got := []any{}
+	for _, s := range h.exporter.GetSpans() {
+		attrs := values(s.Attributes)
+		if cost, ok := attrs["langfuse.observation.cost_details"]; ok {
+			got = append(got, cost)
+		}
+		if _, ok := attrs[record.CostUSD]; ok && !s.Parent.IsValid() {
+			t.Errorf("실행의 비용을 따로 남김: %v", attrs)
+		}
+	}
+	return got
+}
+
+// used는 비용이 0.25인 에이전트 실행의 기록이다.
+func used(t *testing.T) runrecord.Partial {
+	t.Helper()
+	ctx, notes := runrecord.Begin(t.Context())
+	runrecord.Agent(ctx, time.Now(), "example", "example-model", &runrecord.Usage{InputTokens: 100, OutputTokens: 50, CostUSD: 0.25})
+	p, err := notes.Partial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// 에이전트의 비용은 어디서 끝난 실행이든 한 번만 기록한다.
+func TestRun_RecordsAgentCostOnce(t *testing.T) {
+	once := []any{`{"total":0.25}`}
+	t.Run("kind: agent", func(t *testing.T) {
+		j := job("code-research")
+		h := newHarness(t, j)
+		h.spent = used(t)
+		if err := h.run(&j, State{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.costs(t); !slices.Equal(got, once) {
+			t.Errorf("비용 %v", got)
+		}
+	})
+	t.Run("다시 시도한 활동", func(t *testing.T) { // 앞 시도의 기록은 Temporal이 버린다
+		j := job("code-research")
+		h := newHarness(t, j)
+		h.spent = used(t)
+		tries := 0
+		h.bot = func(j task.Task) (task.Output, runrecord.Partial, []handler.ProposedAction, error) {
+			if tries++; tries == 1 {
+				return task.Output{}, runrecord.Partial{}, nil, temporal.NewApplicationError("", agent.ErrTypeStopping, used(t))
+			}
+			return output(t, j, "답"), runrecord.Partial{}, nil, nil
+		}
+		if err := h.run(&j, State{}); err != nil || tries != 2 {
+			t.Fatalf("시도 %d번, %v", tries, err)
+		}
+		if got := h.costs(t); !slices.Equal(got, once) {
+			t.Errorf("비용 %v", got)
+		}
+	})
+	t.Run("실패한 kind: agent", func(t *testing.T) {
+		j := job("code-research")
+		h := newHarness(t, j)
+		h.bot = func(task.Task) (task.Output, runrecord.Partial, []handler.ProposedAction, error) {
+			return task.Output{}, runrecord.Partial{}, nil, temporal.NewNonRetryableApplicationError("", agent.ErrTypeOutput, nil, used(t))
+		}
+		if err := h.run(&j, State{}); errType(err) != agent.ErrTypeOutput {
+			t.Fatal(err)
+		}
+		if got := h.costs(t); !slices.Equal(got, once) {
+			t.Errorf("비용 %v", got)
+		}
+	})
+
+	with := func(_ context.Context, _ task.Task, q handler.AgentJob) (handler.AgentAnswer, error) {
+		return handler.AgentAnswer{Job: q.Digest(), Value: jsontext.Value(`{"text":"답"}`), Partial: used(t)}, nil
+	}
+	resumed := func(j task.Task, a handler.AgentAnswer) (handler.Result, error) {
+		if len(a.Run) > 0 {
+			t.Errorf("처리기에 에이전트의 기록이 감: %s", a.Run)
+		}
+		return handler.Result{Output: output(t, j, "답"), Partial: part(record.Span{"bot.example.files": 4})}, nil
+	}
+	for name, c := range map[string]struct {
+		ask   func(context.Context, task.Task, handler.AgentJob) (handler.AgentAnswer, error)
+		again func(task.Task, handler.AgentAnswer) (handler.Result, error)
+		late  bool // 답을 받은 뒤 deadline이 지남
+		want  string
+		files int64
+	}{
+		"맡긴 일": {with, resumed, false, "", 4},
+		"맡긴 일의 실패": {func(context.Context, task.Task, handler.AgentJob) (handler.AgentAnswer, error) {
+			return handler.AgentAnswer{}, temporal.NewNonRetryableApplicationError("", agent.ErrTypeAnswer, nil, used(t))
+		}, resumed, false, agent.ErrTypeAnswer, 3},
+		"다시 부른 처리기의 실패": {with, func(task.Task, handler.AgentAnswer) (handler.Result, error) {
+			return handler.Result{}, temporal.NewNonRetryableApplicationError("", handler.ErrTypeOutput, nil, part(record.Span{"bot.example.files": 4}))
+		}, false, handler.ErrTypeOutput, 4},
+		"답을 받은 뒤의 deadline": {with, resumed, true, ErrTypeTimeout, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			j := job("deploy-verify")
+			h := newHarness(t, j)
+			h.delegates(t, c.ask, c.again)
+			if c.late {
+				answer, err := with(t.Context(), j, question)
+				h.env.OnActivity(agent.DelegateName, mock.Anything, mock.Anything, mock.Anything).After(11*time.Minute).Return(answer, err)
+			}
+			if err := h.run(&j, State{}); errType(err) != c.want {
+				t.Fatalf("오류 %v, 기대값 %q", err, c.want)
+			}
+			if got := h.costs(t); !slices.Equal(got, once) {
+				t.Errorf("비용 %v", got)
+			}
+			if got := h.record(t); got["bot.example.files"] != c.files {
+				t.Errorf("기록 %v", got)
 			}
 		})
 	}

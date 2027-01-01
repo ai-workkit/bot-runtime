@@ -23,6 +23,16 @@ type meter struct {
 	calls   []budget.Call
 	runs    []string
 	usages  []*budget.Usage
+	doubt   bool // 장부가 사용량을 믿지 않음
+}
+
+// Cost는 종류마다 다른 단가라 토큰을 섞어 세면 값이 달라진다.
+func (m *meter) Cost(provider, name string, u budget.Usage) *float64 {
+	if m.doubt || provider != "example" || name != "example-model" {
+		return nil
+	}
+	usd := float64(u.InputTokens+10*u.CacheReadTokens+100*u.CacheWriteTokens) + 1000.5*float64(u.OutputTokens)
+	return &usd
 }
 
 func (m *meter) Call(ctx context.Context, botID, runID string, c budget.Call, send func(context.Context, int64) (*budget.Usage, error)) error {

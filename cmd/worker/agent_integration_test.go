@@ -49,7 +49,7 @@ data_scope: internal
 budget: {max_concurrency: 1, max_runs_per_day: 1, max_tokens_per_run: 1000, timeout: 1m, max_cost_per_day: 1}
 `
 
-func callAgent(ctx workflow.Context, t task.Task) (out task.Output, err error) {
+func callAgent(ctx workflow.Context, t task.Task) (out agent.Result, err error) {
 	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, agent.Options(t)), agent.ActivityName, t).Get(ctx, &out)
 	return out, err
 }
@@ -127,10 +127,11 @@ func TestAgentWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out task.Output
-	if err := run.Get(t.Context(), &out); err != nil {
+	var got agent.Result
+	if err := run.Get(t.Context(), &got); err != nil {
 		t.Fatal(err)
 	}
+	out := got.Output
 	if err := task.CheckOutput(job, out); err != nil || out.Body != "답" || len(out.BodyOrigins) != 1 || out.BodyOrigins[0] != task.OriginAgentSandbox {
 		t.Errorf("출력 %+v, %v", out, err)
 	}

@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"go.opentelemetry.io/otel/trace/noop"
 	collector "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	common "go.opentelemetry.io/proto/otlp/common/v1"
@@ -627,6 +628,21 @@ func (s *stack) git(t *testing.T, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// settled는 예산 장부가 정산한 bot의 비용(10억분의 1 USD)과 토큰이다.
+func (s *stack) settled(t *testing.T, bot string) (nano, tokens int64) {
+	t.Helper()
+	db, err := pgx.Connect(t.Context(), testenv.As(t, s.db, "bot_worker"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close(context.WithoutCancel(t.Context())) }()
+	const query = "SELECT sum(cost_nano)::bigint, sum(tokens)::bigint FROM budget_call WHERE bot_id = $1 AND settled"
+	if err := db.QueryRow(t.Context(), query, bot).Scan(&nano, &tokens); err != nil {
+		t.Fatal(err)
+	}
+	return nano, tokens
+}
+
 func TestRecord_ReconcilesAndFollowsDefinitionVersion(t *testing.T) {
 	s := newStack(t)
 	s.git(t, "init", "-q")
@@ -670,6 +686,14 @@ func TestRecord_ReconcilesAndFollowsDefinitionVersion(t *testing.T) {
 	doc := s.langfuse.roots("doc-answer")[0]
 	if steps := s.langfuse.children(doc.trace); len(steps) != 1 || steps[0].attrs["gen_ai.usage.input_tokens"] != "100" || doc.attrs["bot.config_hash"] == "" {
 		t.Errorf("선언형 기록 %v, 단계 %+v", doc.attrs, steps)
+	}
+	// 에이전트의 비용은 예산 장부가 정산한 값과 같다
+	code := s.langfuse.roots("code-research")[0]
+	nano, tokens := s.settled(t, "code-research")
+	want := fmt.Sprintf(`{"total":%v}`, float64(nano)/1e9)
+	if steps := s.langfuse.children(code.trace); len(steps) != 1 || nano == 0 || tokens != 120 || steps[0].attrs["langfuse.observation.cost_details"] != want ||
+		steps[0].attrs["gen_ai.usage.input_tokens"] != "100" || steps[0].attrs["gen_ai.usage.output_tokens"] != "20" {
+		t.Errorf("에이전트의 단계 %+v, 장부의 비용 %s, 토큰 %d", steps, want, tokens)
 	}
 
 	stop()
