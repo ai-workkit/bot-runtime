@@ -91,4 +91,4 @@
 ## 남은 것
 
 - 실제 Slack 앱으로 확인(#6). ack하지 않은 envelope의 재전송 간격과 횟수, `disconnect` 뒤 이전 연결이 살아 있는 시간은 문서에 없음
-- 차트와 Compose의 `gateway` 서비스와 토큰 파일. bot-deploy
+- bot-deploy에 차트를 더하는 일과 Compose의 `gateway` 서비스, 토큰 파일

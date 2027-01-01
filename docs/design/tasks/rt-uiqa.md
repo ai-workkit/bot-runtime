@@ -178,6 +178,6 @@ TypeScript 워커는 `slot_renew`의 실행 권한만 가진 DB 역할로 접속
 ## 남은 것
 
 - 이 활동을 부르는 코드는 [task.v1 워크플로](rt-task-workflow.md)에 있음. 전용 워커를 붙인 실행은 확인하지 못함
-- ui-qa 저장소의 TypeScript 워커
+- ui-qa 저장소의 TypeScript 워커(`worker/`) 배포
 - 정의 바꾸기
-- 실행이 대사에 잡히는지. 위 항목과 #30이 끝나야 확인할 수 있음
+- 실행이 대사에 잡히는지. 위 항목이 끝나야 확인할 수 있음

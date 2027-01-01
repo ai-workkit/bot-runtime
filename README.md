@@ -98,13 +98,14 @@ legend line ctrl "운영 전"
 | `registry/` | 도구 등록부(`tools.yaml`), 액션 등록부(`actions.json`)와 생성기(`genactions`) | 있음 |
 | `gateway/`, `cmd/gateway/` | 웹훅 서명 검증과 출처별 수신([GitHub](docs/design/tasks/rt-github.md), [Jira](docs/design/tasks/rt-jira.md)), Slack Socket Mode 수신([계약](docs/design/tasks/rt-slack-socket.md))과 버튼 전달([계약](docs/design/tasks/rt-slack-interact.md)), 수신 span과 일일 집계([계약](docs/design/tasks/rt-gw-record.md)) | 있음 |
 | `tools/replay/` | GitHub 전송 기록에서 받아 둔 delivery를 관문으로 재생 | 있음 |
+| `tools/loadgen/` | 로컬 관문에 합성 이벤트를 보내 ack 지연과 중복을 재고 부하용 봇 정의를 만드는 도구([사용법](tools/loadgen/README.md)) | 있음 |
 | `event/` | 받은 값으로 `event.v1` 만들기, 본문의 구분(`data`)과 출처 채우기 | 있음 |
 | `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
 | `tools/ajvcases/` | `task/testdata/cases.json`에서 `approval`을 뺀 사례를 Ajv로 판정해 기대값과 비교 | 있음 |
 | `codec/`, `cmd/codec-server/` | Temporal 페이로드 암호화, 두 변환기를 채운 연결(`Dial`), Web UI·CLI용 복호화 서버([계약](docs/design/tasks/rt-codec.md)) | 있음. `cmd/worker`가 `Dial`로 연결 |
 | `claim/` | 128KiB를 넘는 값을 암호화해 객체 저장소에 쓰고 참조로 바꾸기, 해시를 확인하는 읽기, 보관 기간이 지난 객체 정리([계약](docs/design/tasks/rt-claim.md)) | 있음. 이벤트 본문에 씀. 활동의 결과에 쓰는 것은 계획 |
 | `testdata/codec/` | 다른 언어 구현이 받아 가는 페이로드 암호화 테스트 벡터 | 있음 |
-| `testdata/external/` | 전용 작업 큐 워커(ui-qa)의 활동 인자·결과·오류 골든 벡터와 옮길 정의([계약](docs/design/tasks/rt-uiqa.md)) | 있음. 워커 코드는 ui-qa 저장소에 두며 계획 |
+| `testdata/external/` | 전용 작업 큐 워커(ui-qa)의 활동 인자·결과·오류 골든 벡터와 옮길 정의([계약](docs/design/tasks/rt-uiqa.md)) | 있음. 워커 코드는 [ui-qa 저장소의 `worker/`](https://github.com/ai-workkit/ui-qa/tree/main/worker). 배포는 계획 |
 | `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 디스패처가 제안을 낼 때 발급. 질의 토큰을 발급하는 프로세스는 계획 |
 | `propose/` | 처리기의 제안을 디스패처가 봇의 토큰으로 온톨로지 제안 API에 내는 활동([계약](docs/design/tasks/rt-propose.md)) | 있음 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 관문이 정리를 6시간마다 부름 |
@@ -120,8 +121,10 @@ legend line ctrl "운영 전"
 | `workflow/` | [task.v1 워크플로](docs/design/tasks/rt-task-workflow.md), 히스토리가 길어진 실행을 신호와 상태를 잃지 않고 새 실행으로 넘기기([계약](docs/design/tasks/rt-can.md)) | 있음. 제안을 내고 승인 카드를 올린 뒤 결정과 실행 결과를 기다리고, 승인된 리뷰는 게시기로 올림 |
 | `runrecord/`, `cmd/reconcile-expect/` | 실행마다 `record.Run` 기록, 정의 목록에서 대사 기대 목록 만들기와 하루치 대사([계약](docs/design/tasks/rt-record.md)) | 있음. 대사를 하루 한 번 돌리는 프로세스는 계획 |
 | `tests/e2e/`, `.github/workflows/probe-image.yml` | 이벤트에서 실행 기록까지의 통합 테스트, 배포한 스택에 예제 이벤트 1건을 보내는 [확인 이미지](docs/design/tasks/rt-record.md#스모크-확인-이미지) | 있음. bot-deploy 스모크 연결은 계획 |
+| `tests/chaos/` | Temporal이나 워커를 멈췄다 살린 뒤 이벤트마다 실행과 게시가 하나인지 보는 테스트([결과](tests/chaos/README.md)) | 있음 |
+| `tests/roles/` | 마이그레이션이 프로세스 역할에 준 권한을 [권한 표](docs/design/db-roles.md)와 대조 | 있음 |
 | `cmd/worker/` | 큐 하나를 받는 워커. `WORKER_MODE=workflow`면 `task.v1` 워크플로, 아니면 `agent` 큐는 에이전트 활동, `record` 큐는 실행 기록, 나머지는 처리기와 선언형 활동([워커](#워커)) | 있음 |
-| `publish/`, `cmd/publisher/` | 출력 검사, Slack 글·GitHub 댓글, 승인 카드와 승인된 리뷰의 게시, 방마다 모든 봇을 합친 끼어들기 상한, 예산 알림과 버튼 결과([계약](docs/design/tasks/rt-publish.md), [게시기](#게시기)) | 있음. 승인된 리뷰를 부르는 흐름은 계획 |
+| `publish/`, `cmd/publisher/` | 출력 검사, Slack 글·GitHub 댓글, 승인 카드와 승인된 리뷰의 게시, 방마다 모든 봇을 합친 끼어들기 상한, 예산 알림과 버튼 결과([계약](docs/design/tasks/rt-publish.md), [게시기](#게시기)) | 있음 |
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 5개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
 | `internal/signedhttp/` | 승인 게이트와 온톨로지에 요청을 보내는 클라이언트 | 있음. 관문, 게시기, 디스패처가 씀 |
@@ -537,7 +540,7 @@ make itest
 - 확인: `schema/bot.v1.json`의 `required` 항목을 하나씩 빼면 `botdef` 테스트가 실패(`if` 조건과, 바깥 `trigger`가 같은 필드를 요구하는 트리거별 `source`는 빼고). 따옴표 없는 날짜를 자리와 함께 거부
 - 확인: `botdef lint examples/bots`가 정의 3개 통과. 의미 검사 규칙마다 통과·실패 테스트
 - 확인: 등록부 대조 규칙 네 개의 통과·실패 테스트. `botdef lint ./bots`가 정의 5개 통과
-- 못 함: `registry/tools.yaml`의 경로가 bot-guard 프록시 허용 목록에 있는지. 허용 목록이 아직 없음(ai-workkit/bot-guard#17)
+- 못 함: `registry/tools.yaml`의 경로가 bot-guard 프록시 허용 목록에 있는지 CI에서 대조. 지금 두 경로는 bot-guard의 [허용 목록 예시](https://github.com/ai-workkit/bot-guard/blob/main/testdata/proxy/github.toml)에 있음
 - 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타 확인. 스키마와 `botdef lint` 모두 형식만 봄
 - 확인: `botdiff`의 상향 항목, 승인 조건, CODEOWNERS 대조를 하나씩 빼면 테스트가 실패
 - 확인: `.github/CODEOWNERS`에서 Go 패키지 줄 22개를 하나씩 지우면 테스트가 실패
@@ -552,7 +555,7 @@ make itest
 - 못 함: `main`에 push한 뒤 열린 PR의 `migration-number`가 다시 실행되는지. 스크립트는 테스트의 가짜 `gh`와 로컬에서 실제 GitHub API로 한 번 실행함
 - 확인: 커서 역행 거부, 읽은 상한과 저장된 가장 큰 `id`를 넘는 커서 거부, 느린 커서가 막는 파티션 삭제, 30일 경계, 삭제 전 잠금을 하나씩 빼면 테스트가 실패
 - 확인: 관문이 시작할 때와 주기마다 `inbox`를 정리하고, 실패와 막힌 파티션을 로그로 냄. 정리가 멈춰도 수신과 종료가 됨. 주기 호출, 시간 제한, 로그를 하나씩 빼면 테스트가 실패. 실제 Postgres에서는 주기를 50ms로 줄여 실행
-- 못 함: 운영 역할 `bot_runtime`으로 정리. bot-deploy에 정리 함수의 `EXECUTE` 권한이 아직 없음. 경보 로그를 담당자에게 보내는 연결
+- 못 함: 경보 로그를 담당자에게 보내는 연결
 - 확인: 관문의 서명 비교, 저장소 허용 목록, 저장 뒤 응답을 하나씩 빼면 테스트가 실패. 실제 Postgres에서 재전송이 한 행이고 DB가 멈추면 503
 - 확인: Jira 수신의 서명 비교, 프로젝트 허용 목록, 408과 503 응답, 재시도 기록을 하나씩 빼면 테스트가 실패. 실제 Postgres에서 재시도가 한 행이고, 식별 헤더가 없으면 본문 해시로 중복을 가림
 - 못 함: 실제 Jira 웹훅 수신과 재시도. 이벤트 종류별 본문에 프로젝트 키가 있는지
@@ -600,7 +603,7 @@ make itest
 - 확인: 예산 API가 가짜 발급자의 토큰에서 발급자, 대상, 만료, 저장소, 워크플로가 하나라도 다르면 거부하고, 실제 Postgres에서 상한을 넘은 실행과 호출을 거부. 확인을 하나씩 빼면 테스트가 실패
 - 못 함: 실제 GitHub Actions 토큰으로 예산 API 호출. review-bot의 연결과 배포가 없음(#41)
 - 못 함: 사내 IdP의 토큰, 실제 Web UI와 CLI를 붙인 복호화(ai-workkit/bot-deploy#35)
-- 못 함: CI에서 TypeScript 구현으로 `testdata/codec/vectors.json` 실행(ai-workkit/bot-runtime#40)
+- 확인: ui-qa의 TypeScript 구현이 `testdata/codec/vectors.json`의 사본을 그 저장소의 CI에서 실행함(ai-workkit/bot-runtime#40)
 - 확인: 테스트용 프록시를 거친 HTTP/2 요청, 리디렉션, WebSocket 업그레이드. `netout/`의 안전장치를 하나씩 빼면 테스트가 실패
 - 확인: bot-deploy의 egress 프록시(Envoy v1.40.2 컨테이너)를 거친 요청 성공, 목록 밖 404, 없는 호스트 503, 프록시 중단의 분류. macOS에서 한 번 실행했고 CI에는 없음
 - 못 함: `netout.proxy.failures` 수집. OpenTelemetry 지표인데 내보내는 설정을 켠 역할이 없어 `/metrics`에도 나오지 않고, bot-deploy의 Collector는 trace만 받음
@@ -654,7 +657,8 @@ make itest
 - 못 함: 운영 Prometheus의 디스패처·게시기 지표 수집. bot-deploy의 수집 대상 설정이 필요함
 - 확인: 실제 Postgres와 Temporal 개발 서버에서 디스패처 프로세스를 봇에 나누는 도중과 커서를 옮기기 전에 `SIGKILL`로 죽였다 살려도 작업마다 실행이 한 번. 중복 거부 정책과 커서 순서를 하나씩 빼면 테스트가 실패
 - 확인: 실제 Postgres와 Temporal 개발 서버에서 `dispatcher run` 프로세스가 이벤트를 워크플로로 시작하고 예약을 등록함. 예약 실행이 작업을 받고, 차단한 봇은 이벤트와 예약 모두 실행되지 않음. 연결을 하나씩 빼면 테스트가 실패
-- 못 함: `dispatcher run` 프로세스가 시작한 실행을 `task.v1` 워커가 끝내는 것(통합 테스트는 같은 `Dispatcher`를 테스트 프로세스에서 돌림). 운영 DB 역할과 배포 매니페스트로 띄우는 일
+- 확인: `dispatcher run` 프로세스가 시작한 실행을 `task.v1` 워커 프로세스가 끝냄([장애 주입 테스트](tests/chaos/README.md))
+- 못 함: 배포 매니페스트로 띄우는 일
 - 못 함: 실제 Slack·GitHub·Jira 본문으로 봇 글 판단
 - 확인: Temporal 1.33.0에서 정의의 추가·변경·삭제가 Schedule에 반영되고 다른 주체의 Schedule은 그대로임. 안전장치를 하나씩 빼면 테스트가 실패
 - 확인: 서버를 4분 멈췄을 때 `skip`과 `run_once`의 동작. macOS에서 한 번 실행했고 CI에는 없음
@@ -666,6 +670,6 @@ make itest
 - 못 함: 실제 봇의 긴 실행
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행
 - 확인: 관문, 디스패처, 게시기, 워커의 통합 테스트가 프로세스마다 자기 DB 역할로 접속해 통과. 준 권한을 하나씩 거두면 권한 표 비교와 동작 테스트가 실패
-- 못 함: bot-deploy가 만든 역할과 PgBouncer를 거친 접속. 네 프로세스의 배포 매니페스트가 아직 없음
+- 못 함: bot-deploy가 만든 역할과 PgBouncer를 거친 접속. 차트(`charts/bot-runtime/`)를 bot-deploy에 아직 더하지 않음
 - 확인: 설정 저장소의 push 세 건이 배포 확인의 통과, 실패, 시간 초과로 기록됨. 실제 Postgres와 Temporal, 가짜 Job 실행기
 - 못 함: 실제 Kubernetes Job과 승격 제안(ai-workkit/bot-runtime#38)
