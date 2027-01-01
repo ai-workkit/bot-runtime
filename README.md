@@ -4,20 +4,64 @@ ai-workkit 봇들이 함께 쓰는 실행 런타임이다. 봇 하나는 이 런
 
 결정 문서: [언어 선택](docs/decisions/0001-언어-선택.md), [공용 런타임](docs/decisions/0002-공용-런타임.md). Postgres·Temporal 운영과 사내·로컬 배포는 `bot-deploy` 저장소의 ADR-0004·0005·0006.
 
-## 흐름
+## 구조와 기술
 
-```text
-Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, inbox 저장 뒤 ack)
-                          │ event.v1 (Postgres inbox)
-                          ▼
-                       디스패처(정의 라우팅, 예산 확인, 워크플로 시작)
-                          │ task.v1 (Temporal 작업 큐)
-                          ▼
-                       공용 워커 풀(동시 실행·예산 제한, 모델 호출, 처리기, 에이전트)
-                          │ output.v1        │ ProposedAction          │ record.Run
-                          ▼                  ▼                         ▼
-                       게시기(모델 없음)   온톨로지 제안 API ─▶ bot-approval ─▶ bot-guard   bot-record
+<!-- archdeck:figure -->
+<a href="README-diagrams/bot-runtime-tech.svg#gh-light-mode-only"><img alt="bot-runtime의 구조와 기술" src="README-diagrams/bot-runtime-tech.svg"></a><a href="README-diagrams/bot-runtime-tech.dark.svg#gh-dark-mode-only" style="display:none"><img alt="bot-runtime의 구조와 기술" src="README-diagrams/bot-runtime-tech.dark.svg"></a>
+
+<details><summary>dg</summary>
+
+```dg
+fig bot-runtime-tech "bot-runtime의 구조와 기술" box=row
+cols a b c d e
+rows r1 r2 r3
+zone rt "bot-runtime" kind=ours : gateway pg dispatcher temporal worker agent publisher
+node src "이벤트 출처" "Slack, GitHub, Jira" icon=org col=a row=r1
+node gateway "관문" "net/http, coder/websocket" icon=gateway col=b row=r1
+node pg "inbox, 예산, 게시 기록" "Postgres 18, pgx" icon=storage col=b row=r2
+node dispatcher "디스패처" "Go, robfig/cron" icon=pipeline col=b row=r3
+node temporal "작업 큐, 워크플로" "Temporal, AES-GCM 코덱" icon=topic col=c row=r2
+node worker "처리기·선언형 워커" "Temporal Go SDK" icon=server col=d row=r1
+node agent "에이전트 워커" "bot-guard, 코딩 에이전트 CLI" icon=agent col=d row=r2
+node publisher "게시기" "Temporal Go SDK, goldmark" icon=endpoint col=d row=r3
+node onto "제안 접수" "ontology API" icon=approve col=a row=r3
+node model "모델" "Anthropic API" icon=model col=e row=r2
+node trace "실행 기록" "Langfuse" icon=metrics col=e row=r1
+node dest "게시할 곳" "Slack, GitHub" icon=org col=e row=r3
+src -> gateway "WebSocket, 웹훅" k=ctrl
+gateway -> pg "event.v1"
+pg -> dispatcher "SQL" k=rule
+dispatcher -> temporal "task.v1"
+dispatcher -> onto "HTTP, JWT" k=ctrl
+temporal -> worker "task.v1"
+temporal -> agent "task.v1"
+temporal -> publisher "output.v1"
+worker -> model "HTTPS" k=ctrl
+agent -> model "HTTPS" k=ctrl
+worker -> trace "OTLP" k=ctrl
+publisher -> dest "HTTPS" k=ctrl
+legend line data "데이터"
+legend line rule "읽기"
+legend line ctrl "운영 전"
 ```
+
+</details>
+<!-- /archdeck:figure -->
+
+「운영 전」은 코드와 테스트는 있지만 실제 상대와 아직 잇지 않은 연결이다. 차트의 역할은 모두 기본값이 꺼짐이다.
+
+| 무엇 | 기술 | 쓰는 곳 |
+|---|---|---|
+| 언어 | Go | 모든 역할. 이미지 하나에 실행 파일을 함께 넣음 |
+| 워크플로와 작업 큐 | Temporal(Go SDK), 페이로드는 AES-GCM으로 암호화 | `dispatch/`, `workflow/`, `worker/`, `publish/`, `codec/` |
+| 저장 | Postgres 18, pgx | `inbox/`, `budget/`, `publish/`, `migrations/` |
+| 큰 이벤트 본문 | S3 호환 저장소, AWS SDK for Go v2 | `claim/` |
+| 수신 | `net/http` 웹훅, coder/websocket(Slack Socket Mode) | `gateway/` |
+| 모델 호출 | Anthropic Go SDK. 에이전트는 bot-guard 샌드박스 안의 Claude Code나 Codex CLI | `model/`, `worker/agent/` |
+| 정의와 경계 형식 | YAML, JSON Schema | `botdef/`, `schema/`, `bots/` |
+| 인증 | JWT(golang-jwt), OIDC(go-oidc) | `wltoken/`, `internal/oidcbearer/` |
+| 관측 | OpenTelemetry(OTLP), Prometheus 지표 | `runrecord/`, `gateway/telemetry/`, `internal/sdkmetrics/` |
+| 배포 | distroless 이미지, Helm 차트 | `Dockerfile`, `charts/bot-runtime/` |
 
 ## 하는 일
 
