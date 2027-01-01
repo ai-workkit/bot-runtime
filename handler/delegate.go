@@ -90,3 +90,14 @@ func Delegate(ctx context.Context, j AgentJob) (jsontext.Value, error) {
 	d.asked = &j
 	return nil, ErrDelegated
 }
+
+// Discard는 에이전트의 답을 들고 다시 불린 처리기가 그 답을 쓰지 않고 끝낼 때 부른다. 부르지 않으면 답을 빠뜨린 것으로 보고 실패한다.
+// 버린 답이 있으면 참이고, 출력에는 답을 쓴 때와 같이 task.OriginAgentSandbox를 적는다.
+func Discard(ctx context.Context) bool {
+	d, ok := ctx.Value(delegationKey{}).(*delegation)
+	if !ok || d.answer == nil {
+		return false
+	}
+	d.read = true
+	return true
+}
