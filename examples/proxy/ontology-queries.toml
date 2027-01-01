@@ -1,6 +1,6 @@
-# 온톨로지 저장된 질의를 부르는 bot-guard 프록시 설정의 예시. 형식은 bot-guard README 「도구 프록시」.
+# 온톨로지의 저장된 질의와 검색을 부르는 bot-guard 프록시 설정의 예시. 형식은 bot-guard README 「도구 프록시」.
 # 선언형 워커가 실행마다 이 파일에서 봇 정의의 도구만 남기고 token_file을 채운 사본으로 프록시를 띄운다.
-# 인자의 이름과 범위는 ontology의 queries/<질의>.yaml과 같아야 한다. limits의 값은 측정값이 아니다.
+# 인자의 이름과 범위는 ontology의 queries/<질의>.yaml과 같아야 한다. 검색은 ontology docs/design/search.md. limits의 값은 측정값이 아니다.
 version = 1
 
 [limits]
@@ -57,3 +57,16 @@ path = "/v1/queries/board-issue-checks?issue={issue}"
 
 [tools.args.issue]
 kind = "segment"
+
+# 검색만 POST이고 인자를 본문에 담는다. 호출할 때 세 인자를 모두 적어야 한다.
+# limit의 상한은 실행 하나가 적을 수 있는 근거 100개를 검색 한 번이 다 쓰지 않게 정한 값이다.
+[[tools]]
+name = "ontology_search"
+description = "제목과 이름으로 이슈, PR, 문서 찾기. text의 낱말이 모두 있는 것만 나온다. more가 true면 결과가 더 있으니 낱말을 더 적어 좁힌다. index가 unavailable이면 제목, ID, 이슈 키가 text와 같은 것만 찾은 결과다"
+upstream = "ontology"
+path = "/v1/queries/search"
+
+[tools.args]
+text = { kind = "text" }
+types = { kind = "some_of", values = ["Doc", "Issue", "PullRequest"] }
+limit = { kind = "integer", min = 1, max = 20 }

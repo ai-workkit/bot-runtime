@@ -112,7 +112,21 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 - 프록시에 환경 변수를 넘기지 않고, 인자에는 설정 파일과 소켓의 경로만 있음. 프록시의 출력은 첫 줄의 거부 코드만 오류에 옮김
 - 토큰을 받지 못하거나 프록시가 뜨지 않으면 모델을 부르지 않고 `declarative_tool`로 실패. 다시 시도함
 - 결과의 `objects[].id`가 모두 [근거](rt-publish.md#근거를-빠뜨린-답)가 됨. 형식이 다르거나, 잘렸거나, 실행 전체에서 100개를 넘으면 모르는 것으로 봄
+- 다 모으지 못한 실행은 로그 `근거를 다 모으지 못함`의 `unread`에 도구와 까닭(`객체를 읽는 법이 없음`, `모르는 응답 모양`, `결과가 더 있음`, `객체가 100개를 넘음`)을 남김. 결과의 글은 적지 않음
 - `Config.Queries`가 없으면 질의 도구를 쓰는 정의로 시작하지 않음. 토큰을 주는 곳이 아직 없어 `cmd/worker`는 이 값을 채우지 않음
+
+### 검색
+
+`ontology_search`는 제목과 이름으로 객체를 찾는 도구. 등록부의 `ontology_query`는 `search`이고 토큰, 프록시, 설정은 저장된 질의와 같음. 계약은 ontology의 [검색](https://github.com/ai-workkit/ontology/blob/main/docs/design/search.md)
+
+- 프록시가 `POST /v1/queries/search`로 보냄. 찾는 말은 본문에만 있음. bot-guard 841130c부터 됨
+- 예시 설정은 `Doc`, `Issue`, `PullRequest`만 찾고 한 번에 20개까지 받음. 유형의 제한은 프록시 설정에만 있고 토큰에는 없음
+- 결과의 `results[].id`가 모두 근거가 됨. 아래는 다 모으지 못한 것으로 봄
+  - 계약에 없는 모양: 모르는 필드, 빠진 필드, `ok`나 `unavailable`이 아닌 `index`. 근거를 하나도 적지 않음. ontology가 필드를 더하면 `searchRefs`도 고쳐야 함
+  - `more`가 `true`: 찾은 객체는 근거로 적지만, 답에 「더 있음」이 적히면 근거에 없는 객체가 드러나므로 방에 올리지 않음
+- `index`가 `unavailable`이어도 돌려준 객체는 근거임. 정확히 같은 것만 찾았다는 사실은 모델이 결과에서 읽음
+- 검색 결과에 있다는 것은 요청자가 볼 수 있다는 뜻뿐임. 방에 올려도 되는지는 게시기가 온톨로지에 [다시 물음](rt-publish.md#근거를-빠뜨린-답)
+- 지금 이 도구를 쓰는 정의는 없음
 
 ## 모델 제공자
 
@@ -195,6 +209,8 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 | 질의를 쓸 수 없으면 모델을 부르지 않음 | `TestRun_StoredQueriesUnavailable` |
 | 질의 설정이 등록부와 다르거나 상류가 둘이면 시작하지 않음 | `TestNew_RejectsQueryConfig`, `TestStoredQueries_Registered` |
 | 질의 결과의 객체를 근거로 모음 | `TestEvidence_Queries` |
+| 검색 결과의 객체를 근거로 모음. 모르는 모양이면 근거를 적지 않고 까닭을 남김 | `TestEvidence_Search`, `TestRun_Search`, `TestRun_SearchUnknownShape` |
+| 정의에 없으면 검색하지 않음. 토큰에도 없음 | `TestRun_SearchNotInDefinition` |
 | 재생할 때 모델을 부르지 않음, 자리 반납 | `TestExecute_EventToOutputAndReplay`(통합) |
 | 패닉을 다시 시도하지 않음 | `TestExecute_PanicIsNotRetried`(통합) |
 | 프록시 주소 제한, 재시도, 오류 구분 | `guardproxy`의 `TestNew_Address`, `TestCall_Replies` |
