@@ -368,6 +368,9 @@ func (r *Runner) answer(ctx context.Context, t task.Task, b bot, c *conversation
 	if err != nil { // 위반한 값에 답의 일부가 들어갈 수 있어 err를 붙이지 않는다
 		return task.Output{}, fail(ErrTypeOutput, "답이 output.v1에 맞지 않음")
 	}
+	if c.read.unknown { // 이 답이 방에 올라가지 않는 까닭은 이 로그에만 남는다
+		activity.GetLogger(ctx).Warn("근거를 다 모으지 못함", "task_id", t.TaskID, "unread", c.read.unread)
+	}
 	return out, nil
 }
 

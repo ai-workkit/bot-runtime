@@ -2,7 +2,7 @@
 # read_only를 적지 않으면 쓰기 도구로 본다. 쓰기 도구는 어떤 정의도 쓸 수 없다.
 # 제공처는 도구마다 하나만 적는다.
 #   bot_guard_path: bot-guard 프록시가 GET으로 부르는 경로
-#   ontology_query: 온톨로지 저장된 질의 이름
+#   ontology_query: 온톨로지 저장된 질의 이름이나 search(제목과 이름으로 객체 찾기)
 read_issue:
   read_only: true
   bot_guard_path: /repos/{repo}/issues/{number}
@@ -25,3 +25,7 @@ board_issue_prs:
 board_issue_checks:
   read_only: true
   ontology_query: board-issue-checks
+# 검색. 봇의 범위 안에서 색인하는 모든 유형의 제목을 읽으므로 정의에 넣을 때 확인한다. 계약은 ontology docs/design/search.md
+ontology_search:
+  read_only: true
+  ontology_query: search

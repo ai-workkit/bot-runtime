@@ -1,6 +1,7 @@
 package declarative
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/ecdsa"
@@ -37,7 +38,10 @@ import (
 	"github.com/ai-workkit/bot-runtime/worker/declarative/guardproxy"
 )
 
-const exampleConfig = "../../examples/proxy/ontology-queries.toml"
+const (
+	exampleConfig = "../../examples/proxy/ontology-queries.toml"
+	searchPath    = "/v1/queries/search"
+)
 
 // 테스트 바이너리가 가짜 bot-guard도 된다. BOT_GUARD에 실제 실행 파일의 절대 경로를 넣으면 그것으로 돈다.
 func TestMain(m *testing.M) {
@@ -66,7 +70,10 @@ func fakeProxy(configFile, socket string) int {
 			BaseURL   string `toml:"base_url"`
 			TokenFile string `toml:"token_file"`
 		} `toml:"upstreams"`
-		Tools []struct{ Name, Description, Upstream, Path string } `toml:"tools"`
+		Tools []struct {
+			Name, Description, Upstream, Path string
+			Args                              map[string]any
+		} `toml:"tools"`
 	}
 	if _, err := toml.DecodeFile(configFile, &config); err != nil || len(config.Tools) == 0 {
 		_, _ = fmt.Fprintln(os.Stderr, "bot-guard: refused: config_tool: 설정이 틀림")
@@ -133,7 +140,17 @@ func fakeProxy(configFile, socket string) int {
 				refuse(w, http.StatusServiceUnavailable, "token_unavailable", 0)
 				return
 			}
-			req, err := http.NewRequest(http.MethodGet, config.Upstreams[t.Upstream].BaseURL+path, nil)
+			method, body := http.MethodGet, []byte(nil)
+			if path == searchPath { // 검색만 인자를 본문에 담아 POST로 보낸다
+				if method = http.MethodPost; len(call.Args) != len(t.Args) {
+					refuse(w, http.StatusForbidden, "bad_args", 0)
+					return
+				}
+				if body, err = json.Marshal(call.Args); err != nil {
+					panic(err)
+				}
+			}
+			req, err := http.NewRequest(method, config.Upstreams[t.Upstream].BaseURL+path, bytes.NewReader(body))
 			if err != nil {
 				panic(err)
 			}
@@ -144,7 +161,7 @@ func fakeProxy(configFile, socket string) int {
 				return
 			}
 			defer func() { _ = res.Body.Close() }()
-			body, err := io.ReadAll(res.Body)
+			answer, err := io.ReadAll(res.Body)
 			if err != nil {
 				panic(err)
 			}
@@ -152,7 +169,7 @@ func fakeProxy(configFile, socket string) int {
 				refuse(w, http.StatusBadGateway, "upstream_status", res.StatusCode)
 				return
 			}
-			_ = json.MarshalWrite(w, map[string]any{"ok": true, "body": string(body)})
+			_ = json.MarshalWrite(w, map[string]any{"ok": true, "body": string(answer)})
 			return
 		}
 		refuse(w, http.StatusForbidden, "unknown_tool", 0)
@@ -162,9 +179,10 @@ func fakeProxy(configFile, socket string) int {
 
 // ontology는 토큰을 실제 검증기로 보고 queries에 있는 질의만 받는 가짜 온톨로지다.
 type ontology struct {
-	signer *wltoken.Signer
-	dir    string // 실행별 디렉터리의 상위
-	config string // 상류를 가짜로 바꾼 examples/proxy/ontology-queries.toml
+	signer   *wltoken.Signer
+	verifier *wltoken.Verifier
+	dir      string // 실행별 디렉터리의 상위
+	config   string // 상류를 가짜로 바꾼 examples/proxy/ontology-queries.toml
 
 	mu     sync.Mutex
 	asked  []string // 200으로 답한 요청
@@ -197,18 +215,27 @@ func newOntology(t *testing.T, answer string) *ontology {
 	if err != nil {
 		t.Fatal(err)
 	}
+	o.verifier = verifier
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		claims, err := verifier.Verify(token, time.Now())
 		name, ok := strings.CutPrefix(r.URL.Path, "/v1/queries/")
+		method, asked := http.MethodGet, r.URL.RequestURI()
+		if r.URL.Path == searchPath {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+			}
+			method, asked = http.MethodPost, asked+" "+string(body)
+		}
 		switch {
 		case err != nil || claims.CheckBot("doc-bot") != nil:
 			w.WriteHeader(http.StatusUnauthorized)
-		case r.Method != http.MethodGet || !ok || claims.Scope != wltoken.ScopeQuery || !slices.Contains(claims.Queries, name):
+		case r.Method != method || !ok || claims.Scope != wltoken.ScopeQuery || !slices.Contains(claims.Queries, name):
 			w.WriteHeader(http.StatusForbidden)
 		default:
 			o.mu.Lock()
-			o.asked = append(o.asked, r.URL.RequestURI())
+			o.asked = append(o.asked, asked)
 			o.mu.Unlock()
 			_, _ = io.WriteString(w, answer)
 		}
@@ -520,12 +547,16 @@ func TestStoredQueries_Registered(t *testing.T) {
 		if err := example.Check(name, tool.OntologyQuery); err != nil {
 			t.Error(err)
 		}
+		answer := twoEndpoints
+		if tool.OntologyQuery == "search" {
+			answer = twoFound
+		}
 		var e evidence
-		if e.add(name, twoEndpoints); e.unknown || len(e.refs) != 2 {
+		if e.add(name, answer); e.unknown || len(e.refs) != 2 {
 			t.Errorf("%s의 결과에서 읽은 객체 %+v", name, e)
 		}
 	}
-	if queries != 5 {
+	if queries != 6 {
 		t.Errorf("질의 %d개", queries)
 	}
 }
@@ -560,6 +591,118 @@ func TestEvidence_Queries(t *testing.T) {
 			}
 			if len(e.refs) != c.refs || e.unknown == c.complete {
 				t.Errorf("근거 %d개, 모름 %t", len(e.refs), e.unknown)
+			}
+		})
+	}
+}
+
+const twoFound = `{"results":[{"type":"Issue","id":"issue:I_1","title":"결제 오류가 남"},{"type":"Doc","id":"doc:github/acme/wiki/결제 안내.md","title":""}],"more":false,"index":"ok"}`
+
+// 검색은 인자를 본문으로 보내고, 찾은 객체가 모두 근거가 된다.
+func TestRun_Search(t *testing.T) {
+	o := newOntology(t, twoFound)
+	dir := bots(t, "tools: [read_issue]", "tools: [ontology_search]")
+	m := &script{replies: []func() (model.Response, error){
+		asks("ontology_search", `{"text":"결제 오류","types":["Issue","Doc"],"limit":20}`), says("답"),
+	}}
+	got, written, err := o.ask(t, dir, "", m, &Queries{Proxy: o.launcher(t), Token: o.mint(t, dir)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(o.asked) != 1 {
+		t.Fatalf("온톨로지가 답한 요청 %q", o.asked)
+	}
+	path, body, _ := strings.Cut(o.asked[0], " ")
+	var sent struct {
+		Text  string
+		Types []string
+		Limit int
+	}
+	if err := json.Unmarshal([]byte(body), &sent, json.RejectUnknownMembers(true), json.MatchCaseInsensitiveNames(true)); err != nil {
+		t.Fatal(err)
+	}
+	if path != searchPath || sent.Text != "결제 오류" || !slices.Equal(sent.Types, []string{"Issue", "Doc"}) || sent.Limit != 20 {
+		t.Errorf("보낸 요청 %q", o.asked[0])
+	}
+	if refs := []string{"issue:I_1", "doc:github/acme/wiki/결제 안내.md"}; !slices.Equal(got.Output.EvidenceRefs, refs) || !got.Output.EvidenceComplete {
+		t.Errorf("근거 %q, 모두 모음 %t", got.Output.EvidenceRefs, got.Output.EvidenceComplete)
+	}
+	if strings.Contains(written, "결제 오류") || strings.Contains(written, "근거를 다 모으지 못함") {
+		t.Errorf("결과와 로그 %s", written)
+	}
+}
+
+// 검색을 적지 않은 정의의 토큰과 프록시로는 검색이 나가지 않는다.
+func TestRun_SearchNotInDefinition(t *testing.T) {
+	o := newOntology(t, twoFound)
+	dir := bots(t, "tools: [read_issue]", "tools: [board_team]")
+	m := &script{replies: []func() (model.Response, error){
+		asks("ontology_search", `{"text":"결제","types":["Issue"],"limit":1}`), says("답"),
+	}}
+	got, _, err := o.ask(t, dir, "", m, &Queries{Proxy: o.launcher(t), Token: o.mint(t, dir)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(o.asked) > 0 || got.Usage.RefusedCalls != 1 {
+		t.Errorf("온톨로지가 답한 요청 %q, 거부 %d번", o.asked, got.Usage.RefusedCalls)
+	}
+	claims, err := o.verifier.Verify(o.tokens[0], time.Now())
+	if err != nil || !slices.Equal(claims.Queries, []string{"board-team"}) {
+		t.Errorf("토큰의 질의 %q, %v", claims.Queries, err)
+	}
+}
+
+// 응답의 모양을 모르면 근거를 하나도 적지 않고 까닭을 로그에 남긴다. 로그에 결과의 글은 없다.
+func TestRun_SearchUnknownShape(t *testing.T) {
+	o := newOntology(t, `{"results":[{"type":"Issue","id":"issue:I_1","title":"비밀 제목"}],"more":false}`)
+	dir := bots(t, "tools: [read_issue]", "tools: [ontology_search]")
+	m := &script{replies: []func() (model.Response, error){asks("ontology_search", `{"text":"결제","types":["Issue"],"limit":1}`), says("답")}}
+	got, written, err := o.ask(t, dir, "", m, &Queries{Proxy: o.launcher(t), Token: o.mint(t, dir)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Output.EvidenceRefs) > 0 || got.Output.EvidenceComplete {
+		t.Errorf("근거 %q, 모두 모음 %t", got.Output.EvidenceRefs, got.Output.EvidenceComplete)
+	}
+	if !strings.Contains(written, "근거를 다 모으지 못함") || !strings.Contains(written, "ontology_search: 모르는 응답 모양") || strings.Contains(written, "비밀 제목") {
+		t.Errorf("결과와 로그 %s", written)
+	}
+}
+
+func TestEvidence_Search(t *testing.T) {
+	const one = `{"type":"Issue","id":"issue:I_1","title":"가"}`
+	for name, c := range map[string]struct {
+		result string
+		refs   int
+		why    string
+	}{
+		"결과 둘":          {twoFound, 2, ""},
+		"빈 결과":          {`{"results":[],"more":false,"index":"ok"}`, 0, ""},
+		"엔진이 멈춤":        {`{"results":[` + one + `],"more":false,"index":"unavailable"}`, 1, ""},
+		"결과가 더 있음":      {`{"results":[` + one + `],"more":true,"index":"ok"}`, 1, "결과가 더 있음"},
+		"저장된 질의의 모양":    {twoEndpoints, 0, "모르는 응답 모양"},
+		"results가 없음":   {`{"more":false,"index":"ok"}`, 0, "모르는 응답 모양"},
+		"results가 null": {`{"results":null,"more":false,"index":"ok"}`, 0, "모르는 응답 모양"},
+		"more가 없음":      {`{"results":[` + one + `],"index":"ok"}`, 0, "모르는 응답 모양"},
+		"index가 없음":     {`{"results":[` + one + `],"more":false}`, 0, "모르는 응답 모양"},
+		"모르는 index":     {`{"results":[` + one + `],"more":false,"index":"partial"}`, 0, "모르는 응답 모양"},
+		"모르는 필드":        {`{"results":[` + one + `],"more":false,"index":"ok","related":[{"id":"issue:I_2"}]}`, 0, "모르는 응답 모양"},
+		"결과의 모르는 필드":    {`{"results":[{"type":"Issue","id":"issue:I_1","title":"가","parent":"issue:I_2"}],"more":false,"index":"ok"}`, 0, "모르는 응답 모양"},
+		"id가 없음":        {`{"results":[` + one + `,{"type":"Issue","title":"나"}],"more":false,"index":"ok"}`, 0, "모르는 응답 모양"},
+		"type이 없음":      {`{"results":[{"id":"issue:I_1","title":"가"}],"more":false,"index":"ok"}`, 0, "모르는 응답 모양"},
+		"title이 없음":     {`{"results":[{"type":"Issue","id":"issue:I_1"}],"more":false,"index":"ok"}`, 0, "모르는 응답 모양"},
+		"근거로 적지 못할 id":  {`{"results":[{"type":"Issue","id":"I_1","title":"가"}],"more":false,"index":"ok"}`, 0, "모르는 응답 모양"},
+		"잘린 결과":         {twoFound + "\n(전체 9바이트 가운데 앞부분)", 0, "모르는 응답 모양"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var e evidence
+			e.add("ontology_search", c.result)
+			var unread []string
+			if c.why != "" {
+				unread = []string{"ontology_search: " + c.why}
+			}
+			if len(e.refs) != c.refs || e.unknown != (c.why != "") || !slices.Equal(e.unread, unread) {
+				t.Errorf("근거 %q, 모름 %t, 까닭 %q", e.refs, e.unknown, e.unread)
 			}
 		})
 	}

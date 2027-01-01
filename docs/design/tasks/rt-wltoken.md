@@ -40,7 +40,7 @@
 - `scope`는 `query`나 `propose` 중 하나. 질의와 제안을 다 하는 실행은 토큰 둘을 받음
 - 에이전트 실행에서 bot-guard 프록시에 주는 토큰은 `query`뿐. 제안은 디스패처가 `propose` 토큰으로 냄
 - ontology ADR-0003의 「봇 토큰에는 `propose` 범위만 있다」와 #32의 「범위(`query`, `propose`)」가 다름. 이슈를 따름. 승인과 실행 범위가 없으므로 모델이 제안까지만 한다는 ADR의 결정은 그대로임
-- 정의의 목록을 토큰에 담음. `query`면 `queries`(정의의 `tools` 가운데 온톨로지 저장된 질의의 이름), `propose`면 `actions`
+- 정의의 목록을 토큰에 담음. `query`면 `queries`(정의의 `tools` 가운데 온톨로지 저장된 질의의 이름. [검색](rt-decl.md#검색)은 `search`), `propose`면 `actions`
   - 온톨로지의 `Bot` 객체에는 도구와 액션이 없음. 정의를 온톨로지로 복제하면 실행 중인 정의 버전과 어긋나는 시간이 생김
 - `owner`(소유 팀)와 `data_scope`도 담음. 예약 실행의 팀 권한과 `data:customer` 표지 판단에 필요함
 
@@ -126,7 +126,7 @@ README 「권한 경계」 표를 바꾸는 PR은 사람 리뷰 두 명을 거�
 | `owner` | 항상 | 정의의 소유 팀 |
 | `data_scope` | 항상 | `internal`, `customer` |
 | `scope` | 항상 | `query`, `propose` |
-| `queries` | `query` | 부를 수 있는 저장된 질의 이름 |
+| `queries` | `query` | 부를 수 있는 저장된 질의 이름. 검색은 `search` |
 | `actions` | `propose` | 제안할 수 있는 액션 유형 id |
 | `approval_id` | 승인 뒤 | 승인 문서의 `proposal_id` |
 
