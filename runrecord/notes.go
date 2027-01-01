@@ -23,7 +23,7 @@ type Notes struct {
 	steps []record.Step
 }
 
-// Begin은 ctx에 Notes를 둔다. 그 뒤로 Set, Model, Tool이 여기에 모인다.
+// Begin은 ctx에 Notes를 둔다. 그 뒤로 Set, Model, Agent, Tool이 여기에 모인다.
 func Begin(ctx context.Context) (context.Context, *Notes) {
 	n := &Notes{attrs: record.Span{}}
 	return context.WithValue(ctx, notesKey{}, n), n
@@ -55,6 +55,21 @@ func Model(ctx context.Context, start time.Time, provider, model string, inputTo
 		attrs[record.CostUSD] = *costUSD
 	}
 	step(ctx, start, "model", attrs)
+}
+
+// Usage는 에이전트 실행 하나가 쓴 토큰과 비용이다.
+type Usage struct {
+	InputTokens, OutputTokens int64 // 입력은 캐시에서 읽거나 캐시에 쓴 토큰을 포함한다
+	CostUSD                   float64
+}
+
+// Agent는 start에 시작해 지금 끝난 에이전트 CLI의 실행을 모델 단계 하나로 더한다. 사용량을 모르면 u는 nil이고 토큰과 비용을 비운다.
+func Agent(ctx context.Context, start time.Time, provider, model string, u *Usage) {
+	attrs := record.Span{record.ProviderName: provider, record.RequestModel: model}
+	if u != nil {
+		attrs[record.InputTokens], attrs[record.OutputTokens], attrs[record.CostUSD] = u.InputTokens, u.OutputTokens, u.CostUSD
+	}
+	step(ctx, start, "agent", attrs)
 }
 
 // Tool은 start에 시작해 지금 끝난 읽기 도구 호출을 단계로 더한다.

@@ -129,6 +129,12 @@ func (r *recorder) Error(msg string, kv ...any) { r.add(msg, kv) }
 
 func (f *fixture) execute(t *testing.T, r *Runner, job task.Task, prepare ...func(*testsuite.TestActivityEnvironment)) (task.Output, error) {
 	t.Helper()
+	res, err := f.result(t, r, job, prepare...)
+	return res.Output, err
+}
+
+func (f *fixture) result(t *testing.T, r *Runner, job task.Task, prepare ...func(*testsuite.TestActivityEnvironment)) (Result, error) {
+	t.Helper()
 	var suite testsuite.WorkflowTestSuite
 	suite.SetLogger(f.log)
 	env := suite.NewTestActivityEnvironment()
@@ -139,9 +145,9 @@ func (f *fixture) execute(t *testing.T, r *Runner, job task.Task, prepare ...fun
 	}
 	value, err := env.ExecuteActivity(ActivityName, job)
 	if err != nil {
-		return task.Output{}, err
+		return Result{}, err
 	}
-	var out task.Output
+	var out Result
 	if err := value.Get(&out); err != nil {
 		t.Fatal(err)
 	}
@@ -608,12 +614,12 @@ func TestOptions(t *testing.T) {
 	var queue string
 	env.SetOnActivityStartedListener(func(info *activity.Info, _ context.Context, _ converter.EncodedValues) { queue = info.TaskQueue })
 	job := job(r)
-	env.ExecuteWorkflow(func(ctx workflow.Context) (out task.Output, err error) {
+	env.ExecuteWorkflow(func(ctx workflow.Context) (out Result, err error) {
 		err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, Options(job)), ActivityName, job).Get(ctx, &out)
 		return out, err
 	})
-	var out task.Output
-	if err := env.GetWorkflowResult(&out); err != nil || out.Body != "답" {
+	var out Result
+	if err := env.GetWorkflowResult(&out); err != nil || out.Output.Body != "답" {
 		t.Fatalf("출력 %+v, 오류 %v", out, err)
 	}
 	if queue != "agent" {

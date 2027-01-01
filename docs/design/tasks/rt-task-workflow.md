@@ -112,7 +112,7 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 |---|---|---|---|---|
 | `handler` | `handler.run` | 워크플로와 같은 큐 | `handler.Options(t)` | `Output`, `Run`, `Proposals`. `Job`이 있으면 아래 |
 | `declarative` | `declarative.run` | 워크플로와 같은 큐 | `declarative.Execute(ctx, t)` | `Output`, `Run` |
-| `agent` | `agent.run` | `agent` | `agent.Options(t)` | `Output`. 기록 없음 |
+| `agent` | `agent.run` | `agent` | `agent.Options(t)` | `Output`, `Run`. 기록은 [토큰과 비용](rt-record.md#단계의-비용)의 단계뿐 |
 | `external`(`runs_on: temporal`) | `external.run` | 워크플로와 같은 큐 | `budget.WithSlot` 안에서 [전용 워커 계약](rt-uiqa.md)의 옵션 | `output`, `run`(`jsontext.Value`) |
 | 그 밖, `runs_on: github_actions` | 없음 | | | `task_unsupported` |
 

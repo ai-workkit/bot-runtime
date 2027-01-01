@@ -173,7 +173,9 @@ func call(ctx workflow.Context, kind string, t task.Task) (handler.Result, error
 		answer, err = declarative.Execute(ctx, t)
 		r.Output, r.Run = answer.Output, answer.Run
 	case "agent":
-		err = workflow.ExecuteActivity(bound(ctx, agent.Options(t)), agent.ActivityName, t).Get(ctx, &r.Output)
+		var answer agent.Result
+		err = workflow.ExecuteActivity(bound(ctx, agent.Options(t)), agent.ActivityName, t).Get(ctx, &answer)
+		r.Output, r.Partial = answer.Output, answer.Partial
 	case "external":
 		r.Output, r.Run, err = callExternal(ctx, t, bound)
 	default:
@@ -204,15 +206,29 @@ func callHandler(ctx workflow.Context, t task.Task, bound func(workflow.Context,
 	if err := workflow.ExecuteActivity(bound(ctx, agent.Options(t)), agent.DelegateName, t, *first.Job).Get(ctx, &answer); err != nil {
 		return kept, err
 	}
+	spent := answer.Partial
+	answer.Partial = runrecord.Partial{}
+	// merge는 두 기록을 잇는다. 합치지 못하면 앞 기록만 남기고 실행을 실패로 끝낸다
+	merge := func(r handler.Result, a, b jsontext.Value) (handler.Result, error) {
+		run, err := runrecord.Merge(a, b)
+		if err != nil {
+			return handler.Result{Partial: runrecord.Partial{Run: a}}, temporal.NewNonRetryableApplicationError("에이전트의 기록을 합치지 못함", runrecord.ErrType, err)
+		}
+		r.Run = run
+		return r, nil
+	}
 	if late() {
+		if kept, err = merge(kept, first.Run, spent.Run); err != nil {
+			return kept, err
+		}
 		return kept, failure(ErrTypeTimeout, "에이전트의 답을 받은 뒤에 deadline이 지남")
 	}
-	// 처리기를 처음부터 다시 부르므로 first의 기록은 합치지 않는다. 합치면 단계가 두 번 남는다
+	// 처리기를 처음부터 다시 부르므로 first의 기록은 합치지 않는다. 합치면 단계가 두 번 남는다. 에이전트는 한 번만 돌았다
 	var last handler.Result
 	if err := workflow.ExecuteActivity(bound(ctx, handler.Options(t)), handler.ResumeName, t, answer).Get(ctx, &last); err != nil {
-		return handler.Result{}, err
+		return handler.Result{Partial: spent}, err
 	}
-	return last, nil
+	return merge(last, spent.Run, last.Run)
 }
 
 // callExternal은 전용 워커를 부른다. 옵션은 docs/design/tasks/rt-uiqa.md 「호출」.

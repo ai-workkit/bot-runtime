@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"unicode/utf8"
+
+	"github.com/ai-workkit/bot-runtime/runrecord"
 )
 
 // 에이전트에 맡길 일과 답의 크기 상한. 둘 다 Temporal 이력에 남는다. 측정값이 아닌 설계 값이다.
@@ -41,7 +43,9 @@ func (j AgentJob) Digest() string {
 }
 
 // AgentAnswer는 에이전트 활동이 형식을 확인한 답이다.
+// Partial은 에이전트 실행의 기록이다. 워크플로가 떼어 내므로 처리기에는 가지 않는다.
 type AgentAnswer struct {
+	runrecord.Partial
 	Job   string         `json:"job"` // AgentJob.Digest
 	Value jsontext.Value `json:"value"`
 }

@@ -38,6 +38,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/runrecord"
 	"github.com/ai-workkit/bot-runtime/schedule"
 	"github.com/ai-workkit/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/worker/agent"
 	"github.com/ai-workkit/bot-runtime/worker/declarative"
 )
 
@@ -131,6 +132,7 @@ type harness struct {
 	cards    []publish.ApprovalCard
 	job      *handler.AgentJob // 처리기가 에이전트에 맡길 일
 	real     *handler.Runner   // 있으면 가짜 대신 부른다
+	spent    runrecord.Partial // agent.run이 돌려줄 기록. 활동은 단계만 남긴다
 	// 아래를 바꿔 활동의 결과를 정한다. 비어 있으면 성공한다.
 	bot      func(j task.Task) (task.Output, runrecord.Partial, []handler.ProposedAction, error)
 	publish  func(ctx context.Context) (publish.Receipt, error)
@@ -200,10 +202,10 @@ func newHarness(t *testing.T, j task.Task) *harness {
 		out, p, _, err := h.bot(j)
 		return declarative.Result{Output: out, Partial: p}, err
 	})
-	register("agent.run", func(ctx context.Context, j task.Task) (task.Output, error) {
+	register("agent.run", func(ctx context.Context, j task.Task) (agent.Result, error) {
 		note(ctx)
 		out, _, _, err := h.bot(j)
-		return out, err
+		return agent.Result{Output: out, Partial: h.spent}, err
 	})
 	register(externalActivity, func(ctx context.Context, _ string, j task.Task) (externalResult, error) {
 		note(ctx)
@@ -381,7 +383,7 @@ func TestRun_CallsActivityByKind(t *testing.T) {
 			if bot.bound < 11*time.Minute || bot.bound > 12*time.Minute || post.bound != time.Hour {
 				t.Errorf("ScheduleToCloseTimeout %v, %v", bot.bound, post.bound)
 			}
-			hasSteps := id != "code-research" // 에이전트 활동은 기록을 돌려주지 않는다
+			hasSteps := id != "code-research" // 에이전트 활동은 단계만 돌려주고 속성은 남기지 않는다
 			if got["bot.execution_status"] != "success" || got[runrecord.PublishedRef] != "900" || (got["bot.example.files"] == int64(3)) != hasSteps {
 				t.Errorf("기록 %v", got)
 			}
@@ -714,7 +716,7 @@ func TestRun_PublishRecordConflict(t *testing.T) {
 func TestRun_NoActivityWorker(t *testing.T) {
 	j := job("code-research")
 	h := newHarness(t, j)
-	h.env.OnActivity("agent.run", mock.Anything, mock.Anything).Return(task.Output{}, temporal.NewTimeoutError(enums.TIMEOUT_TYPE_SCHEDULE_TO_CLOSE, nil))
+	h.env.OnActivity("agent.run", mock.Anything, mock.Anything).Return(agent.Result{}, temporal.NewTimeoutError(enums.TIMEOUT_TYPE_SCHEDULE_TO_CLOSE, nil))
 	err := h.run(&j, State{})
 	if _, ok := errors.AsType[*temporal.TimeoutError](err); !ok || len(h.posted) != 0 {
 		t.Errorf("오류 %v, 게시 %d건", err, len(h.posted))

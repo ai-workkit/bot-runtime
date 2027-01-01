@@ -8,11 +8,13 @@
 
 ```go
 ctx = workflow.WithActivityOptions(ctx, agent.Options(t))
-err := workflow.ExecuteActivity(ctx, agent.ActivityName, t).Get(ctx, &out) // t는 task.Task, out은 task.Output
+err := workflow.ExecuteActivity(ctx, agent.ActivityName, t).Get(ctx, &result) // t는 task.Task, result는 agent.Result
 ```
 
 - `agent.Options`가 정하는 값: task queue `agent`, `StartToCloseTimeout`은 `budget.timeout_seconds`에 정리 시간 70초를 더한 값, heartbeat 상한 30초, 최대 3회 시도
 - 활동을 부르기 전에 `budget.Begin`으로 실행을 셈. 세지 않은 실행은 `budget_invalid_call`로 막힘
+- `agent.Result`는 출력(`output.v1`)과 [실행 기록](rt-record.md#단계의-비용)에 더할 단계. 실패한 실행의 단계는 오류의 details에 있음
+- 전에는 결과가 `output.v1`이었음. `kind: agent`의 워크플로와 활동은 같은 큐라 [같은 빌드](rt-queues.md#배포-중-실행-보호)끼리만 만나 섞이지 않음. `agent.delegate`는 다른 큐에서 부르지만 필드가 하나 늘었을 뿐이라 앞뒤 빌드가 서로 읽음
 - 출력의 `body_origins`에는 항상 `agent_sandbox`가 들어감
 - 도구가 있는 정의의 Slack 답은 방에 올라가지 않고 요청자에게만 감. 샌드박스 안에서 무엇을 읽었는지 워커가 알 수 없음([근거](rt-publish.md#근거를-빠뜨린-답))
 
@@ -77,6 +79,7 @@ CLI ── stdio ──▶ bot-guard mcp ── srt 프록시 ──▶ bot-guar
 | 런처의 거부, 런처를 띄우지 못함 | 0 |
 | 사용량이 없거나 0, 시간·메모리 상한, 취소, 워커 멈춤 | 예약한 만큼 쓴 것으로 남음 |
 
+- 같은 사용량과 비용을 [실행 기록](rt-record.md#단계의-비용)에도 남김. 장부와 다르게 세는 경우도 거기 있음
 - 사용량은 샌드박스 안의 CLI가 스스로 적은 값. 표준 출력에 쓸 수 있는 에이전트가 줄여 적는 것은 막지 못함
 - 앞 시도가 토큰을 썼으면 다시 시도한 실행은 CLI를 띄우지 않고 끝남(`budget_exceeded`의 `run_tokens`나 `agent_budget`). 워커가 멈추거나 죽은 실행도 예약이 남아 있어 여기 해당
 
@@ -149,6 +152,7 @@ CLI ── stdio ──▶ bot-guard mcp ── srt 프록시 ──▶ bot-guar
 
 - 작업의 `traceparent` 아래 `agent <CLI>` span 하나
 - 속성: `bot.id`, `bot.version`, `bot.latency_ms`(실행 시간), `bot.agent.max_rss_bytes`(0.5초마다 잰 RSS 합의 최댓값). 실패하면 상태에 오류 종류
+- 토큰과 비용은 이 span이 아니라 실행 기록의 단계에 있음
 - `bot.agent.max_rss_bytes`는 bot-record의 `schema/bot-record.yaml`에 없는 이름
 
 ## 워커 설정
