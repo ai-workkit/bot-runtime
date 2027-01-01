@@ -602,7 +602,7 @@ make itest
 - 못 함: CI에서 TypeScript 구현으로 `testdata/codec/vectors.json` 실행(ai-workkit/bot-runtime#40)
 - 확인: 테스트용 프록시를 거친 HTTP/2 요청, 리디렉션, WebSocket 업그레이드. `netout/`의 안전장치를 하나씩 빼면 테스트가 실패
 - 확인: bot-deploy의 egress 프록시(Envoy v1.40.2 컨테이너)를 거친 요청 성공, 목록 밖 404, 없는 호스트 503, 프록시 중단의 분류. macOS에서 한 번 실행했고 CI에는 없음
-- 못 함: `netout.proxy.failures` 수집. bot-deploy의 Collector가 trace만 받고, 관문은 지표를 내보내지 않음
+- 못 함: `netout.proxy.failures` 수집. OpenTelemetry 지표인데 내보내는 설정을 켠 역할이 없어 `/metrics`에도 나오지 않고, bot-deploy의 Collector는 trace만 받음
 - 확인: 가짜 CLI로 에이전트 활동의 정상, 시간 초과, 비정상 종료. 런처 확인, 시간 초과 뒤 프로세스 그룹 종료, 메모리 상한을 하나씩 빼면 테스트가 실패
 - 확인: 가짜 CLI와 도구 프록시로 에이전트에 `bot-guard mcp`를 넘기고, 프록시의 도구가 정의와 다르거나 도구 서버가 붙지 않은 실행을 거부함. 실행 전체를 예약하고 CLI의 사용량으로 정산하는 것은 실제 Postgres와 Temporal에서도 실행. 비교, 거부, 예약, 정산을 하나씩 빼면 테스트가 실패
 - 확인: 가짜 CLI로 처리기가 에이전트에 일을 맡기고 형식을 갖춘 답을 받음. 정의에 `agent`가 없는 처리기, 형식에 어긋난 답, 다시 불려 다른 일을 맡긴 처리기는 실패. 실제 Temporal 개발 서버에서 두 큐를 오가는 실행, 취소, 이력 재생도 실행
