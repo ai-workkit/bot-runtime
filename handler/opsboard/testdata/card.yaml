@@ -1,0 +1,12 @@
+schema: ops-board.card_rule.v1
+id: alert-card
+range: 3h
+step: 5m
+compare_offset: 168h
+deploy_lookback: 24h
+sample_traces: 3
+targets:
+  - slo: demo-shop-errors
+    trace: {status: error}
+    namespace: demo
+    deployment: demo-shop

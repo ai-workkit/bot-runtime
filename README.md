@@ -69,7 +69,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. `dispatcher run`이 1분마다 맞춤 |
 | `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)), 하루 비용 상한에 닿은 봇의 자동 멈춤 | 있음. 선언형 활동이 자리의 임대를 갱신함. 워크플로가 실행마다 하루 실행 수를 셈. 선언형 활동이 모델 요청마다 비용을 예약하고 정산함. 에이전트 활동은 실행 전체를 예약하고 CLI가 알려 준 사용량으로 정산함. API를 띄우는 프로세스는 `cmd/budget-api` |
 | `cmd/budget-api/` | GitHub Actions에서 도는 봇의 예산 예약과 정산을 받는 서버. OIDC 토큰의 워크플로로 봇을 정함([계약](docs/design/tasks/rt-budget.md#cmdbudget-api)) | 있음. 부르는 봇과 배포는 계획 |
-| `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 에이전트에 일을 맡기는 `Delegate`, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)), work-bot을 잇는 `handler/workbot`([계약](docs/design/tasks/rt-workbot.md)), deploy-check를 잇는 `handler/deployverify`([계약](docs/design/tasks/rt-deployverify.md)) | 있음. `handler/workbot`은 스레드 읽기와 질의 토큰이 없어 워커에 등록하지 않음. `handler/deployverify`는 Job을 만들 권한이 없어 등록하지 않음 |
+| `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 에이전트에 일을 맡기는 `Delegate`, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)), work-bot을 잇는 `handler/workbot`([계약](docs/design/tasks/rt-workbot.md)), deploy-check를 잇는 `handler/deployverify`([계약](docs/design/tasks/rt-deployverify.md)), ops-board를 잇는 `handler/opsboard`([계약](docs/design/tasks/rt-opsboard.md)) | 있음. `handler/workbot`은 스레드 읽기와 질의 토큰이 없어 워커에 등록하지 않음. `handler/deployverify`는 Job을 만들 권한이 없어 등록하지 않음. `handler/opsboard`는 알림 저장소와 지표 접속이 없어 등록하지 않음 |
 | `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하고 정의의 도구를 `bot-guard mcp`로 연결하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음 |
 | `model/` | 모델 제공자 인터페이스와 Anthropic 구현([계약](docs/design/tasks/rt-decl.md#모델-제공자)) | 있음 |
 | `worker/declarative/` | 선언형 정의의 모델 호출과 도구 루프를 실행하는 활동, bot-guard 도구 프록시 클라이언트([계약](docs/design/tasks/rt-decl.md)) | 있음. 온톨로지 질의는 토큰을 주는 곳이 없어 아직 켜지 못함 |
@@ -517,6 +517,8 @@ make itest
 - 확인: 가짜 Socket Mode 서버에서 모르는 버튼 거부, 승인 게이트의 거부·실패·시간 초과 때 ack 금지를 하나씩 빼면 테스트가 실패. 실제 Postgres에서 승인 버튼은 inbox에 남지 않고 기록 버튼은 다시 와도 한 행
 - 확인: 승인 버튼의 결과를 관문 역할로 넣고 게시기 역할로 읽어 한 번만 보내고 지움. 게시기는 `hooks.slack.com`에만 연결. 주소 검사와 권한을 하나씩 빼면 테스트가 실패
 - 못 함: 실제 Slack 앱에서 버튼을 눌렀을 때의 오류 표시와 재전송(ai-workkit/bot-runtime#6), 실제 `response_url`에 보낸 글
+- 확인: ops-board의 예약 실행이 알림 카드 하나를 방에 올리고, inbox에 두 번 넣은 같은 버튼이 작업과 표 하나가 됨. 실제 Postgres와 Temporal, 가짜 Slack과 Prometheus
+- 못 함: 봇의 글에 투표 버튼 붙이기, 운영 워커에서 ops-board 실행(ai-workkit/bot-runtime#39)
 - 못 함: 실제 Slack 앱의 Socket Mode 연결, 재전송, 연결 갱신. Slack 앱이 없음(ai-workkit/bot-runtime#6)
 - 확인: 수신 span에 본문·토큰 없음, 결과의 합과 받은 수와 span 수의 일치, 내보내기가 멈췄을 때의 응답. 관련 코드를 하나씩 빼면 테스트가 실패. 실제 Postgres와 가짜 OTLP 수신기에서 bot-record `reconcile`의 불일치 0건
 - 못 함: 실제 Collector와 Langfuse로 보낸 관문 span의 대사, 하루 한 번 돌리는 대사 프로세스

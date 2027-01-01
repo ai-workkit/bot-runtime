@@ -192,6 +192,41 @@ func TestFromEvent_OriginValues(t *testing.T) {
 	}
 }
 
+const buttonBody = `{"type":"block_actions","user":{"id":"U0CLICK","team_id":"T0USER"},"container":{"type":"message","message_ts":"1798000000.000300","channel_id":"C0OPS"},` +
+	`"message":{"ts":"1798000000.000300"},"response_url":"https://hooks.slack.com/actions/T0/1/a","actions":[{"action_id":"alert_needed","value":"a/1"}]}`
+
+func TestFromEvent_Button(t *testing.T) {
+	e := readEvent(t, "slack-mention")
+	e.Type = "block_actions.alert_needed"
+	for name, c := range map[string]struct{ body, thread string }{
+		"방의 글":   {buttonBody, "1798000000.000300"},
+		"스레드의 글": {strings.Replace(buttonBody, `"message":{`, `"message":{"thread_ts":"1798000000.000100",`, 1), "1798000000.000100"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e.Body = json.RawMessage(c.body)
+			v := throughTemporal(t, fromEvent(t, mentionRun(), e, 1, "notify"))
+			want := &Target{Kind: "slack", App: "notify", Channel: "C0OPS", ThreadTS: c.thread}
+			if v.Trigger != "human" || v.OnBehalfOf != "slack:T0EXAMPLE/U0CLICK" || !reflect.DeepEqual(v.ReplyTo, want) {
+				t.Errorf("작업 %s %s %+v, 기대값 %+v", v.Trigger, v.OnBehalfOf, v.ReplyTo, want)
+			}
+			sameDocument(t, v.Input.Body, []byte(strings.Replace(c.body, `"response_url":"https://hooks.slack.com/actions/T0/1/a",`, "", 1)))
+		})
+	}
+	for name, body := range map[string]string{
+		"누른 사람 없음":    strings.Replace(buttonBody, `"id":"U0CLICK",`, "", 1),
+		"글이 아닌 곳의 버튼": strings.Replace(buttonBody, `"message_ts":"1798000000.000300",`, "", 1),
+		"방 없음":        strings.Replace(buttonBody, `,"channel_id":"C0OPS"`, "", 1),
+		"필드가 겹침":      strings.Replace(buttonBody, `"message":{`, `"response_url":"https://hooks.slack.com/actions/T0/1/b","message":{`, 1),
+	} {
+		e.Body = json.RawMessage(body)
+		v, err := FromEvent(mentionRun(), e, 1, "notify")
+		var invalid *InvalidError
+		if !errors.As(err, &invalid) || !reflect.DeepEqual(v, Task{}) {
+			t.Errorf("%s: 작업 %+v, 오류 %v, 기대값은 *InvalidError와 빈 작업", name, v, err)
+		}
+	}
+}
+
 func TestFromSchedule_WithoutTarget(t *testing.T) {
 	at := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
 	v, err := FromSchedule(mentionRun(), "weekly_report", at, nil)

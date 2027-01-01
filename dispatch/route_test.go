@@ -317,6 +317,59 @@ func TestRoute_OncePerBot(t *testing.T) {
 	}
 }
 
+// 켜진 봇 하나가 notify 앱의 버튼 둘을 받는다.
+func TestRoute_Button(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "bots", "runtime.yaml"), "max_total_concurrency: 1\n")
+	definition := filepath.Join(dir, "bots", "ops-board", "bot.yaml")
+	write(t, definition, `id: ops-board
+owner: example-team
+tier: core
+enabled: true
+kind: handler
+entry: ops-board
+triggers:
+  - {source: button, app: notify, action_ids: [alert_needed, alert_not_needed]}
+models: []
+tools: []
+actions: []
+output: {publish: origin, max_chars: 100, link_hosts: []}
+data_scope: internal
+budget: {max_concurrency: 1, max_runs_per_day: 1, max_tokens_per_run: 0, timeout: 1m, max_cost_per_day: 0}
+`)
+	settings := filepath.Join(dir, "settings.json")
+	write(t, settings, `{"slack_apps": {"chat": "A0CHAT", "notify": "A0NOTIFY"}, "values": {}}`)
+	d, err := OpenDefinitions(filepath.Join(dir, "bots"), settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	click := func(app, typ string) event.Received {
+		return event.Received{Source: event.SourceSlack, App: app, Tenant: "T0", Type: typ,
+			Body: []byte(`{"user":{"id":"U0CLICK"},"container":{"channel_id":"C0OPS","message_ts":"1798000000.000100"}}`)}
+	}
+	r := route(t, d.Index(),
+		click("A0NOTIFY", "block_actions.alert_needed"), click("A0NOTIFY", "block_actions.alert_not_needed"),
+		click("A0CHAT", "block_actions.alert_needed"), click("A0NOTIFY", "block_actions.other"), click("A0NOTIFY", "alert_needed"))
+	var got []string
+	for _, v := range r.Tasks {
+		got = append(got, v.BotID+" "+v.EventRef.Type+" "+v.ReplyTo.App)
+	}
+	want := []string{"ops-board block_actions.alert_needed notify", "ops-board block_actions.alert_not_needed notify"}
+	if !slices.Equal(got, want) || len(r.Rejected) != 0 {
+		t.Errorf("작업 %q, 거절 %v, 기대값 %q", got, r.Rejected, want)
+	}
+	unrouted := map[Ignored]int{
+		{Unrouted, "slack", "block_actions.alert_needed"}: 1, {Unrouted, "slack", "block_actions.other"}: 1, {Unrouted, "slack", "alert_needed"}: 1}
+	if !maps.Equal(r.Ignored, unrouted) {
+		t.Errorf("버린 이벤트 %v, 기대값 %v", r.Ignored, unrouted)
+	}
+
+	write(t, settings, `{"slack_apps": {"chat": "A0CHAT"}, "values": {}}`)
+	if _, err := OpenDefinitions(filepath.Join(dir, "bots"), settings); err == nil || !strings.Contains(err.Error(), "slack_apps에 notify가 없음") {
+		t.Errorf("설정에 앱이 없을 때의 오류 %v", err)
+	}
+}
+
 func TestRoute_Task(t *testing.T) {
 	dir, settings := examples(t)
 	x := openDefinitions(t, dir, settings).Index()
