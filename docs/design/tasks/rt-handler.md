@@ -91,6 +91,7 @@ out, err := t.NewOutput(task.Result{Body: render(value), ReadOrigins: []string{t
 어긋난 처리기
 
 - 일을 맡기고 `ErrDelegated`로 끝나지 않음, 둘을 맡김, 다시 불렸을 때 다른 일을 맡기거나 맡기지 않음: `handler_delegate`. `Prompt`에 시각이나 난수를 넣은 처리기가 여기 걸림
+- 답이 필요 없어진 처리기는 `handler.Discard`로 버렸음을 알림. 부르지 않으면 답을 빠뜨린 것이라 `handler_delegate`. 버린 실행도 `agent_sandbox`를 적음
 - 답을 받고 `body_origins`에 `agent_sandbox`가 없음: `handler_output`. 빠지면 [쓰기 제안의 정책 승인](rt-task.md)과 방 게시의 판정이 에이전트가 쓴 글인 줄 모름
 - 글 64KiB, 형식 16KiB, 답 64KiB 이하. 모두 이력에 남는 값이고 측정값이 아님
 
@@ -184,7 +185,7 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 | 큐로 워커 고르기, 고른 워커의 설정만 요구 | `TestRun_MissingSettings`, `TestRun_PicksWorkerByQueue`(통합) |
 | 처리기나 선언형 정의가 쓰지 않는 큐 거부, 동시 활동 상한 | `TestHandlerWorker_Queue`, `TestRegisterDeclarative_Settings` |
 | 정의에 `agent`가 없으면 맡길 수 없음 | `TestDelegate_NeedsAgentInDefinition`, `TestDelegate_Kind`(에이전트 워커), `TestConditionalFields` |
-| 맡긴 일과 답의 대조, 출처 표시 | `TestDelegate_Misuse` |
+| 맡긴 일과 답의 대조, 출처 표시 | `TestDelegate_Misuse`, `TestDiscard` |
 | 처리기 → 에이전트 → 형식을 갖춘 답, 취소 | `TestRun_HandlerAsksAgentCLI`, `TestTask_HandlerDelegates`(통합), `TestTask_CancelReachesDelegatedAgent`(통합) |
 | 관문 이벤트로 예제 봇 실행 | `TestExampleBot_FromGatewayEvent`(통합) |
 

@@ -156,3 +156,33 @@ func TestDelegate_Misuse(t *testing.T) {
 		t.Errorf("오류 %v", err)
 	}
 }
+
+// 답을 버린 것도 답을 받은 실행이라 출처를 적어야 한다. 버릴 답이 없으면 거짓이다.
+func TestDiscard(t *testing.T) {
+	dir := definitions(t, withAgent...)
+	job := newTask(t, dir, time.Now().Add(time.Hour))
+	given := handler.AgentAnswer{Job: question.Digest(), Value: jsontext.Value(`{"text":"답"}`)}
+	discarding := func(origins ...string) (handle, *bool) {
+		got := new(bool)
+		return func(ctx context.Context, t task.Task) (task.Output, []handler.ProposedAction, error) {
+			*got = handler.Discard(ctx)
+			out, err := t.NewOutput(task.Result{ReadOrigins: origins})
+			return out, nil, err
+		}, got
+	}
+
+	h, got := discarding(task.OriginAgentSandbox)
+	if out, err := resume(t, newRunner(t, dir, h), job, given); err != nil || !*got || out.Output.Body != "" {
+		t.Errorf("결과 %+v, 버림 %t, %v", out, *got, err)
+	}
+	h, _ = discarding()
+	_, err := resume(t, newRunner(t, dir, h), job, given)
+	_ = checkFailure(t, err, handler.ErrTypeOutput, false)
+	h, got = discarding()
+	if _, _, err := run(t, newRunner(t, dir, h), job); err != nil || *got {
+		t.Errorf("답 없이 불렀을 때 버림 %t, %v", *got, err)
+	}
+	if handler.Discard(t.Context()) {
+		t.Error("활동 밖에서 참")
+	}
+}

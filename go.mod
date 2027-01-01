@@ -8,7 +8,7 @@ require (
 	github.com/ai-workkit/bot-record v0.1.2-0.20261231104313-15546fda0794
 	github.com/ai-workkit/deploy-check v0.0.0-20261231104429-d6a6c49245f2
 	github.com/ai-workkit/ops-board v0.0.0-20261231182452-a4c531c548ab
-	github.com/ai-workkit/work-bot v0.0.0-20261231024837-db1db8f1638c
+	github.com/ai-workkit/work-bot v0.0.0-20261231141116-f7645ce6856d
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.3
