@@ -4,20 +4,64 @@ ai-workkit 봇들이 함께 쓰는 실행 런타임이다. 봇 하나는 이 런
 
 결정 문서: [언어 선택](docs/decisions/0001-언어-선택.md), [공용 런타임](docs/decisions/0002-공용-런타임.md). Postgres·Temporal 운영과 사내·로컬 배포는 `bot-deploy` 저장소의 ADR-0004·0005·0006.
 
-## 흐름
+## 구조와 기술
 
-```text
-Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, inbox 저장 뒤 ack)
-                          │ event.v1 (Postgres inbox)
-                          ▼
-                       디스패처(정의 라우팅, 예산 확인, 워크플로 시작)
-                          │ task.v1 (Temporal 작업 큐)
-                          ▼
-                       공용 워커 풀(동시 실행·예산 제한, 모델 호출, 처리기, 에이전트)
-                          │ output.v1        │ ProposedAction          │ record.Run
-                          ▼                  ▼                         ▼
-                       게시기(모델 없음)   온톨로지 제안 API ─▶ bot-approval ─▶ bot-guard   bot-record
+<!-- archdeck:figure -->
+<a href="README-diagrams/bot-runtime-tech.svg#gh-light-mode-only"><img alt="bot-runtime의 구조와 기술" src="README-diagrams/bot-runtime-tech.svg"></a><a href="README-diagrams/bot-runtime-tech.dark.svg#gh-dark-mode-only" style="display:none"><img alt="bot-runtime의 구조와 기술" src="README-diagrams/bot-runtime-tech.dark.svg"></a>
+
+<details><summary>dg</summary>
+
+```dg
+fig bot-runtime-tech "bot-runtime의 구조와 기술" box=row
+cols a b c d e
+rows r1 r2 r3
+zone rt "bot-runtime" kind=ours : gateway pg dispatcher temporal worker agent publisher
+node src "이벤트 출처" "Slack, GitHub, Jira" icon=org col=a row=r1
+node gateway "관문" "net/http, coder/websocket" icon=gateway col=b row=r1
+node pg "inbox, 예산, 게시 기록" "Postgres 18, pgx" icon=storage col=b row=r2
+node dispatcher "디스패처" "Go, robfig/cron" icon=pipeline col=b row=r3
+node temporal "작업 큐, 워크플로" "Temporal, AES-GCM 코덱" icon=topic col=c row=r2
+node worker "처리기·선언형 워커" "Temporal Go SDK" icon=server col=d row=r1
+node agent "에이전트 워커" "bot-guard, 코딩 에이전트 CLI" icon=agent col=d row=r2
+node publisher "게시기" "Temporal Go SDK, goldmark" icon=endpoint col=d row=r3
+node onto "제안 접수" "ontology API" icon=approve col=a row=r3
+node model "모델" "Anthropic API" icon=model col=e row=r2
+node trace "실행 기록" "Langfuse" icon=metrics col=e row=r1
+node dest "게시할 곳" "Slack, GitHub" icon=org col=e row=r3
+src -> gateway "WebSocket, 웹훅" k=ctrl
+gateway -> pg "event.v1"
+pg -> dispatcher "SQL" k=rule
+dispatcher -> temporal "task.v1"
+dispatcher -> onto "HTTP, JWT" k=ctrl
+temporal -> worker "task.v1"
+temporal -> agent "task.v1"
+temporal -> publisher "output.v1"
+worker -> model "HTTPS" k=ctrl
+agent -> model "HTTPS" k=ctrl
+worker -> trace "OTLP" k=ctrl
+publisher -> dest "HTTPS" k=ctrl
+legend line data "데이터"
+legend line rule "읽기"
+legend line ctrl "운영 전"
 ```
+
+</details>
+<!-- /archdeck:figure -->
+
+「운영 전」은 코드와 테스트는 있지만 실제 상대와 아직 잇지 않은 연결이다. 차트의 역할은 모두 기본값이 꺼짐이다.
+
+| 무엇 | 기술 | 쓰는 곳 |
+|---|---|---|
+| 언어 | Go | 모든 역할. 이미지 하나에 실행 파일을 함께 넣음 |
+| 워크플로와 작업 큐 | Temporal(Go SDK), 페이로드는 AES-GCM으로 암호화 | `dispatch/`, `workflow/`, `worker/`, `publish/`, `codec/` |
+| 저장 | Postgres 18, pgx | `inbox/`, `budget/`, `publish/`, `migrations/` |
+| 큰 이벤트 본문 | S3 호환 저장소, AWS SDK for Go v2 | `claim/` |
+| 수신 | `net/http` 웹훅, coder/websocket(Slack Socket Mode) | `gateway/` |
+| 모델 호출 | Anthropic Go SDK. 에이전트는 bot-guard 샌드박스 안의 Claude Code나 Codex CLI | `model/`, `worker/agent/` |
+| 정의와 경계 형식 | YAML, JSON Schema | `botdef/`, `schema/`, `bots/` |
+| 인증 | JWT(golang-jwt), OIDC(go-oidc) | `wltoken/`, `internal/oidcbearer/` |
+| 관측 | OpenTelemetry(OTLP), Prometheus 지표 | `runrecord/`, `gateway/telemetry/`, `internal/sdkmetrics/` |
+| 배포 | distroless 이미지, Helm 차트 | `Dockerfile`, `charts/bot-runtime/` |
 
 ## 하는 일
 
@@ -558,7 +602,7 @@ make itest
 - 못 함: CI에서 TypeScript 구현으로 `testdata/codec/vectors.json` 실행(ai-workkit/bot-runtime#40)
 - 확인: 테스트용 프록시를 거친 HTTP/2 요청, 리디렉션, WebSocket 업그레이드. `netout/`의 안전장치를 하나씩 빼면 테스트가 실패
 - 확인: bot-deploy의 egress 프록시(Envoy v1.40.2 컨테이너)를 거친 요청 성공, 목록 밖 404, 없는 호스트 503, 프록시 중단의 분류. macOS에서 한 번 실행했고 CI에는 없음
-- 못 함: `netout.proxy.failures` 수집. bot-deploy의 Collector가 trace만 받고, 관문은 지표를 내보내지 않음
+- 못 함: `netout.proxy.failures` 수집. OpenTelemetry 지표인데 내보내는 설정을 켠 역할이 없어 `/metrics`에도 나오지 않고, bot-deploy의 Collector는 trace만 받음
 - 확인: 가짜 CLI로 에이전트 활동의 정상, 시간 초과, 비정상 종료. 런처 확인, 시간 초과 뒤 프로세스 그룹 종료, 메모리 상한을 하나씩 빼면 테스트가 실패
 - 확인: 가짜 CLI와 도구 프록시로 에이전트에 `bot-guard mcp`를 넘기고, 프록시의 도구가 정의와 다르거나 도구 서버가 붙지 않은 실행을 거부함. 실행 전체를 예약하고 CLI의 사용량으로 정산하는 것은 실제 Postgres와 Temporal에서도 실행. 비교, 거부, 예약, 정산을 하나씩 빼면 테스트가 실패
 - 확인: 가짜 CLI로 처리기가 에이전트에 일을 맡기고 형식을 갖춘 답을 받음. 정의에 `agent`가 없는 처리기, 형식에 어긋난 답, 다시 불려 다른 일을 맡긴 처리기는 실패. 실제 Temporal 개발 서버에서 두 큐를 오가는 실행, 취소, 이력 재생도 실행
