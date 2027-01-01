@@ -80,7 +80,6 @@ client, err := netout.New(cfg.ModelBaseURL) // 목록 밖 주소가 있으면 �
 
 ## 남은 것
 
-- 게시기에서 `netout.New` 호출(#28). 관문은 Slack 앱이 있으면, 워커는 켜진 선언형 정의가 있으면 기동할 때 부름
 - `cmd/worker`가 실행하는 에이전트 CLI의 모델 호출은 Go 클라이언트를 거치지 않음. bot-guard 샌드박스와 egress 프록시가 막음
-- 서비스 파드에 `EGRESS_ALLOW`를 넣는 차트와 Compose 설정. 서비스를 더하는 bot-deploy PR이 함
+- Compose 서비스에 `EGRESS_ALLOW`를 넣는 설정. 차트는 `egress.allow` 값으로 넣음. 서비스를 더하는 bot-deploy PR이 함
 - 지표 수집. 관문은 `MeterProvider`를 두지 않고, bot-deploy의 Collector는 trace만 받음

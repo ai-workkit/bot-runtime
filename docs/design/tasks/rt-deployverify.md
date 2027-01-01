@@ -66,4 +66,4 @@ deploy-check의 `promote.New`가 `promote_deploy` 제안을 만들지만 이 실
 - 확인: 서비스 여럿, 무시한 이벤트, 취소 뒤 다시 시도, 설정 저장소를 읽지 못함. `go test ./handler/deployverify`
 - 못 함: 관문의 웹훅부터 잇는 것, 실제 Kubernetes Job, 실제 GitHub의 파일 읽기
 - 못 함: 실패한 서비스의 관련 PR 계산(`Suspects`). GitHub 토큰과 이전 통과 기록이 필요함
-- 못 함: 본문이 커서 `body_ref`로 넘어온 push. 처리기 활동이 아직 거부함(#20)
+- 못 함: 본문이 커서 `body_ref`로 넘어온 push의 배포 확인. 처리기 활동은 객체 저장소에서 본문을 읽음

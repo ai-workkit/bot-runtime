@@ -125,7 +125,7 @@
 
 - 표기가 같으므로 디스패처(#16)는 문자열을 그대로 비교. 예외 하나: 정의가 GitHub 이벤트 이름만 적었으면(`pull_request`) `type`에서 첫 `.` 앞부분과 비교해 모든 동작을 받음
 - `action`을 거르는 이유: `repository_dispatch`의 `action`은 호출한 쪽이 정한 임의의 글([GitHub 문서](https://docs.github.com/en/webhooks/webhook-events-and-payloads#repository_dispatch))
-- 정의의 `button`에 맞는 `type`은 `block_actions.<action_id>`([계약](rt-slack-interact.md)). 디스패처는 아직 이 트리거를 쓰지 않음
+- 정의의 `button`에 맞는 `type`은 `block_actions.<action_id>`([계약](rt-slack-interact.md))
 - 정의의 `schedule`에 맞는 `type`은 없음. 예약은 inbox를 거치지 않음(#31)
 
 ### 호환 규칙
