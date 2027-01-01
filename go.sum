@@ -21,8 +21,8 @@ github.com/ai-workkit/deploy-check v0.0.0-20261231104429-d6a6c49245f2 h1:FB/z5ja
 github.com/ai-workkit/deploy-check v0.0.0-20261231104429-d6a6c49245f2/go.mod h1:PQO79ZA+r1iYPl79aXSROFKYdMQkSm8Ww7nd4/rNQIQ=
 github.com/ai-workkit/ops-board v0.0.0-20261231182452-a4c531c548ab h1:aZYi21F1AUYIiTYpmJzsGaz7/bG8AoJn1PW+2IW3dYE=
 github.com/ai-workkit/ops-board v0.0.0-20261231182452-a4c531c548ab/go.mod h1:5QVVMXFqKAbzbEEgScsNc4domVFsL4q1QpH+Z8VhlR8=
-github.com/ai-workkit/work-bot v0.0.0-20261231024837-db1db8f1638c h1:NGyRVFrP2vVt2JJjcOOyv+NZEs9G/TTZ15bQ9SQHBaQ=
-github.com/ai-workkit/work-bot v0.0.0-20261231024837-db1db8f1638c/go.mod h1:o1Gn9WaYbnlZ2PLZl6umMq/xg7S3mWrO3keI1oNvxoA=
+github.com/ai-workkit/work-bot v0.0.0-20261231141116-f7645ce6856d h1:dKvs6tNHxETuU06JPlEA1ibF6YQhDVNdtCKKm9KyQWs=
+github.com/ai-workkit/work-bot v0.0.0-20261231141116-f7645ce6856d/go.mod h1:OrcMh2kGRh0AVlptlJNwtd7AacX/pIFDyJcsYDmD4VQ=
 github.com/alecthomas/template v0.0.0-20160405071501-a0175ee3bccc/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=
 github.com/alecthomas/template v0.0.0-20190718012654-fb15b899a751/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=
 github.com/alecthomas/units v0.0.0-20151022065526-2efee857e7cf/go.mod h1:ybxpYRFXyAe+OPACYpWeL0wqObRcbAqCMya13uyzqw0=
