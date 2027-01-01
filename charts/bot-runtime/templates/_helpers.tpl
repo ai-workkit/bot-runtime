@@ -54,10 +54,30 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 {{- end }}
 {{- end -}}
 
+{{- define "bot-runtime.claimEnv" -}}
+{{- with .Values.claimS3 -}}
+{{- if eq .dispatcherAccount.name .workerAccount.name }}{{ fail "claimS3: dispatcherAccount와 workerAccount의 Secret이 같음. 워커가 쓰고 지우는 권한을 받게 됨" }}{{ end -}}
+- {name: CLAIM_S3_ENDPOINT, value: {{ .endpoint | quote }}}
+- {name: CLAIM_S3_BUCKET, value: {{ .bucket | quote }}}
+{{- with .region }}
+- {name: CLAIM_S3_REGION, value: {{ . | quote }}}
+{{- end }}
+- {name: CLAIM_S3_ACCESS_KEY_FILE, value: /etc/bot-runtime/claim-s3/access-key}
+- {name: CLAIM_S3_SECRET_KEY_FILE, value: /etc/bot-runtime/claim-s3/secret-key}
+{{- end -}}
+{{- end -}}
+
+{{- /* 인자는 그 역할의 계정. dispatcherAccount나 workerAccount */ -}}
+{{- define "bot-runtime.claimFiles" -}}
+- {secret: {{ .name | quote }}, key: {{ .accessKey | quote }}, path: claim-s3/access-key}
+- {secret: {{ .name | quote }}, key: {{ .secretKey | quote }}, path: claim-s3/secret-key}
+{{- end -}}
+
 {{- define "bot-runtime.egressEnv" -}}
 {{- /* gRPC도 HTTPS_PROXY를 따르므로 Temporal의 호스트를 뺀다 */ -}}
 {{- $noProxy := printf "%s,%s" .root.Values.noProxy (regexReplaceAll ":[0-9]+$" .root.Values.temporal.address "") -}}
 {{- with .root.Values.otlp.tracesURL }}{{- $noProxy = printf "%s,%s" $noProxy (urlParse .).hostname }}{{- end -}}
+{{- if .claims }}{{- $noProxy = printf "%s,%s" $noProxy (urlParse .root.Values.claimS3.endpoint).hostname }}{{- end -}}
 - {name: EGRESS_ALLOW, value: {{ join "," .egress.allow | quote }}}
 - {name: HTTPS_PROXY, value: {{ .egress.proxy | quote }}}
 - {name: NO_PROXY, value: {{ $noProxy | quote }}}

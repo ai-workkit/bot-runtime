@@ -32,7 +32,18 @@ otlp:
   # LANGFUSE_TRACING_ENVIRONMENT. 비면 보내지 않음
   environment: ""
 
-# 아웃바운드 프록시를 거치지 않을 이름. temporal.address와 otlp.tracesURL의 호스트는 차트가 더함
+# 128KiB를 넘는 이벤트 본문을 두는 객체 저장소(docs/design/tasks/rt-claim.md). endpoint를 비우면 끄고, 그런 이벤트는 작업이 되지 않음
+# 켜기 전에 할 일과 켜는 순서는 docs/design/tasks/rt-image.md 「큰 이벤트 본문의 저장소」
+claimS3:
+  endpoint: ""
+  bucket: bot-runtime-claim
+  # 비면 us-east-1
+  region: ""
+  # 디스패처는 쓰고 지우는 계정, 활동 워커는 읽는 계정. 같은 Secret은 받지 않음
+  dispatcherAccount: {name: "", accessKey: access-key, secretKey: secret-key}
+  workerAccount: {name: "", accessKey: access-key, secretKey: secret-key}
+
+# 아웃바운드 프록시를 거치지 않을 이름. temporal.address, otlp.tracesURL, claimS3.endpoint의 호스트는 차트가 더함
 noProxy: .svc,.cluster.local
 
 gateway:

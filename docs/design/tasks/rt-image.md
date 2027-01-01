@@ -18,9 +18,9 @@
 | Deployment | 받는 비밀값 | DB 사용자 |
 |---|---|---|
 | `gateway` | DB 비밀번호, 웹훅 서명 비밀값 둘, Slack 앱 토큰, 승인 게이트의 호출자 키 | `bot_gateway` |
-| `dispatcher` | DB 비밀번호, Temporal 인증서, 페이로드 키, 워크로드 토큰의 서명 키 | `bot_dispatcher` |
+| `dispatcher` | DB 비밀번호, Temporal 인증서, 페이로드 키, 워크로드 토큰의 서명 키. [`claimS3`](#큰-이벤트-본문의-저장소)를 켜면 객체 저장소에 쓰고 지우는 계정 | `bot_dispatcher` |
 | `worker-<큐>-workflow-<커밋>` | DB 비밀번호, Temporal 인증서, 페이로드 키 | `bot_worker` |
-| `worker-<큐>-activity-<커밋>` | Temporal 인증서, 페이로드 키. 켜진 선언형 정의가 있는 큐(`declarative: true`)만 DB 비밀번호와 모델 키를 더 받음 | `bot_worker` |
+| `worker-<큐>-activity-<커밋>` | Temporal 인증서, 페이로드 키. 켜진 선언형 정의가 있는 큐(`declarative: true`)만 DB 비밀번호와 모델 키를 더 받음. `claimS3`를 켜면 객체 저장소를 읽는 계정 | `bot_worker` |
 | `record-worker` | Temporal 인증서, 페이로드 키 | 없음 |
 | `publisher` | DB 비밀번호, Temporal 인증서, 페이로드 키, Slack 봇 토큰, GitHub 토큰, 온톨로지 키 | `bot_publisher` |
 | `codec-server` | 페이로드 키 | 없음 |
@@ -31,6 +31,39 @@
 - `agent` 큐의 활동 워커는 이 차트로 띄우지 못함. bot-guard 런처와 샌드박스가 있는 호스트가 필요함([계약](rt-agent.md)). 이 큐의 워크플로 워커는 띄울 수 있고 두 워커의 `WORKER_BUILD_ID`가 같아야 함
 - 네트워크 정책은 두지 않음. bot-deploy가 구성요소의 라벨로 만듦
 - 마이그레이션을 적용하기 전에 [DB 역할](../db-roles.md)이 모두 있어야 함. 켜지 않는 `budget-api`의 `bot_budget_api`와 이 차트가 띄우지 않는 화면 QA 워커의 `bot_external_worker`도 없으면 권한 마이그레이션이 실패함
+
+## 큰 이벤트 본문의 저장소
+
+128KiB를 넘는 본문을 [객체 저장소](rt-claim.md)에 두는 설정. 이슈 [#206](https://github.com/ai-workkit/bot-runtime/issues/206). 기본은 꺼짐이고 그런 이벤트는 작업이 되지 않음
+
+```yaml
+claimS3:
+  endpoint: http://bot-platform-s3-all-in-one:8333
+  bucket: bot-runtime-claim
+  dispatcherAccount: {name: claim-s3-dispatcher}
+  workerAccount: {name: claim-s3-worker}
+```
+
+- 버킷과 Secret의 이름은 [bot-deploy의 계정](https://github.com/ai-workkit/bot-deploy/blob/main/docs/design/secrets.md#객체-저장소의-계정)과 같음. 키 이름의 기본값도 그쪽의 `access-key`, `secret-key`
+- 디스패처와 모든 큐의 활동 워커만 받음. 워크플로 워커와 `record-worker`에는 붙이지 않음
+- 렌더링이 실패하는 값: 계정 하나만 줌, 두 계정이 같은 Secret, `endpoint` 없이 계정만 줌
+- 앞 빌드의 활동 워커(`previousTags`)도 같은 설정을 받음
+
+켜기 전에 있어야 할 것
+
+1. 디스패처의 `DescribeWorkflowExecution`을 허용하는 Temporal 서버 이미지([bot-deploy #200](https://github.com/ai-workkit/bot-deploy/pull/200)부터). **이 이미지를 먼저 배포함.** 없으면 본문은 쓰이지만 정리가 `경보 claim`으로 끝나 객체가 지워지지 않고 쌓임
+2. 두 Secret과 버킷, SeaweedFS를 다시 시작해 읽힌 계정
+3. 디스패처와 활동 워커에서 객체 저장소로 가는 네트워크 정책(bot-deploy). 없으면 디스패처가 시작하지 못함
+
+값 하나가 디스패처와 워커를 함께 바꾸므로 [워커 먼저](rt-claim.md#설정)의 순서는 배포를 둘로 나눠 지킴
+
+| | 켤 때 | 끌 때 |
+|---|---|---|
+| 첫 배포 | `claimS3`를 채우고 `dispatcher.enabled: false` | `dispatcher.enabled: false` |
+| 기다림 | 활동 워커가 모두 바뀔 때까지 | 돌던 실행이 끝날 때까지. 먼저 끄면 본문을 읽지 못한 실행이 실패함 |
+| 둘째 배포 | `dispatcher.enabled: true` | `claimS3`를 비우고 `dispatcher.enabled: true` |
+
+디스패처가 멈춘 동안 이벤트는 inbox에 남고 다시 뜨면 이어서 시작함.
 
 ## 워커의 교체
 
@@ -61,12 +94,13 @@
 | `https`로 받는 Collector | 관문과 기록 워커가 루프백이 아닌 평문 주소를 거부함 |
 | 관문의 지표 9090 수집 | `bot-platform/metrics: temporal-sdk` 라벨은 Temporal SDK 지표를 내는 파드만 가짐 |
 | `egress-budget-api` 프록시 | 예산 API를 켤 때 |
+| 디스패처와 활동 워커에서 객체 저장소(8333)로 가는 경로 | `claimS3`를 켤 때. 활동 워커는 `bot-platform/egress: worker`와 `bot-runtime/mode: activity` 라벨로 고름 |
 
 ## 테스트
 
 | 확인하는 것 | 테스트 |
 |---|---|
-| `latest`와 다이제스트 없는 태그, 빠진 필수 값 거부. 역할마다 받는 비밀값과 DB 사용자. 읽기 전용 루트와 사용자. 앞 빌드의 워커가 남음. 묶은 차트의 이미지 | `tests/chart.sh` |
+| `latest`와 다이제스트 없는 태그, 빠진 필수 값 거부. 역할마다 받는 비밀값과 DB 사용자. 읽기 전용 루트와 사용자. 앞 빌드의 워커가 남음. `claimS3`는 기본에서 아무것도 더하지 않고, 켜면 디스패처와 활동 워커가 자기 계정만 받음. 묶은 차트의 이미지 | `tests/chart.sh` |
 | 이미지에 든 파일과 사용자. 차트가 렌더링한 명령, 환경 변수, 파일로 띄운 프로세스가 준비 상태가 되고 SIGTERM에 0으로 끝남. 이미지에 든 마이그레이션의 적용 | `internal/testenv/run.sh "$PWD/tests/image.sh"` |
 
 `tests/image.sh`가 보지 않는 것
@@ -74,4 +108,4 @@
 - 실제 GitHub의 토큰 발급자. 예산 API는 이름이 `oidc.test`인 로컬 발급자에 붙임
 - Temporal mTLS. 개발 서버가 받지 않아 `TEMPORAL_TLS_*`를 뺌
 - 이미지에 든 정의로 도는 워커. 정의가 모두 꺼져 있어 예제 정의를 붙임
-- 선언형 활동 워커, 쿠버네티스 안에서의 동작
+- 선언형 활동 워커, `claimS3`를 켠 프로세스, 쿠버네티스 안에서의 동작

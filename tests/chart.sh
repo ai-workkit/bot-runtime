@@ -11,7 +11,7 @@ same() { [ "$2" = "$3" ] || { diff <(echo "$3") <(echo "$2") >&2 || true; fail "
 
 helm lint --strict charts/bot-runtime -f "$values" >"$tmp/lint" || { cat "$tmp/lint" >&2; exit 1; }
 render >"$tmp/all.yaml"
-get() { yq -Nr "select(.kind == \"Deployment\") | $1" "$tmp/all.yaml" | sed '/^$/d'; } # yq는 다른 종류의 문서마다 빈 줄을 냄
+get() { yq -Nr "select(.kind == \"Deployment\") | $1" "${from:-$tmp/all.yaml}" | sed '/^$/d'; } # yq는 다른 종류의 문서마다 빈 줄을 냄
 
 # refuse <오류에 있어야 하는 말> <helm 인자>...
 refuse() {
@@ -64,6 +64,46 @@ worker-domain-platform-team-workflow-0123456789ab: bot_worker
 T
 )"
 get '.spec.template.spec.containers[0].env[] | select(.name == "DATABASE_URL") | .value' | grep -q ' user=bot_dispatcher ' || fail "디스패처의 DB 사용자"
+
+# 큰 이벤트 본문의 저장소. 기본은 꺼짐이고, 켜면 디스패처와 활동 워커만 자기 계정을 받음
+if grep -niE 'claim[-_]s3' "$tmp/all.yaml"; then fail "켜지 않은 객체 저장소의 설정이 있음"; fi
+claim=(--set claimS3.endpoint=http://s3.test:8333)
+dispatcher_account=(--set claimS3.dispatcherAccount.name=claim-s3-dispatcher)
+worker_account=(--set claimS3.workerAccount.name=claim-s3-worker)
+refuse claimS3/workerAccount/name "${claim[@]}" "${dispatcher_account[@]}"
+refuse claimS3/dispatcherAccount/name "${claim[@]}" "${worker_account[@]}"
+refuse claimS3/workerAccount/name "${worker_account[@]}"
+refuse claimS3/dispatcherAccount/name "${dispatcher_account[@]}"
+refuse "Secret이 같음" "${claim[@]}" "${dispatcher_account[@]}" --set claimS3.workerAccount.name=claim-s3-dispatcher
+claim+=("${dispatcher_account[@]}" "${worker_account[@]}")
+refuse claimS3/endpoint "${claim[@]}" --set claimS3.endpoint=http://s3.test:8333/path
+refuse claimS3/endpoint "${claim[@]}" --set claimS3.endpoint=http://user:pass@s3.test
+refuse claimS3/bucket "${claim[@]}" --set claimS3.bucket=
+refuse claimS3/workerAccount/secretKey "${claim[@]}" --set claimS3.workerAccount.secretKey=
+render "${claim[@]}" --set claimS3.region=test-1 >"$tmp/claim.yaml"
+same "객체 저장소의 계정" "$(from=$tmp/claim.yaml secrets)" "$(secrets | sed -E \
+  -e 's/^(dispatcher: .*) ontology-tls/\1 claim-s3-dispatcher ontology-tls/' \
+  -e 's/^(worker-.*-activity-[0-9a-f]+: .*bot-worker-tls)/\1 claim-s3-worker/')"
+# shellcheck disable=SC2016  # $n과 $s는 yq의 변수
+same "객체 저장소의 키 파일" "$(from=$tmp/claim.yaml get '.metadata.name as $n | .spec.template.spec.volumes[0].projected.sources[].secret |
+  select(.name == "claim-s3-*") | .name as $s | .items[] | [$n, $s, .key, .path] | join(" ")')" "$(
+  for role in dispatcher worker-domain-platform-team-activity-0123456789ab worker-core-activity-0123456789ab; do
+    for key in access-key secret-key; do echo "$role claim-s3-${role%%-*} $key claim-s3/$key"; done
+  done)"
+# 이름은 프로세스가 읽는 것과 같아야 함. 일부만 있으면 프로세스가 시작하지 않음
+env_names=$(sed -nE 's/^.*"(CLAIM_S3_[A-Z_]+)".*$/\1/p' claim/body.go | sort)
+for role in dispatcher worker-core-activity-0123456789ab worker-domain-platform-team-activity-0123456789ab; do
+  same "${role}의 객체 저장소 환경 변수" "$(from=$tmp/claim.yaml get "select(.metadata.name == \"$role\") | .spec.template.spec.containers[0].env[] |
+    select(.name == \"CLAIM_S3_*\") | .name" | sort)" "$env_names"
+done
+same "객체 저장소의 환경 변수 값" "$(from=$tmp/claim.yaml get '.spec.template.spec.containers[0].env[] | select(.name == "CLAIM_S3_*") | .name + "=" + .value' | sort -u)" \
+  "CLAIM_S3_ACCESS_KEY_FILE=/etc/bot-runtime/claim-s3/access-key
+CLAIM_S3_BUCKET=bot-runtime-claim
+CLAIM_S3_ENDPOINT=http://s3.test:8333
+CLAIM_S3_REGION=test-1
+CLAIM_S3_SECRET_KEY_FILE=/etc/bot-runtime/claim-s3/secret-key"
+same "저장소를 프록시에서 뺀 역할" "$(from=$tmp/claim.yaml get 'select(.spec.template.spec.containers[0].env |
+  any_c(.name == "NO_PROXY" and (.value | test(",s3\.test$")))) | .metadata.name')" worker-core-activity-0123456789ab
 
 # 모든 파드의 이미지, 사용자, 읽기 전용 루트
 same "이미지" "$(get .spec.template.spec.containers[].image | sort -u)" "ghcr.io/ai-workkit/bot-runtime:$(yq .image.tag "$values")"
