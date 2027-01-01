@@ -25,9 +25,14 @@
 {{- $env = append $env (include "bot-runtime.databaseEnv" (dict "root" $ "user" "bot_worker")) }}
 {{- $files = append (concat $files (include "bot-runtime.databaseFiles" (list $ $w.databasePassword) | fromYamlArray)) (dict "path" "budget.yaml") }}
 {{- end }}
+{{- $claims := and (eq $mode "activity") $.Values.claimS3.endpoint }}
+{{- if $claims }}
+{{- $env = append $env (include "bot-runtime.claimEnv" $) }}
+{{- $files = concat $files (include "bot-runtime.claimFiles" $.Values.claimS3.workerAccount | fromYamlArray) }}
+{{- end }}
 {{- if and (eq $mode "activity") $queue.declarative }}
 {{- $env = append $env "- {name: WORKER_ANTHROPIC_KEY_FILE, value: /etc/bot-runtime/anthropic-key}" }}
-{{- $env = append $env (include "bot-runtime.egressEnv" (dict "root" $ "egress" $w.egress)) }}
+{{- $env = append $env (include "bot-runtime.egressEnv" (dict "root" $ "egress" $w.egress "claims" $claims)) }}
 {{- $files = append $files (dict "secret" $w.anthropicKey.name "key" $w.anthropicKey.key "path" "anthropic-key") }}
 {{- end }}
 ---

@@ -10,6 +10,7 @@
     "temporal",
     "codecKeyring",
     "otlp",
+    "claimS3",
     "noProxy",
     "gateway",
     "dispatcher",
@@ -119,6 +120,80 @@
           "pattern": "^[a-z0-9_-]{0,40}$",
           "not": {
             "pattern": "^langfuse"
+          }
+        }
+      }
+    },
+    "claimS3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "endpoint",
+        "bucket",
+        "region",
+        "dispatcherAccount",
+        "workerAccount"
+      ],
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "pattern": "^(https?://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?)?$"
+        },
+        "bucket": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+        },
+        "region": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]*$"
+        },
+        "dispatcherAccount": {
+          "$ref": "#/definitions/s3Account"
+        },
+        "workerAccount": {
+          "$ref": "#/definitions/s3Account"
+        }
+      },
+      "if": {
+        "properties": {
+          "endpoint": {
+            "minLength": 1
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "dispatcherAccount": {
+            "properties": {
+              "name": {
+                "$ref": "#/definitions/secretName"
+              }
+            }
+          },
+          "workerAccount": {
+            "properties": {
+              "name": {
+                "$ref": "#/definitions/secretName"
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "dispatcherAccount": {
+            "properties": {
+              "name": {
+                "const": ""
+              }
+            }
+          },
+          "workerAccount": {
+            "properties": {
+              "name": {
+                "const": ""
+              }
+            }
           }
         }
       }
@@ -1004,6 +1079,28 @@
         },
         "key": {
           "type": "string"
+        }
+      }
+    },
+    "s3Account": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "accessKey",
+        "secretKey"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "accessKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "secretKey": {
+          "type": "string",
+          "minLength": 1
         }
       }
     },

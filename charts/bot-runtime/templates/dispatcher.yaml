@@ -6,10 +6,15 @@
 {{- $files = append $files (dict "secret" .ontology.signingKey.name "key" .ontology.signingKey.key "path" "wltoken-key") }}
 {{- $files = append $files (dict "secret" .ontology.caSecret.name "key" .ontology.caSecret.key "path" "ontology-ca.crt") }}
 {{- end }}
+{{- $env := list (include "bot-runtime.temporalEnv" $) (include "bot-runtime.dispatcherEnv" (dict "root" $ "dispatcher" .)) }}
+{{- if $.Values.claimS3.endpoint }}
+{{- $env = append $env (include "bot-runtime.claimEnv" $) }}
+{{- $files = concat $files (include "bot-runtime.claimFiles" $.Values.claimS3.dispatcherAccount | fromYamlArray) }}
+{{- end }}
 {{- include "bot-runtime.deployment" (dict
       "root" $ "name" "dispatcher" "command" (list "/dispatcher" "run" "-bots" "/bots" "-settings" "/etc/bot-runtime/settings.json")
       "strategy" (dict "type" "Recreate") "metrics" true "podLabels" (dict "bot-platform/metrics" "temporal-sdk")
-      "env" (printf "%s\n%s" (include "bot-runtime.temporalEnv" $) (include "bot-runtime.dispatcherEnv" (dict "root" $ "dispatcher" .)))
+      "env" (join "\n" $env)
       "files" $files "probe" (dict "httpGet" (dict "path" "/metrics" "port" "metrics")) "resources" .resources) }}
 {{- end }}
 {{- end }}
