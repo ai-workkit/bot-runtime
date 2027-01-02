@@ -32,6 +32,11 @@ output: {publish: origin, max_chars: 200, link_hosts: []}
 // gateCard는 승인 게이트가 접수 응답으로 주는 것과 같은 카드를 만든다.
 func gateCard(t *testing.T, from task.Task, reason string) ApprovalCard {
 	t.Helper()
+	return templateCard(t, from, reason, signature.CardTemplate)
+}
+
+func templateCard(t *testing.T, from task.Task, reason string, template int64) ApprovalCard {
+	t.Helper()
 	defs, err := cardDefinitions()
 	if err != nil {
 		t.Fatal(err)
@@ -52,6 +57,7 @@ func gateCard(t *testing.T, from task.Task, reason string) ApprovalCard {
 	if err != nil {
 		t.Fatal(err)
 	}
+	content.Template = template
 	c.Message, err = card.New(content, card.View{
 		ProposalID: c.ProposalID, RequestedBy: "person:alice", Required: 1, ExpiresAt: time.Unix(vectorNow, 0),
 	})
@@ -165,6 +171,44 @@ func TestPublishCard_Forged(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := gateCard(t, from, "p95 3초")
+			change(&c)
+			_, err := p.PublishCard(t.Context(), c)
+			wantRule(t, err, ruleCard)
+		})
+	}
+}
+
+// 거절 이유를 고르는 카드도 게이트가 만든 그대로만 올린다.
+func TestPublishCard_RejectReasons(t *testing.T) {
+	slack := serve(t, func(w http.ResponseWriter, _ request) {
+		answerSlack(w, `{"ok":true,"channel":"C0APPROVE","ts":"3.000003"}`)
+	})
+	p, from := cardPublisher(t, slack)
+	c := templateCard(t, from, "p95 3초", signature.CardTemplateReasons)
+	if _, err := p.PublishCard(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	if got := slack.posts(); len(got) != 1 || strings.Count(got[0].body, `"value":"weak_evidence:`) != 1 {
+		t.Fatalf("요청 %+v", got)
+	}
+
+	p, from = cardPublisher(t, serve(t, func(http.ResponseWriter, request) { t.Error("거부할 카드를 올림") }))
+	menu := func(c *ApprovalCard) *card.Element { return &c.Message.Blocks[len(c.Message.Blocks)-1].Elements[1] }
+	plain := gateCard(t, from, "p95 3초")
+	for name, change := range map[string]func(*ApprovalCard){
+		"항목의 글":       func(c *ApprovalCard) { menu(c).Options[0].Text.Text = "필요 없음" },
+		"항목의 값":       func(c *ApprovalCard) { menu(c).Options[0].Value = menu(c).Options[1].Value },
+		"항목을 뺌":       func(c *ApprovalCard) { menu(c).Options = menu(c).Options[1:] },
+		"다른 템플릿의 버튼":  func(c *ApprovalCard) { *menu(c) = *menu(&plain) },
+		"카드에 보이는 저장소": editCard(repo, "ai-workkit/other"),
+		"제안의 다른 인자":   func(c *ApprovalCard) { c.Params = []byte(strings.Replace(string(c.Params), "p1", "p2", 1)) },
+		"다른 템플릿의 해시": func(c *ApprovalCard) {
+			at := len(c.Message.Blocks) - 2
+			c.Message.Blocks[at].Text.Text = plain.Message.Blocks[at].Text.Text
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := templateCard(t, from, "p95 3초", signature.CardTemplateReasons)
 			change(&c)
 			_, err := p.PublishCard(t.Context(), c)
 			wantRule(t, err, ruleCard)

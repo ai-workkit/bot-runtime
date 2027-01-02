@@ -127,7 +127,7 @@ func (c ApprovalCard) Identify(cardSHA256 string) (ApprovalCard, error) {
 		if err != nil {
 			continue // 다른 버전의 파라미터일 수 있다
 		}
-		if sum, err := content.SHA256(); err == nil && sum == cardSHA256 {
+		if _, ok := content.Shown(cardSHA256); ok {
 			c.TypeVersion, c.Target = def.Version, target
 			return c, nil
 		}
@@ -163,7 +163,7 @@ func (p *Publisher) PublishCard(ctx context.Context, c ApprovalCard) (string, er
 
 var (
 	// 카드 해시에 들지 않아 제안의 내용으로 다시 만들 수 없는 값이다. 게이트가 접수할 때 정한다.
-	progressRE = regexp.MustCompile(`^요청자: ((?:person|bot):[^\s\\]{1,256})\n필요한 승인 수: ([1-9][0-9]?)\n기한: (\S+)\n카드 해시: [0-9a-f]{64}$`)
+	progressRE = regexp.MustCompile(`^요청자: ((?:person|bot):[^\s\\]{1,256})\n필요한 승인 수: ([1-9][0-9]?)\n기한: (\S+)\n카드 해시: ([0-9a-f]{64})$`)
 	hiddenRE   = regexp.MustCompile(`\\u\{[0-9a-f]+\}`) // 카드가 보이지 않는 글자를 적는 방법
 )
 
@@ -187,9 +187,13 @@ func (c ApprovalCard) check() error {
 	if err != nil {
 		return reject(ruleCard, "params가 액션 정의와 맞지 않음")
 	}
-	view, ok := c.view()
+	view, sum, ok := c.view()
 	if !ok {
 		return reject(ruleCard, "진행 영역의 형식이 다름")
+	}
+	content, ok = content.Shown(sum) // 게이트가 고른 템플릿
+	if !ok {
+		return reject(ruleCard, "카드가 제안의 내용과 다름")
 	}
 	want, err := card.New(content, view)
 	if err != nil || !reflect.DeepEqual(c.Message, want) {
@@ -226,26 +230,26 @@ func (p *Publisher) requester(ctx context.Context, c ApprovalCard) error {
 	if want == "" {
 		want = *got.RequestedBy
 	}
-	if view, ok := c.view(); !ok || view.RequestedBy != want || *got.RequestedBy != "bot:"+c.Task.BotID {
+	if view, _, ok := c.view(); !ok || view.RequestedBy != want || *got.RequestedBy != "bot:"+c.Task.BotID {
 		return reject(ruleCard, "카드의 요청자나 제안한 봇이 접수된 제안과 다름")
 	}
 	return nil
 }
 
-// view는 카드의 진행 영역을 읽는다. 버튼 바로 앞의 블록이다.
-func (c ApprovalCard) view() (card.View, bool) {
+// view는 카드의 진행 영역과 거기 적힌 카드 해시를 읽는다. 버튼 바로 앞의 블록이다.
+func (c ApprovalCard) view() (card.View, string, bool) {
 	at := len(c.Message.Blocks) - 2
 	if at < 0 || c.Message.Blocks[at].Text == nil {
-		return card.View{}, false
+		return card.View{}, "", false
 	}
 	m := progressRE.FindStringSubmatch(c.Message.Blocks[at].Text.Text)
 	if m == nil {
-		return card.View{}, false
+		return card.View{}, "", false
 	}
 	required, err := strconv.Atoi(m[2])
 	if err != nil {
-		return card.View{}, false
+		return card.View{}, "", false
 	}
 	expires, err := time.Parse(time.RFC3339, m[3])
-	return card.View{ProposalID: c.ProposalID, RequestedBy: m[1], Required: required, ExpiresAt: expires}, err == nil
+	return card.View{ProposalID: c.ProposalID, RequestedBy: m[1], Required: required, ExpiresAt: expires}, m[4], err == nil
 }
