@@ -141,6 +141,26 @@ func TestInteractive_ApprovalGoesToGate(t *testing.T) {
 	}
 }
 
+// 거절 이유를 고르는 메뉴의 클릭도 고치지 않고 넘긴다.
+func TestInteractive_RejectReasonGoesToGate(t *testing.T) {
+	picked := strings.NewReplacer(`"type":"button"`, `"type":"static_select"`,
+		`"value":"`, `"selected_option":{"text":{"type":"plain_text","text":"그 밖"},"value":"other:`, `:U0OTHER"`, `:U0OTHER"}`).Replace(click(reject))
+	synctest.Test(t, func(t *testing.T) {
+		c, _ := runInteractive(t, func(r *http.Request) (*http.Response, error) {
+			body, err := io.ReadAll(r.Body)
+			if err != nil || string(body) != picked {
+				t.Errorf("payload를 고쳐 보냄: %s %v", body, err)
+			}
+			if got, err := slackcb.ParseInteraction(body); err != nil || got.Decision != slackcb.Reject || got.Reason != "other" {
+				t.Errorf("게이트가 읽은 클릭 %+v, 오류 %v", got, err)
+			}
+			return answer(200, `{"outcome":"rejected","code":"","approvals":0,"required":0}`)
+		}, noStore(t))
+		c.Send(t, interactiveEnvelope("e-1", picked))
+		wantAck(t, c, "e-1")
+	})
+}
+
 // 게이트가 누른 결정을 반영했다고 답한 때만 ack한다.
 func TestInteractive_AcksOnlyAppliedDecision(t *testing.T) {
 	const recorded = `{"outcome":"recorded","code":"","approvals":1,"required":2}`

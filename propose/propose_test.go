@@ -140,6 +140,11 @@ func mute() handler.ProposedAction {
 // gate는 온톨로지와 승인 게이트가 접수한 제안에 주는 응답을 만든다. version이 비면 그 액션의 첫 정의를 쓴다.
 func gate(t *testing.T, p handler.ProposedAction, version string) map[string]any {
 	t.Helper()
+	return gateTemplate(t, p, version, signature.CardTemplate)
+}
+
+func gateTemplate(t *testing.T, p handler.ProposedAction, version string, template int64) map[string]any {
+	t.Helper()
 	var files []struct {
 		ID, Version, Description, Risk string
 		Parameters                     []signature.ParamDef
@@ -173,6 +178,7 @@ func gate(t *testing.T, p handler.ProposedAction, version string) map[string]any
 		if err != nil {
 			t.Fatal(err)
 		}
+		content.Template = template
 		sum, err := content.SHA256()
 		if err != nil {
 			t.Fatal(err)
@@ -404,6 +410,20 @@ func TestSubmit_PicksVersion(t *testing.T) {
 	}
 	if versions != 2 {
 		t.Errorf("mute_alert의 정의 %d개, 이 테스트는 둘이어야 뜻이 있음", versions)
+	}
+}
+
+// 거절 이유를 고르는 카드도 게시기에 그대로 넘긴다.
+func TestSubmit_RejectReasonCard(t *testing.T) {
+	x := index(t)
+	f := newFixture(t, x, job(x, "work-bot"), serve(t, answer{200, gateTemplate(t, issue(), "", signature.CardTemplateReasons)}).URL)
+	got, err := f.run(t, issue())
+	if err != nil || got.Card == nil {
+		t.Fatalf("%+v %v", got, err)
+	}
+	blocks := got.Card.Message.Blocks
+	if menu := blocks[len(blocks)-1].Elements[1]; len(menu.Options) != 6 || got.Card.TypeVersion == "" {
+		t.Errorf("카드 %+v", got.Card)
 	}
 }
 

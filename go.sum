@@ -13,8 +13,8 @@ github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2
 github.com/DataDog/sketches-go v1.4.8 h1:pFk9BNn+Rzv8IMIoPUttoOpOr3bJOqU3P6EP5wK+Lv8=
 github.com/DataDog/sketches-go v1.4.8/go.mod h1:a/wjRUqzqtGS8qRHRPDCs4EAQfmvPDZGDlMIF5mxXOE=
 github.com/OneOfOne/xxhash v1.2.2/go.mod h1:HSdplMjZKSmBqAxg5vPj2TmRDmfkzw+cTzAElWljhcU=
-github.com/ai-workkit/bot-approval v0.0.0-20261231072124-887d51f1f4b3 h1:agmamoVhDDCTPxVt5lpRMWx5ERiZK5M7mUl+8rrS3Cs=
-github.com/ai-workkit/bot-approval v0.0.0-20261231072124-887d51f1f4b3/go.mod h1:Tjf/SVr6RDzcrTHKLmejeOeFYg1qlXqKvhG8FA0CSUU=
+github.com/ai-workkit/bot-approval v0.0.0-20270102132907-0a28f80c01c3 h1:vPBCSB2fz6KpcJSVBz8685T2CmZG3R5nzzj+l4RRi/c=
+github.com/ai-workkit/bot-approval v0.0.0-20270102132907-0a28f80c01c3/go.mod h1:Tjf/SVr6RDzcrTHKLmejeOeFYg1qlXqKvhG8FA0CSUU=
 github.com/ai-workkit/bot-record v0.1.2-0.20261231104313-15546fda0794 h1:VZ/KSHjC91mrittxbfG8LcAuwjhCSTF7W8ISo+H/P3o=
 github.com/ai-workkit/bot-record v0.1.2-0.20261231104313-15546fda0794/go.mod h1:/6rChBF9lgUXtGAbnIRtfcIvr65LlJwRTLsP6YRdS3Q=
 github.com/ai-workkit/deploy-check v0.0.0-20261231104429-d6a6c49245f2 h1:FB/z5jauHX3CNxdnHJGGZD/LuursuHrRnrhMDgllHEw=

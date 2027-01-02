@@ -32,6 +32,7 @@ func TestReplier(t *testing.T) {
 		{reply.Reply{Outcome: "recorded", Approvals: 1, Required: 2}, "승인을 기록함. 필요한 2명 가운데 1명이 승인함"},
 		{reply.Reply{Outcome: "signed", Approvals: 2, Required: 2}, "승인됨. 승인 문서를 실행기에 넘김"},
 		{reply.Reply{Outcome: "refused", Code: "self_approval"}, "반영하지 않음: 자기가 요청한 제안은 승인할 수 없음"},
+		{reply.Reply{Outcome: "confirm"}, "반영하지 않음: 승인 전에 볼 근거를 이 버전은 보여 주지 못함"},
 		{reply.Reply{Code: "unknown_user"}, "반영하지 않음: 승인 게이트에 등록되지 않은 사용자임"},
 		{reply.Reply{}, "승인 게이트의 답을 받지 못함. 반영됐을 수 있음. 다시 누르면 결과를 알 수 있음"},
 		// 모르는 값은 글에 옮기지 않는다.
@@ -119,7 +120,7 @@ func TestButtonText_EveryCode(t *testing.T) {
 			}
 		}
 	}
-	if answers != 22 { // 문서의 표를 읽지 못하면 위 검사가 비어 지나간다
+	if answers != 27 { // 문서의 표를 읽지 못하면 위 검사가 비어 지나간다
 		t.Errorf("문서에서 읽은 답 %d개", answers)
 	}
 }

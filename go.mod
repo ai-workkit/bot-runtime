@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/ai-workkit/bot-approval v0.0.0-20261231072124-887d51f1f4b3
+	github.com/ai-workkit/bot-approval v0.0.0-20270102132907-0a28f80c01c3
 	github.com/ai-workkit/bot-record v0.1.2-0.20261231104313-15546fda0794
 	github.com/ai-workkit/deploy-check v0.0.0-20261231104429-d6a6c49245f2
 	github.com/ai-workkit/ops-board v0.0.0-20261231182452-a4c531c548ab

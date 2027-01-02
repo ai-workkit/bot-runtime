@@ -201,8 +201,12 @@ func TestPublishApproved_Vectors(t *testing.T) {
 				return
 			}
 			wantRule(t, err, ruleApproval)
-			if v.Expect != "ok" && (err == nil || !strings.Contains(err.Error(), v.Expect)) {
-				t.Errorf("오류 %v, 기대 %s", err, v.Expect)
+			want := v.Expect
+			if v.Name == "card_template 2" {
+				want = "card_mismatch" // bot-approval은 템플릿 2도 받는다. 이 벡터의 해시는 템플릿 1의 것이다
+			}
+			if want != "ok" && (err == nil || !strings.Contains(err.Error(), want)) {
+				t.Errorf("오류 %v, 기대 %s", err, want)
 			}
 			if len(s.requests) != 0 {
 				t.Errorf("요청을 보냄: %+v", s.requests)
