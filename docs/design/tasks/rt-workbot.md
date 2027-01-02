@@ -54,7 +54,7 @@ work-bot의 `agent.Runner`를 [`handler.Delegate`](rt-handler.md#에이전트에
 | 필요한 것 | 지금 |
 |---|---|
 | 스레드 읽기(`Config.Threads`) | 워커는 Slack 토큰을 갖지 않아 bot-guard 프록시를 거쳐야 함. 프록시의 허용 경로에 `conversations.replies`가 없고, 프록시에 줄 Slack 읽기 토큰도 정해지지 않음 |
-| 질의 토큰(`Config.Queries`) | 토큰을 주는 프로세스가 없음([선언형과 같음](rt-decl.md#온톨로지-저장된-질의)) |
+| 질의 토큰(`Config.Queries`) | `StoredQueries`가 [디스패처의 토큰](rt-querytoken.md)으로 엶. 선언형과 같은 설정이 필요하고 `cmd/worker`는 아직 처리기에 넘기지 않음 |
 | 팀의 slug(`Config.Team`) | 정의의 `owner`가 온톨로지 팀의 slug와 같은지 확인하지 않음 |
 | 정의의 `tools` | 비어 있음. 질의 토큰은 정의에 적은 질의만 허용함 |
 

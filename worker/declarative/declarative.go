@@ -347,7 +347,7 @@ func (r *Runner) answer(ctx context.Context, t task.Task, b bot, c *conversation
 		return task.Output{}, err
 	}
 	if len(b.queries) > 0 {
-		run, stop, err := r.queries.start(ctx, t, b.queries)
+		run, stop, err := r.queries.Open(ctx, t, b.queries)
 		if err != nil {
 			return task.Output{}, err
 		}

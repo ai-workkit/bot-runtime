@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/ai-workkit/bot-runtime/botdef"
@@ -705,5 +706,21 @@ func TestEvidence_Search(t *testing.T) {
 				t.Errorf("근거 %q, 모름 %t, 까닭 %q", e.refs, e.unknown, e.unread)
 			}
 		})
+	}
+}
+
+// 디스패처가 다시 물어도 같은 거부로 답하면 실행도 다시 시도하지 않는다.
+func TestRun_TokenRefusalIsFinal(t *testing.T) {
+	for name, final := range map[string]bool{"켜지 않음": true, "정의를 아직 읽지 못함": false} {
+		o := newOntology(t, twoEndpoints)
+		dir := bots(t, "tools: [read_issue]", "tools: [slow_endpoints]")
+		refusal := temporal.NewApplicationError("디스패처의 정의에 없음", "query_token_version")
+		if final {
+			refusal = temporal.NewNonRetryableApplicationError("켜지 않음", "query_token_unconfigured", nil)
+		}
+		_, _, err := o.ask(t, dir, "", new(script), &Queries{Proxy: o.launcher(t), Token: func(context.Context, task.Task) (wltoken.Token, error) {
+			return wltoken.Token{}, refusal
+		}})
+		t.Run(name, func(t *testing.T) { failed(t, err, ErrTypeTool, !final) })
 	}
 }

@@ -30,7 +30,7 @@ const (
 
 // 워크플로 워커는 모델을 부르지도 게시하지도 않는다. 이 값이 있으면 배포가 비밀값 묶음을 잘못 붙인 것이다.
 var activityOnly = []string{
-	modelKeyFile, toolProxy,
+	modelKeyFile, toolProxy, queryGuard, queryConfig, queryDir,
 	"AGENT_LAUNCHER", "AGENT_POLICY_DIR", "AGENT_WORK_DIR", "AGENT_PASS_ENV", "AGENT_MEMORY_LIMIT_BYTES", "AGENT_MAX_CONCURRENT",
 	"PUBLISHER_SLACK_TOKEN_FILES", "PUBLISHER_GITHUB_TOKEN_FILE", "PUBLISHER_ONTOLOGY_PUBLISHER_KEY_FILE",
 	"DISPATCHER_WLTOKEN_KEY_FILE", claim.AccessKeyFileEnv, claim.SecretKeyFileEnv,

@@ -301,3 +301,17 @@ func TestToken_HiddenInOutput(t *testing.T) {
 		hidden("JSON", string(data))
 	}
 }
+
+// 받은 값이 토큰의 글자와 크기가 아니면 프록시의 파일로 넘어가지 않는다. 오류에 값을 적지 않는다.
+func TestReceive(t *testing.T) {
+	compact := strings.Repeat("a", 10) + ".b-_.c"
+	if got, err := Receive(compact); err != nil || got.Compact() != compact {
+		t.Errorf("%q, %v", got.Compact(), err)
+	}
+	for _, wrong := range []string{"", "a.b", "a.b.c.d", "a..c", "a.b.c\n", "a.b.비밀", strings.Repeat("a", MaxBytes) + ".b.c"} {
+		got, err := Receive(wrong)
+		if err == nil || got.Compact() != "" || wrong != "" && strings.Contains(err.Error(), wrong) {
+			t.Errorf("%.20q: %v", wrong, err)
+		}
+	}
+}

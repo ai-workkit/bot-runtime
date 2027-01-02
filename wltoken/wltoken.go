@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -124,8 +125,18 @@ func (c Claims) check() error {
 // 다른 구조체의 비공개 필드에 담으면 fmt가 Format을 부르지 못해 값이 나온다.
 type Token struct{ compact string }
 
-// Compact는 Authorization 헤더, 프록시의 토큰 파일, 발급 활동의 결과에만 쓴다.
+// Compact는 Authorization 헤더, 프록시의 토큰 파일, 받을 실행의 키로 감쌀 때만 쓴다.
 func (t Token) Compact() string { return t.compact }
+
+// Receive는 디스패처에서 받은 토큰이다. 서명은 보지 않는다. 받는 쪽에는 공개 키가 없고 온톨로지가 확인한다.
+func Receive(compact string) (Token, error) {
+	if len(compact) > MaxBytes || !compactForm.MatchString(compact) {
+		return Token{}, &InvalidError{"토큰의 형식이 아님"}
+	}
+	return Token{compact}, nil
+}
+
+var compactForm = regexp.MustCompile(`^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
 
 // Format은 어느 서식이든 값을 가린다.
 func (t Token) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "wltoken.Token(가림)") }

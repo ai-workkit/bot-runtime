@@ -26,6 +26,7 @@ import (
 
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/handler"
+	"github.com/ai-workkit/bot-runtime/internal/runtask"
 	"github.com/ai-workkit/bot-runtime/internal/signedhttp"
 	"github.com/ai-workkit/bot-runtime/publish"
 	"github.com/ai-workkit/bot-runtime/schedule"
@@ -106,7 +107,7 @@ func Submit(ctx workflow.Context, t task.Task, p handler.ProposedAction) (Receip
 type Config struct {
 	Ontology signedhttp.Config // Key는 쓰지 않는다. 봇의 토큰으로 인증한다
 	Signer   *wltoken.Signer
-	History  history                                                           // client.Client
+	History  runtask.History                                                   // client.Client
 	Payloads converter.DataConverter                                           // 실행 기록을 읽을 변환기. (*codec.Codec).DataConverter
 	Index    func() *dispatch.Index                                            // 부를 때마다 지금 정의를 준다
 	Approval func(ctx context.Context, botID string, approvers []string) error // (*dispatch.Blocks).CheckApproval
@@ -176,6 +177,17 @@ func (s *Submitter) submit(ctx context.Context, info activity.Info, p handler.Pr
 		return Receipt{}, fail(ErrTypeRun, "토큰을 만들 수 없음: %v", err)
 	}
 	return s.send(ctx, t, p, token)
+}
+
+func (s *Submitter) taskOf(ctx context.Context, run workflow.Execution) (task.Task, error) {
+	t, err := runtask.Reader{History: s.config.History, Payloads: s.config.Payloads}.Task(ctx, run)
+	if refused, ok := errors.AsType[*runtask.RefusedError](err); ok {
+		return task.Task{}, fail(ErrTypeRun, "%s", refused.Reason)
+	}
+	if err != nil {
+		return task.Task{}, fmt.Errorf("propose: %w", err)
+	}
+	return t, nil
 }
 
 func earlier(a, b time.Time) time.Time {

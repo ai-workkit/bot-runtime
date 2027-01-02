@@ -174,14 +174,14 @@ func declarativeBots(t *testing.T) string {
 func TestRegisterDeclarative_Settings(t *testing.T) {
 	dir := declarativeBots(t)
 	for _, queue := range []string{"domain-web-team", "core"} {
-		stop, err := registerDeclarative(t.Context(), nil, getenv(nil), queue, dir, nil)
+		stop, err := registerDeclarative(t.Context(), nil, nil, getenv(nil), queue, dir, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", queue, err)
 		}
 		stop()
 	}
 	const queue = "domain-platform-team"
-	_, err := registerDeclarative(t.Context(), nil, getenv(nil), queue, dir, nil)
+	_, err := registerDeclarative(t.Context(), nil, nil, getenv(nil), queue, dir, nil)
 	if err == nil || !strings.Contains(err.Error(), modelKeyFile) || !strings.Contains(err.Error(), databasePasswordFile) || !strings.Contains(err.Error(), budgetFile) {
 		t.Errorf("설정 없음: 오류 %v", err)
 	}
@@ -189,7 +189,7 @@ func TestRegisterDeclarative_Settings(t *testing.T) {
 	if err := os.WriteFile(empty, []byte("\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = registerDeclarative(t.Context(), nil, getenv(map[string]string{modelKeyFile: empty, databasePasswordFile: "none", budgetFile: "none"}), queue, dir, nil)
+	_, err = registerDeclarative(t.Context(), nil, nil, getenv(map[string]string{modelKeyFile: empty, databasePasswordFile: "none", budgetFile: "none"}), queue, dir, nil)
 	if err == nil || !strings.Contains(err.Error(), "비어 있음") || !strings.Contains(err.Error(), "none") {
 		t.Errorf("빈 키 파일과 없는 비밀번호 파일: 오류 %v", err)
 	}
@@ -326,7 +326,7 @@ func TestRun_WorkflowModeRejects(t *testing.T) {
 		"빌드 id 없음":   {buildID, "", buildID},
 	}
 	for _, name := range []string{
-		modelKeyFile, toolProxy, "AGENT_LAUNCHER", "AGENT_POLICY_DIR", "AGENT_WORK_DIR", "AGENT_PASS_ENV",
+		modelKeyFile, toolProxy, queryGuard, queryConfig, queryDir, "AGENT_LAUNCHER", "AGENT_POLICY_DIR", "AGENT_WORK_DIR", "AGENT_PASS_ENV",
 		"AGENT_MEMORY_LIMIT_BYTES", "AGENT_MAX_CONCURRENT", "PUBLISHER_SLACK_TOKEN_FILES", "PUBLISHER_GITHUB_TOKEN_FILE",
 		"DISPATCHER_WLTOKEN_KEY_FILE", "PUBLISHER_ONTOLOGY_PUBLISHER_KEY_FILE",
 		"CLAIM_S3_ACCESS_KEY_FILE", "CLAIM_S3_SECRET_KEY_FILE",

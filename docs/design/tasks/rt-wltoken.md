@@ -23,7 +23,7 @@
 | 서명 키 Secret과 공개 키 배포 | bot-deploy(#29와 함께) |
 | 봇이 봇을 부르는 실행을 시작하는 경로 | 맡은 이슈가 없음. 이 계약은 사슬의 형식과 계산만 정함 |
 
-- `propose` 토큰은 디스패처가 만들어 씀(#29). `query` 토큰을 발급하는 프로세스는 아직 없음
+- `propose` 토큰은 디스패처가 만들어 씀(#29). `query` 토큰도 디스패처가 발급함([계약](rt-querytoken.md), #227)
 
 ## 결정
 
@@ -90,7 +90,7 @@ README 「권한 경계」 표를 바꾸는 PR은 사람 리뷰 두 명을 거�
 - 디스패처 행의 비밀값에 「워크로드 토큰 서명 키」
 - 공용 워커 행의 비밀값에 「실행 하나짜리 워크로드 토큰(`query`)」. `propose` 토큰은 디스패처 밖으로 나가지 않음
 
-발급하는 활동이 지킬 것. 지금은 [제안을 내는 활동](rt-propose.md) 하나
+발급하는 활동이 지킬 것. 지금은 [제안을 내는 활동](rt-propose.md)과 [질의 토큰을 주는 활동](rt-querytoken.md) 둘
 
 - 디스패처만 받는 전용 task queue에서 실행
 - 봇, 요청자, 사슬은 인자로 받지 않음
@@ -104,7 +104,7 @@ README 「권한 경계」 표를 바꾸는 PR은 사람 리뷰 두 명을 거�
 | 부모 워크플로가 있음 | 읽지 않고 거부. 시작 입력을 워커가 씀 |
 
 - 정의는 작업의 `bot_version`과 같은 버전을 넘김
-- 제안의 토큰은 활동 결과에 넣지 않음. 결과로 내줄 `query` 토큰은 실행 기록에 남으므로 Payload Codec(#19) 없이는 켜지 않음
+- 제안의 토큰은 활동 결과에 넣지 않음. `query` 토큰은 부탁한 워커의 일회용 공개 키로 감싼 값만 결과에 넣음. 처음에는 「Payload Codec(#19) 없이는 켜지 않음」으로 적었으나, 코덱만으로는 이력을 보는 사람이 토큰도 보게 되어 바꿈([견준 표](rt-querytoken.md#디스패처가-발급하고-이력에는-감싼-토큰만-남김))
 - 디스패처가 활동을 받고 실행 기록을 읽도록 Temporal 역할을 더함(bot-deploy#34)
 
 ## 토큰 형식
@@ -260,8 +260,11 @@ func (c Claims) CheckBot(botID string) error
 // Token은 서명한 토큰이다. fmt와 JSON 출력에는 값이 나오지 않는다. 필드는 비공개다.
 type Token struct{ compact string }
 
-// Compact는 Authorization 헤더, 프록시의 토큰 파일, 발급 활동의 결과에만 쓴다.
+// Compact는 Authorization 헤더, 프록시의 토큰 파일, 받을 실행의 키로 감쌀 때만 쓴다.
 func (t Token) Compact() string
+
+// Receive는 디스패처에서 받은 토큰이다. 글자와 크기만 보고 서명은 보지 않는다.
+func Receive(compact string) (Token, error)
 func (t Token) Format(f fmt.State, verb rune)
 func (t Token) MarshalJSON() ([]byte, error) // 언제나 오류
 ```
@@ -363,7 +366,7 @@ openssl base64 -d -A -in signing-key | openssl pkey -inform DER -pubout > public
 - 토큰 파일: 권한 0600, 샌드박스 정책의 `read`와 `write` 밖, 실행이 끝나면 지움
 - 런처와 CLI의 인자, 환경 변수, 표준 입력에 토큰과 토큰 파일 경로를 넣지 않음
 - 이슈의 완료 조건 「샌드박스 환경 변수에 토큰 없음」은 #27이 `worker/agent/`의 `TestAgent_EnvironmentHasNoToken`으로 확인. 가짜 CLI가 받은 환경 변수, 인자, 표준 입력을 모두 적게 하고, 프록시의 토큰 파일에 있는 값이 거기에 없는지 봄
-- `query` 토큰을 실행마다 발급해 프록시에 넘기는 프로세스는 아직 없음. #32는 닫혔고 이 일은 #227에서 함
+- 선언형 봇과 처리기의 `query` 토큰은 디스패처가 실행마다 발급함([계약](rt-querytoken.md)). 에이전트 실행에는 아직 주지 않음
 
 ## 파일별 변경 목록
 
