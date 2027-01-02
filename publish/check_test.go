@@ -174,6 +174,11 @@ func (m *memory) Refuse(_ context.Context, c claim, reason string) (string, bool
 func (m *memory) Claim(_ context.Context, c claim) (string, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.claim(c)
+}
+
+// claim은 mu를 잡은 채 부른다.
+func (m *memory) claim(c claim) (string, bool, error) {
 	ref, taken := m.refs[c.key]
 	if reason, refused := m.refused[c.key]; refused {
 		return "", false, reject(ruleApproval, "올리지 않기로 남긴 제안: %s", reason)
