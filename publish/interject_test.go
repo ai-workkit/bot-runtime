@@ -21,8 +21,9 @@ import (
 )
 
 // Interject는 날짜를 나누지 않고 센다. 실제 표의 날짜와 동시 게시는 통합 테스트가 본다.
-func (m *memory) Interject(ctx context.Context, c claim, room string, limit int) (string, bool, error) {
+func (m *memory) Interject(_ context.Context, c claim, room string, limit int) (string, bool, error) {
 	m.mu.Lock()
+	defer m.mu.Unlock() // 세는 것과 차지하는 것을 한 번에 한다. 실제 표는 방마다 잠근다
 	used := 0
 	for key := range m.refs {
 		if m.rooms[key] == room {
@@ -31,15 +32,13 @@ func (m *memory) Interject(ctx context.Context, c claim, room string, limit int)
 	}
 	_, taken := m.refs[c.key]
 	if !taken && used >= limit {
-		m.mu.Unlock()
 		return "", false, &limitError{room, limit}
 	}
 	if m.rooms == nil {
 		m.rooms = map[string]string{}
 	}
 	m.rooms[c.key] = room
-	m.mu.Unlock()
-	return m.Claim(ctx, c)
+	return m.claim(c)
 }
 
 // interjecting은 같은 방의 부름과 부르지 않은 글을 모두 받는 봇 셋의 색인이다. rooms는 설정의 interject_rooms이고 비면 넣지 않는다.
