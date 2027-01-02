@@ -98,6 +98,14 @@ func (l *Launcher) Check(tool, query string) error {
 // Start는 tools만 있는 프록시를 token으로 띄운다. 토큰은 실행별 디렉터리의 파일로만 넘긴다.
 // stop은 프록시를 끝내고 디렉터리를 지운다. Start가 성공하면 반드시 불러야 한다.
 func (l *Launcher) Start(ctx context.Context, tools []string, token string) (_ *Client, stop func() error, err error) {
+	return l.start(ctx, func(dir string) (map[string]any, error) {
+		tokenFile := filepath.Join(dir, "token")
+		return l.configFor(tools, tokenFile), os.WriteFile(tokenFile, []byte(token), 0o600)
+	})
+}
+
+// start는 실행별 디렉터리를 만들고 configure가 준 설정으로 프록시를 띄운다.
+func (l *Launcher) start(ctx context.Context, configure func(dir string) (map[string]any, error)) (_ *Client, stop func() error, err error) {
 	dir, err := os.MkdirTemp(l.dir, runPrefix) // 권한은 0700이라 다른 사용자가 소켓에도 닿지 못한다
 	if err != nil {
 		return nil, nil, fmt.Errorf("guardproxy: %w", err)
@@ -117,15 +125,17 @@ func (l *Launcher) Start(ctx context.Context, tools []string, token string) (_ *
 		}
 	}()
 
-	tokenFile, configFile, socket := filepath.Join(dir, "token"), filepath.Join(dir, "proxy.toml"), filepath.Join(dir, "s")
-	config, err := toml.Marshal(l.configFor(tools, tokenFile))
+	configFile, socket := filepath.Join(dir, "proxy.toml"), filepath.Join(dir, "s")
+	config, err := configure(dir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("guardproxy: %w", err)
 	}
-	for file, data := range map[string][]byte{tokenFile: []byte(token), configFile: config} {
-		if err := os.WriteFile(file, data, 0o600); err != nil {
-			return nil, nil, fmt.Errorf("guardproxy: %w", err)
-		}
+	data, err := toml.Marshal(config)
+	if err != nil {
+		return nil, nil, fmt.Errorf("guardproxy: %w", err)
+	}
+	if err := os.WriteFile(configFile, data, 0o600); err != nil {
+		return nil, nil, fmt.Errorf("guardproxy: %w", err)
 	}
 	client, err := New(socket)
 	if err != nil {
