@@ -54,9 +54,14 @@ func New(address string) (*Client, error) {
 }
 
 // Error는 도구 하나의 실패로 볼 수 없는 프록시의 거부다. 프록시 설정과 정의가 어긋난 경우다.
-type Error struct{ Code string }
+type Error struct {
+	Code   string
+	Reason string // upstream_refused일 때 Slack의 오류 코드
+}
 
-func (e *Error) Error() string { return "guardproxy: 프록시가 거부함: " + e.Code }
+func (e *Error) Error() string {
+	return strings.TrimSpace("guardproxy: 프록시가 거부함: " + e.Code + " " + e.Reason)
+}
 
 type reply struct {
 	OK        bool         `json:"ok"`
@@ -68,6 +73,7 @@ type reply struct {
 	Error struct {
 		Code              string `json:"code"`
 		Status            int    `json:"status"`
+		Reason            string `json:"reason"`
 		RetryAfterSeconds int64  `json:"retry_after_seconds"`
 	} `json:"error"`
 }
@@ -79,7 +85,7 @@ func (c *Client) List(ctx context.Context) ([]model.Tool, error) {
 		return nil, err
 	}
 	if !r.OK {
-		return nil, &Error{r.Error.Code}
+		return nil, &Error{Code: r.Error.Code}
 	}
 	return r.Tools, nil
 }
@@ -125,7 +131,7 @@ func (c *Client) Call(ctx context.Context, name string, args jsontext.Value) (te
 	case err != nil:
 		return "", false, err
 	case !r.OK && !slices.Contains(toolFailures, r.Error.Code):
-		return "", false, &Error{r.Error.Code}
+		return "", false, &Error{Code: r.Error.Code, Reason: r.Error.Reason}
 	case !r.OK && r.Error.Status != 0:
 		return fmt.Sprintf("%s %d", r.Error.Code, r.Error.Status), true, nil
 	case !r.OK:

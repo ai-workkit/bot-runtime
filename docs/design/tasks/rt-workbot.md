@@ -17,6 +17,19 @@
 | 코드 질문 | 에이전트의 답. 지금은 모두 「못 한 것」에 적힘([아래](#코드-질문)) |
 | 되묻기, 규칙에 맞지 않은 글 | 되묻는 글 |
 
+## 스레드 읽기
+
+부른 뒤에 사람이 이미 답했는지 보려고 질문이 온 스레드의 답글을 읽음. `guardproxy.Threads`가 `Config.Threads`이고, 읽을 때마다 bot-guard 프록시를 하나 띄우고 다 읽으면 끝냄
+
+- 프록시 설정에 이벤트의 방, 스레드, 부른 글의 시각을 글자로 적음. 프록시는 그 스레드 말고는 읽지 않고, 도구에 인자가 없어 처리기가 방을 고르지 못함. 계약은 bot-guard의 [v0.3 설계](https://github.com/ai-workkit/bot-guard/blob/main/docs/design/v0.3-proxy.md#57-slack-스레드-조회)
+- 사람이 관리하는 방 목록은 없음. 앱을 넣은 방에서 온 질문이면 읽고, 넣지 않은 방은 Slack이 거부함
+- 방과 시각이 정한 모양이 아니면 프록시를 띄우지 않음. 이벤트의 글자가 설정의 경로를 바꾸지 못하게 함
+- 받는 것은 답글의 `ts`, `user`, `bot_id`, `subtype`뿐. 글은 프록시가 넘기지 않고, 다른 필드가 오면 오류
+- 1:1 대화, 여럿의 대화, 바깥 조직과 함께 쓰는 방은 프록시가 거부함(`room_refused`). 이런 방의 질문은 답 없이 실패함
+- 일부만 읽었거나, 거부됐거나, 모르는 모양이면 오류. 답글이 없는 것으로 보면 사람이 답한 질문에 또 답함
+- Slack이 호출 상한을 알리면 `Retry-After`만큼 기다려 다시 읽음. 실행의 시간 상한을 넘기지 않음
+- Slack 읽기 토큰은 파일의 경로만 받고 워커의 코드는 읽지 않음. 프록시를 워커가 띄워 둘은 같은 OS 사용자이므로, 파일 권한으로 워커를 막지는 못함
+
 ## 이슈 조회
 
 - 저장된 질의 `board-issues`(도구 이름 `board_issues`)로 팀의 끝나지 않은 이슈를 받아 `key`가 `소유자/저장소#번호`인 것을 고름. 번호로 하나를 찾는 질의는 없음
@@ -53,7 +66,7 @@ work-bot의 `agent.Runner`를 [`handler.Delegate`](rt-handler.md#에이전트에
 
 | 필요한 것 | 지금 |
 |---|---|
-| 스레드 읽기(`Config.Threads`) | 워커는 Slack 토큰을 갖지 않아 bot-guard 프록시를 거쳐야 함. 프록시의 허용 경로에 `conversations.replies`가 없고, 프록시에 줄 Slack 읽기 토큰도 정해지지 않음 |
+| 스레드 읽기(`Config.Threads`) | `guardproxy.NewThreads`가 있음([위](#스레드-읽기)). Slack 읽기 앱과 토큰, 워커 이미지의 bot-guard가 없고 `cmd/worker`에 설정이 없음 |
 | 질의 토큰(`Config.Queries`) | `StoredQueries`가 [디스패처의 토큰](rt-querytoken.md)으로 엶. 선언형과 같은 설정이 필요하고 `cmd/worker`는 아직 처리기에 넘기지 않음 |
 | 팀의 slug(`Config.Team`) | 정의의 `owner`가 온톨로지 팀의 slug와 같은지 확인하지 않음 |
 | 정의의 `tools` | 비어 있음. 질의 토큰은 정의에 적은 질의만 허용함 |
@@ -72,6 +85,8 @@ work-bot의 `agent.Runner`를 [`handler.Delegate`](rt-handler.md#에이전트에
 - 확인: 처리기 활동이 코드 질문을 맡기고, 에이전트 활동과 같은 검사를 거친 답으로 다시 불려 카드를 냄. 사람이 먼저 답함, 분기가 바뀜, 쓸 수 없는 답, 고객 자료. 답과 분류기는 고정값. `TestCode_*`
 - 확인: 가짜 프록시로 답, 없는 이슈, 오래된 값, 실패, 잘린 응답. `go test ./handler/workbot`
 - 확인: 정의의 사본을 켜고 inbox에 넣은 멘션 둘이 디스패처, 워크플로, 처리기, 게시기를 거쳐 답 하나씩이 됨. 실제 Postgres와 Temporal, 가짜 Slack과 온톨로지. `TestWorkBot_AnswersMentionOnce`
+- 확인: 가짜 bot-guard로 스레드 읽기. 읽지 못한 답이 빈 목록이 되지 않고, 끝나면 설정과 소켓이 남지 않음. 가짜 Slack과 실제 bot-guard로도 한 번 실행했고(`BOT_GUARD=<실행 파일의 절대 경로>`) CI는 가짜를 씀. `TestThreads_*`
+- 못 함: 실제 Slack으로 스레드 읽기
 - 못 함: 실제 에이전트 워커와 CLI, 분류 모델로 코드 질문에 답하는 것
 - 못 함: 관문의 Socket Mode부터 잇는 것, 실제 Slack과 온톨로지. 사내 워크스페이스 질문 1건
 - 못 함: 이슈가 많은 팀에서 응답이 프록시의 `body_bytes`를 넘는지. 넘으면 조회에 실패한 답이 나감
