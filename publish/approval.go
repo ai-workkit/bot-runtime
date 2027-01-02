@@ -232,6 +232,14 @@ type ledger interface {
 	Refuse(ctx context.Context, c claim, reason string) (first string, held bool, err error)
 }
 
+const (
+	sentWait  = 2 * time.Minute // 주 노드가 바뀌는 시간보다 길게 잡은 값이고 측정값이 아니다. 활동의 시간 상한이 먼저 올 수 있다
+	sentRetry = time.Second
+)
+
+// errNotHeld는 남길 자리를 이 시도가 갖고 있지 않은 것이다. 다시 해도 같다.
+var errNotHeld = errors.New("차지한 행이 없음")
+
 // once는 c를 먼저 차지한 때만 post를 부른다. 올라가지 않은 것이 확실한 실패일 때만 자리를 돌려놓는다.
 func (p *Publisher) once(ctx context.Context, c claim, post func(context.Context) (string, error)) (string, error) {
 	return p.onceBy(ctx, p.Once.Claim, c, post)
@@ -249,13 +257,12 @@ func (p *Publisher) onceBy(ctx context.Context, take func(context.Context, claim
 		return "", fmt.Errorf("%w: %s를 보내다 멈춘 기록이 있음", errUnknown, c.key)
 	}
 	ref, err = post(ctx)
-	// 보낸 뒤에 취소돼도 결과는 남긴다.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
-	defer cancel()
 	var unsent *sendError
 	var rejected *RejectError
 	switch {
 	case errors.As(err, &unsent), errors.As(err, &rejected):
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout) // 보낸 뒤에 취소돼도 결과는 남긴다
+		defer cancel()
 		if released := p.Once.Release(ctx, c); released != nil {
 			return "", fmt.Errorf("%w: %w: %w", errUnknown, err, released) // 자리가 남아 다시 보낼 수 없다
 		}
@@ -263,10 +270,31 @@ func (p *Publisher) onceBy(ctx context.Context, take func(context.Context, claim
 	case err != nil:
 		return "", err
 	}
-	if err := p.Once.Sent(ctx, c, ref); err != nil {
+	if err := p.sent(ctx, c, ref); err != nil {
 		return "", fmt.Errorf("%w: %s로 올렸지만 남기지 못함: %w", errUnknown, ref, err)
 	}
 	return ref, nil
+}
+
+// sent는 올린 결과를 남긴다. 다음 시도는 올렸는지 알 수 없으므로, DB가 끊겼으면 이 시도의 시간이 남은 동안 다시 남긴다.
+func (p *Publisher) sent(ctx context.Context, c claim, ref string) error {
+	ctx, cancel := context.WithTimeout(ctx, sentWait)
+	defer cancel()
+	from := context.WithoutCancel(ctx) // 보낸 뒤에 취소돼도 한 번은 남긴다
+	for {
+		try, cancel := context.WithTimeout(from, requestTimeout)
+		err := p.Once.Sent(try, c, ref)
+		cancel()
+		if err == nil || errors.Is(err, errNotHeld) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(sentRetry):
+			from = ctx
+		}
+	}
 }
 
 // Once는 publication 표다.
@@ -342,7 +370,8 @@ func (o *Once) Refuse(ctx context.Context, c claim, reason string) (first string
 
 // Sent는 올린 글의 id를 남긴다.
 func (o *Once) Sent(ctx context.Context, c claim, ref string) error {
-	return o.one(ctx, "UPDATE publication SET external_ref = $2, sent_at = now() WHERE key = $1 AND external_ref IS NULL", c.key, ref)
+	// 커밋한 뒤 답을 받지 못하고 다시 부른 것도 성공이다
+	return o.one(ctx, "UPDATE publication SET external_ref = $2, sent_at = now() WHERE key = $1 AND coalesce(external_ref, $2) = $2", c.key, ref)
 }
 
 // Release는 보내지 않은 게시의 행을 지운다.
@@ -353,7 +382,7 @@ func (o *Once) Release(ctx context.Context, c claim) error {
 func (o *Once) one(ctx context.Context, sql string, args ...any) error {
 	tag, err := o.pool.Exec(ctx, sql, args...)
 	if err == nil && tag.RowsAffected() != 1 {
-		err = errors.New("차지한 행이 없음")
+		err = errNotHeld
 	}
 	if err != nil {
 		return fmt.Errorf("publish: 게시 기록: %w", err)

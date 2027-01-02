@@ -284,7 +284,7 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 
 - 승인 문서를 받지 못했거나 서명이나 기한이 틀림. `nonce`를 믿을 수 없어 보낼 수 없음
 - 게시기에 온톨로지의 `publisher` 키가 없음. 올린 리뷰도 같음
-- 올렸는지 모르거나 다시 읽지 못함, 여섯 번을 다시 시도해도 보내지 못함(속도 제한, DB나 온톨로지 장애)
+- 올렸는지 모르거나 다시 읽지 못함, 열 번(4분쯤)을 시도해도 보내지 못함(속도 제한, DB나 온톨로지 장애)
 - 문서를 기다리는 동안 봇이 차단되거나 실행이 취소됨. `publish.approved`를 부르지 않음
 - 이런 제안이 있는 PR의 다음 리뷰 제안은 온톨로지가 `limit:per_target_open_proposals`로 거부함. 온톨로지에 만료를 기록하는 쪽이 생길 때까지 사람이 정리해야 함
 
@@ -301,6 +301,8 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 | 승인된 리뷰를 올리지 않기로 확정함(서명을 확인한 뒤의 거부, 다시 시도하지 않는 4xx) | `refused`에 이유를 채움 | 올리지 않음. `publish_rejected` |
 | 모름(보내기의 5xx, 응답 끊김, 도중에 죽음, 기록 실패) | `external_ref`가 빈 채로 남김 | `publish_unknown` |
 
+- 올린 뒤 DB가 끊기면 같은 시도 안에서 2분까지 1초마다 다시 남김. 그래도 남기지 못하면 기록 실패.
+- 올리기 전에 DB가 끊기면 활동을 다시 시도함. 마지막 시도는 처음부터 4분쯤 뒤. 2분과 4분은 DB의 주 노드가 바뀌는 동안을 넘기려고 잡은 값이고 측정값이 아님(#44)
 - 결과를 모르는 행은 방이나 PR을 보고 정리함. 올라가 있으면 `external_ref`와 `sent_at`을 채우고, 없으면 행을 지운 뒤 활동을 다시 부름
 
 ```sql
@@ -386,6 +388,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND r
 | 요청자가 없으면 거부하고 받을 사람을 고르지 않음 | `TestPublishOutput_AudienceWithoutRequester` |
 | 개인 메시지와 방의 한 줄을 한 번씩만 보냄 | `TestPublishOutput_Audience`, `TestPublishOutput_AudienceRetries` |
 | 1회 실행 | `TestPublishApproved_Once`, `TestPublishApproved_NonceOnce`, `TestOnce_Outcomes`, `TestOnce_RecordsAfterCancel`, `TestOnce_OneClaims`(통합), `TestPublishApproved_NonceOncePostgres`(통합), `TestPublishOutput_Postgres`(통합) |
+| DB가 끊겼다 돌아와도 올린 결과를 남기고, 올리지 않은 답을 버리지 않음 | `TestOnce_RecordsAfterOutage`, `TestOnce_OneClaims`(통합), `TestOptions_OutlastsOutage`, `TestFaults`(통합, `tests/chaos`) |
 | 표의 승인 문서도 서명, 제안 ID, 첨부를 확인하고 한 번만 올림 | `TestPublishApproved_FromDocuments` |
 | 승인된 뒤에만 문서를 부탁하고, 문서가 올 때까지 다시 읽음 | `TestDecisions_Document` |
 | 관문이 문서를 다시 읽거나 게시기가 써넣지 못함, 제안 ID의 형식 | `TestStore`, `TestStore_Roles`(통합, `publish/document`) |

@@ -1,6 +1,6 @@
 //go:build integration
 
-// Package chaos는 Temporal과 워커를 멈췄다 살린 뒤, 관문이 받은 이벤트마다 실행과 게시가 정확히 하나인지 본다.
+// Package chaos는 Temporal, Postgres, 워커를 멈췄다 살린 뒤, 관문이 받은 이벤트마다 실행과 게시가 정확히 하나인지 본다.
 // 실행하는 법과 잰 결과는 README.md에 있다.
 package chaos
 
@@ -48,6 +48,35 @@ func TestFaults(t *testing.T) {
 		}
 		server.start(t)
 		s.check(t, 7)
+	})
+
+	// 주 노드가 바뀔 때 봇 쪽에서 보이는 것을 만든다. 커밋했지만 답이 오지 않고, 연결이 끊기고, 한동안 거부된다.
+	t.Run("Postgres 중단", func(t *testing.T) {
+		t.Parallel()
+		s := newStack(t, bin, sharedTemporal(t))
+		s.world.hold(1, publishing)
+		s.world.hold(2, answering)
+		s.world.hold(3, answering)
+		for pr := 1; pr <= 3; pr++ {
+			s.deliver(t, pr, "stored")
+			s.world.await(t, pr)
+		}
+		s.deliver(t, 4, "stored")
+		s.await(t, "4번이 자리를 기다림", "SELECT count(*) = 1 FROM slot WHERE NOT running")
+
+		s.postgres.lose.Store("d-5")
+		s.refuse(t, 5)
+		s.postgres.cut(t)
+		s.refuse(t, 6)
+		if n := s.number(t, "SELECT count(*) FROM inbox"); n != 5 {
+			t.Fatalf("저장한 이벤트 %d개. 답을 받지 못한 5번까지 5개여야 함", n)
+		}
+		s.world.release()
+		time.Sleep(outage)
+		s.postgres.open(t)
+		s.deliver(t, 5, "duplicate") // 출처의 재전송
+		s.deliver(t, 6, "stored")
+		s.check(t, 6)
 	})
 
 	t.Run("워커 강제 종료, 바로 재시작", func(t *testing.T) {

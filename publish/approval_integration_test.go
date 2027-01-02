@@ -77,6 +77,9 @@ func TestOnce_OneClaims(t *testing.T) {
 	if err := o.Sent(t.Context(), c, "900"); err != nil {
 		t.Fatal(err)
 	}
+	if err := o.Sent(t.Context(), c, "900"); err != nil {
+		t.Errorf("답을 받지 못해 같은 결과를 다시 남김: %v", err)
+	}
 	if ref, fresh, err := o.Claim(t.Context(), c); ref != "900" || fresh || err != nil {
 		t.Errorf("%q %v %v", ref, fresh, err)
 	}

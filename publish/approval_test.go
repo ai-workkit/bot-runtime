@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ai-workkit/bot-approval/signature"
@@ -791,17 +792,78 @@ func TestOnce_Outcomes(t *testing.T) {
 	}
 
 	// 올렸지만 기록하지 못하면 실패로 알리고 다시 보내지 않는다.
-	m := &memory{refs: map[string]string{}, fail: errors.New("DB 끊김")}
-	p := &Publisher{Once: m}
-	posts := 0
-	for range 2 {
-		ref, err := p.once(t.Context(), claim{key: "k"}, func(context.Context) (string, error) { posts++; return "ref", nil })
-		if ref != "" || !errors.Is(err, errUnknown) {
-			t.Errorf("%q %v", ref, err)
+	synctest.Test(t, func(t *testing.T) {
+		m := &memory{refs: map[string]string{}, fail: errors.New("DB 끊김")}
+		p := &Publisher{Once: m}
+		posts := 0
+		for range 2 {
+			ref, err := p.once(t.Context(), claim{key: "k"}, func(context.Context) (string, error) { posts++; return "ref", nil })
+			if ref != "" || !errors.Is(err, errUnknown) {
+				t.Errorf("%q %v", ref, err)
+			}
 		}
+		if posts != 1 {
+			t.Errorf("%d번 보냄", posts)
+		}
+	})
+}
+
+// downUntil은 back까지 결과를 남기지 못하는 DB다.
+type downUntil struct {
+	memory
+	back  time.Time
+	fail  error
+	calls int
+}
+
+func (o *downUntil) Sent(ctx context.Context, c claim, ref string) error {
+	o.calls++
+	if time.Now().Before(o.back) {
+		return o.fail
 	}
-	if posts != 1 {
-		t.Errorf("%d번 보냄", posts)
+	return o.memory.Sent(ctx, c, ref)
+}
+
+// 올린 뒤 DB가 끊기면 돌아올 때까지 결과를 다시 남긴다. 활동의 시간이 다하거나, 취소되거나, 다시 해도 같은 오류면 멈춘다.
+func TestOnce_RecordsAfterOutage(t *testing.T) {
+	down := errors.New("DB 끊김")
+	for name, c := range map[string]struct {
+		outage, left time.Duration // 끊긴 시간, 활동에 남은 시간
+		fail         error
+		canceled     bool
+		recorded     bool
+		calls        int // 0이면 보지 않음. 시간 상한과 다음 시도가 같은 순간이라 정해지지 않는다
+	}{
+		"끊겼다 돌아옴":      {90 * time.Second, 3 * time.Minute, down, false, true, 91},
+		"돌아오지 않음":      {time.Hour, 3 * time.Minute, down, false, false, 0},
+		"활동의 시간이 다함":   {90 * time.Second, 30*time.Second + time.Millisecond, down, false, false, 31},
+		"취소된 뒤에는 한 번만": {90 * time.Second, 3 * time.Minute, down, true, false, 1},
+		"차지한 행이 없음":    {time.Hour, 3 * time.Minute, errNotHeld, false, false, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), c.left)
+				defer cancel()
+				db := &downUntil{memory: memory{refs: map[string]string{}}, back: time.Now().Add(c.outage), fail: c.fail}
+				posts, started := 0, time.Now()
+				ref, err := (&Publisher{Once: db}).once(ctx, claim{key: "k"}, func(context.Context) (string, error) {
+					posts++
+					if c.canceled {
+						cancel()
+					}
+					return "ref", nil
+				})
+				if c.recorded && (ref != "ref" || err != nil || db.refs["k"] != "ref") || !c.recorded && !errors.Is(err, errUnknown) {
+					t.Errorf("%q %v %v", ref, err, db.refs)
+				}
+				if posts != 1 || c.calls > 0 && db.calls != c.calls {
+					t.Errorf("%d번 보내고 %d번 남김. 기대값 1번, %d번", posts, db.calls, c.calls)
+				}
+				if took := time.Since(started); took > sentWait {
+					t.Errorf("%v 동안 다시 남김. 상한은 %v", took, sentWait)
+				}
+			})
+		})
 	}
 }
 

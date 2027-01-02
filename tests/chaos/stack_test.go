@@ -180,7 +180,8 @@ type stack struct {
 	bin, bots, settings string
 	env                 []string
 	world               *world
-	db                  string
+	postgres            *proxy // 프로세스와 게시기가 Postgres로 가는 길. 테스트의 conn은 거치지 않는다
+	db                  string // postgres를 거치는 주소
 	conn                *pgx.Conn
 	temporal            client.Client
 	gateway             string
@@ -199,7 +200,17 @@ func newStack(t *testing.T, bin string, o client.Options) *stack {
 		}
 		return path
 	}
-	s := &stack{bin: bin, bots: filepath.Join(root, "bots"), world: newWorld(t), db: testenv.Postgres(t, "../../migrations")}
+	s := &stack{bin: bin, bots: filepath.Join(root, "bots"), world: newWorld(t)}
+	direct := testenv.Postgres(t, "../../migrations")
+	address, err := url.Parse(direct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.postgres = &proxy{backend: address.Host, address: "127.0.0.1:0"}
+	s.postgres.open(t)
+	t.Cleanup(func() { s.postgres.cut(t) })
+	address.Host = s.postgres.address
+	s.db = address.String()
 	file("bots/runtime.yaml", "max_total_concurrency: 64\ninternal_providers: []\n")
 	file("bots/pr-answer/bot.yaml", definition)
 	file("bots/pr-answer/prompt.md", "한 줄로 답한다.\n")
@@ -222,7 +233,7 @@ func newStack(t *testing.T, bin string, o client.Options) *stack {
 		"DISPATCHER_METRICS_ADDRESS=127.0.0.1:0", "WORKER_METRICS_ADDRESS=127.0.0.1:0",
 		"WORKER_DATABASE_PASSWORD_FILE=" + secret, "WORKER_BUDGET_FILE=" + file("budget.yaml", prices), "WORKER_BUILD_ID=" + buildID,
 	}
-	if s.conn, err = pgx.Connect(t.Context(), s.db); err != nil {
+	if s.conn, err = pgx.Connect(t.Context(), direct); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.conn.Close(context.Background()) })
@@ -378,8 +389,23 @@ func (s *stack) setVersion(t *testing.T) {
 	})
 }
 
-// deliver는 PR을 연 웹훅을 관문에 보내고 응답을 확인한다.
+// deliver는 PR을 연 웹훅을 관문에 보내고 받았다는 응답을 확인한다.
 func (s *stack) deliver(t *testing.T, pr int, want string) {
+	t.Helper()
+	if status, reply := s.send(t, pr); status != http.StatusAccepted || reply != want {
+		t.Fatalf("%d번의 관문 응답 %d %q. 기대값 202 %s", pr, status, reply, want)
+	}
+}
+
+// refuse는 같은 웹훅에 관문이 받지 못했다고 답하는지 확인한다. 출처는 이 답을 보고 다시 보낸다.
+func (s *stack) refuse(t *testing.T, pr int) {
+	t.Helper()
+	if status, reply := s.send(t, pr); status != http.StatusServiceUnavailable {
+		t.Fatalf("%d번의 관문 응답 %d %q. 기대값 503", pr, status, reply)
+	}
+}
+
+func (s *stack) send(t *testing.T, pr int) (status int, reply string) {
 	t.Helper()
 	body := fmt.Sprintf(`{"action":"opened","sender":{"login":"outside-user","type":"User"},
 "repository":{"full_name":%q,"owner":{"login":"example-org"}},"pull_request":{"number":%d,"user":{"type":"User"}}}`, repository, pr)
@@ -395,10 +421,11 @@ func (s *stack) deliver(t *testing.T, pr int, want string) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close() //nolint:errcheck // 읽기 전용
-	reply, err := io.ReadAll(response.Body)
-	if err != nil || response.StatusCode != http.StatusAccepted || strings.TrimSpace(string(reply)) != want {
-		t.Fatalf("%d번의 관문 응답 %d %q, %v. 기대값 202 %s", pr, response.StatusCode, reply, err, want)
+	text, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
 	}
+	return response.StatusCode, strings.TrimSpace(string(text))
 }
 
 func (s *stack) health(t *testing.T) error {
