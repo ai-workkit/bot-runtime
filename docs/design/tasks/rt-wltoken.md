@@ -363,7 +363,7 @@ openssl base64 -d -A -in signing-key | openssl pkey -inform DER -pubout > public
 - 토큰 파일: 권한 0600, 샌드박스 정책의 `read`와 `write` 밖, 실행이 끝나면 지움
 - 런처와 CLI의 인자, 환경 변수, 표준 입력에 토큰과 토큰 파일 경로를 넣지 않음
 - 이슈의 완료 조건 「샌드박스 환경 변수에 토큰 없음」은 #27이 `worker/agent/`의 `TestAgent_EnvironmentHasNoToken`으로 확인. 가짜 CLI가 받은 환경 변수, 인자, 표준 입력을 모두 적게 하고, 프록시의 토큰 파일에 있는 값이 거기에 없는지 봄
-  - 그 전까지 #32는 닫지 않음. `rt.wltoken.impl`의 PR은 `Refs #32`
+- `query` 토큰을 실행마다 발급해 프록시에 넘기는 프로세스는 아직 없음. #32는 닫혔고 이 일은 #227에서 함
 
 ## 파일별 변경 목록
 
