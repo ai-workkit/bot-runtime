@@ -166,7 +166,8 @@ func Options() workflow.ActivityOptions {
 		ScheduleToCloseTimeout: time.Hour,
 		// 게시기는 heartbeat를 보내지 않아 도는 게시에 취소가 닿지 않는다. 기다리지 않으면 올라간 글을 canceled로 기록한다.
 		WaitForCancellation: true,
-		RetryPolicy:         &temporal.RetryPolicy{MaximumInterval: time.Minute, MaximumAttempts: 6},
+		// 마지막 시도가 처음부터 4분쯤 뒤다. DB의 주 노드가 바뀌는 동안 답을 버리지 않게 잡은 값이고 측정값이 아니다.
+		RetryPolicy: &temporal.RetryPolicy{MaximumInterval: time.Minute, MaximumAttempts: 10},
 	}
 }
 

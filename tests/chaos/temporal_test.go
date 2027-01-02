@@ -3,6 +3,7 @@
 package chaos
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -96,6 +98,7 @@ type proxy struct {
 	listener         net.Listener
 	cancel           context.CancelFunc
 	conns            sync.WaitGroup
+	lose             atomic.Value // string. 이 글이 든 요청은 backend에 보내고, 그 연결의 답은 그때부터 버린다. 다시 열면 비운다
 }
 
 // open은 연결을 받기 시작한다. 두 번째부터는 처음과 같은 주소다.
@@ -107,6 +110,7 @@ func (p *proxy) open(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.listener, p.address, p.cancel = l, l.Addr().String(), cancel
+	p.lose.Store("")
 	p.conns.Go(func() {
 		for {
 			from, err := l.Accept()
@@ -126,17 +130,36 @@ func (p *proxy) join(ctx context.Context, from net.Conn) {
 	}
 	defer to.Close() //nolint:errcheck // 끊는 것이 목적이다
 	done := make(chan struct{}, 2)
-	for _, pair := range [][2]net.Conn{{to, from}, {from, to}} {
-		go func() {
-			_, _ = io.Copy(pair[0], pair[1])
-			done <- struct{}{}
-		}()
-	}
+	var lost atomic.Bool
+	requests := writer(func(b []byte) (int, error) {
+		if text, _ := p.lose.Load().(string); text != "" && bytes.Contains(b, []byte(text)) {
+			lost.Store(true)
+		}
+		return to.Write(b)
+	})
+	answers := writer(func(b []byte) (int, error) {
+		if lost.Load() {
+			return len(b), nil
+		}
+		return from.Write(b)
+	})
+	go func() {
+		_, _ = io.Copy(requests, from)
+		done <- struct{}{}
+	}()
+	go func() {
+		_, _ = io.Copy(answers, to)
+		done <- struct{}{}
+	}()
 	select {
 	case <-done:
 	case <-ctx.Done():
 	}
 }
+
+type writer func([]byte) (int, error)
+
+func (w writer) Write(b []byte) (int, error) { return w(b) }
 
 func (p *proxy) cut(*testing.T) {
 	p.cancel()

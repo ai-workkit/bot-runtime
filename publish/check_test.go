@@ -18,8 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
+	"go.temporal.io/sdk/workflow"
 
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/event"
@@ -888,5 +890,23 @@ func TestOptions_WaitsForPublish(t *testing.T) {
 	o := Options()
 	if !o.WaitForCancellation || o.ScheduleToCloseTimeout != time.Hour {
 		t.Errorf("WaitForCancellation %t, ScheduleToCloseTimeout %v", o.WaitForCancellation, o.ScheduleToCloseTimeout)
+	}
+}
+
+// DB가 3분 끊겼다 돌아와도 올리지 않은 답을 버리지 않는다.
+func TestOptions_OutlastsOutage(t *testing.T) {
+	env := new(testsuite.WorkflowTestSuite).NewTestWorkflowEnvironment()
+	back := env.Now().Add(3 * time.Minute)
+	env.RegisterActivityWithOptions(func(context.Context) error {
+		if env.Now().Before(back) {
+			return errors.New("DB 끊김")
+		}
+		return nil
+	}, activity.RegisterOptions{Name: OutputActivity})
+	env.ExecuteWorkflow(func(ctx workflow.Context) error {
+		return workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, Options()), OutputActivity).Get(ctx, nil)
+	})
+	if err := env.GetWorkflowError(); err != nil {
+		t.Error(err)
 	}
 }

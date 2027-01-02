@@ -122,7 +122,7 @@ legend line ctrl "운영 전"
 | `workflow/` | [task.v1 워크플로](docs/design/tasks/rt-task-workflow.md), 히스토리가 길어진 실행을 신호와 상태를 잃지 않고 새 실행으로 넘기기([계약](docs/design/tasks/rt-can.md)) | 있음. 제안을 내고 승인 카드를 올린 뒤 결정과 실행 결과를 기다리고, 승인된 리뷰는 게시기로 올림 |
 | `runrecord/`, `cmd/reconcile-expect/` | 실행마다 `record.Run` 기록, 정의 목록에서 대사 기대 목록 만들기와 하루치 대사([계약](docs/design/tasks/rt-record.md)) | 있음. 대사를 하루 한 번 돌리는 프로세스는 계획 |
 | `tests/e2e/`, `.github/workflows/probe-image.yml` | 이벤트에서 실행 기록까지의 통합 테스트, 배포한 스택에 예제 이벤트 1건을 보내는 [확인 이미지](docs/design/tasks/rt-record.md#스모크-확인-이미지) | 있음. bot-deploy 스모크 연결은 계획 |
-| `tests/chaos/` | Temporal이나 워커를 멈췄다 살린 뒤 이벤트마다 실행과 게시가 하나인지 보는 테스트([결과](tests/chaos/README.md)) | 있음 |
+| `tests/chaos/` | Temporal, Postgres, 워커를 멈췄다 살린 뒤 이벤트마다 실행과 게시가 하나인지 보는 테스트([결과](tests/chaos/README.md)) | 있음 |
 | `tests/roles/` | 마이그레이션이 프로세스 역할에 준 권한을 [권한 표](docs/design/db-roles.md)와 대조 | 있음 |
 | `cmd/worker/` | 큐 하나를 받는 워커. `WORKER_MODE=workflow`면 `task.v1` 워크플로, 아니면 `agent` 큐는 에이전트 활동, `record` 큐는 실행 기록, 나머지는 처리기와 선언형 활동([워커](#워커)) | 있음 |
 | `publish/`, `cmd/publisher/` | 출력 검사, Slack 글·GitHub 댓글, 승인 카드와 승인된 리뷰의 게시, 방마다 모든 봇을 합친 끼어들기 상한, 예산 알림과 버튼 결과([계약](docs/design/tasks/rt-publish.md), [게시기](#게시기)) | 있음 |
