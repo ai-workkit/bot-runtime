@@ -37,8 +37,8 @@ const (
 	vectorKeyID = "bot-approval-test"
 	vectorSeed  = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
 	vectorPub   = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
-	// ai-workkit/bot-approval@b26a1f3875db6cdc4109f5db337468c93f55f276의 signature/testdata/vectors.json 사본이다.
-	vectorsSHA256 = "defef158a0fc4987427eeceb2471f77af6153cac650ea49b9fe1272310d0e3f5"
+	// ai-workkit/bot-approval@7f4c3b5646b6c36b8aa2ac520aa4fc49e1241506의 signature/testdata/vectors.json 사본이다.
+	vectorsSHA256 = "17cb4a3e98cd88f4e58e324cfc78b61edde38ecad2772c80da85655bf50859f4"
 	vectorNow     = 1800000010
 	headSHA       = "0123456789abcdef0123456789abcdef01234567"
 )
@@ -182,7 +182,7 @@ func TestPublishApproved_Policy(t *testing.T) {
 // 공용 벡터 가운데 게시되는 것은 유효한 리뷰 문서 하나뿐이다. 나머지는 요청을 보내지 않는다.
 func TestPublishApproved_Vectors(t *testing.T) {
 	_, all := vectors(t)
-	if len(all) != 59 {
+	if len(all) != 61 {
 		t.Fatalf("벡터 %d개", len(all))
 	}
 	for _, v := range all {
@@ -201,12 +201,8 @@ func TestPublishApproved_Vectors(t *testing.T) {
 				return
 			}
 			wantRule(t, err, ruleApproval)
-			want := v.Expect
-			if v.Name == "card_template 2" {
-				want = "card_mismatch" // bot-approval은 템플릿 2도 받는다. 이 벡터의 해시는 템플릿 1의 것이다
-			}
-			if want != "ok" && (err == nil || !strings.Contains(err.Error(), want)) {
-				t.Errorf("오류 %v, 기대 %s", err, want)
+			if v.Expect != "ok" && (err == nil || !strings.Contains(err.Error(), v.Expect)) {
+				t.Errorf("오류 %v, 기대 %s", err, v.Expect)
 			}
 			if len(s.requests) != 0 {
 				t.Errorf("요청을 보냄: %+v", s.requests)
