@@ -35,6 +35,7 @@ cancel은 진행 중인 실행을 취소한다. 새 실행은 막지 않는다.
 run과 cancel은 환경 변수 TEMPORAL_ADDRESS, TEMPORAL_NAMESPACE, TEMPORAL_CODEC_KEYRING_FILE이 필요하다.
 봇 id 자리에 '*'를 적으면 모든 봇이다.
 run은 DISPATCHER_ONTOLOGY_URL과 DISPATCHER_WLTOKEN_KEY_FILE이 있으면 봇의 제안을 온톨로지에 낸다. 인증서의 CA는 DISPATCHER_ONTOLOGY_CA_FILE로 준다.
+run은 DISPATCHER_QUERY_TOKENS=on이면 같은 키로 봇의 온톨로지 질의 토큰도 발급한다.
 run은 CLAIM_S3_ENDPOINT, CLAIM_S3_BUCKET, CLAIM_S3_ACCESS_KEY_FILE, CLAIM_S3_SECRET_KEY_FILE이 있으면 128KiB를 넘는 이벤트 본문을 객체 저장소에 두고 지난 본문을 지운다. 없으면 그런 이벤트는 작업이 되지 않는다.
 run은 SDK 지표를 DISPATCHER_METRICS_ADDRESS(기본 0.0.0.0:9090)의 /metrics에 낸다.
 DB 접속 문자열은 환경 변수 DATABASE_URL로 받는다.

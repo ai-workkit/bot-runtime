@@ -14,6 +14,7 @@ import (
 
 	"github.com/ai-workkit/bot-runtime/runrecord"
 	"github.com/ai-workkit/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/worker/declarative/guardproxy"
 )
 
 // boardIssues는 registry/tools.yaml의 도구 이름이다. 팀이 소유한 저장소의 끝나지 않은 이슈를 모두 돌려준다.
@@ -22,6 +23,13 @@ const boardIssues = "board_issues"
 // Toolbox는 읽기 전용 도구 프록시다. *guardproxy.Client가 구현한다.
 type Toolbox interface {
 	Call(ctx context.Context, name string, args jsontext.Value) (text string, failed bool, err error)
+}
+
+// StoredQueries는 Config.Queries를 만든다. open은 (*declarative.Queries).Open이라 선언형 봇과 같은 길로 토큰을 받고 프록시를 띄운다.
+func StoredQueries(open func(ctx context.Context, t task.Task, tools []string) (*guardproxy.Client, func() error, error)) func(context.Context, task.Task) (Toolbox, func() error, error) {
+	return func(ctx context.Context, t task.Task) (Toolbox, func() error, error) {
+		return open(ctx, t, []string{boardIssues})
+	}
 }
 
 // issues는 실행 한 번의 이슈 조회다. bot.Lookup을 구현한다.

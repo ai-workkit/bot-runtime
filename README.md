@@ -106,7 +106,8 @@ legend line ctrl "운영 전"
 | `claim/` | 128KiB를 넘는 값을 암호화해 객체 저장소에 쓰고 참조로 바꾸기, 해시를 확인하는 읽기, 보관 기간이 지난 객체 정리([계약](docs/design/tasks/rt-claim.md)) | 있음. 이벤트 본문에 씀. 활동의 결과에 쓰는 것은 계획 |
 | `testdata/codec/` | 다른 언어 구현이 받아 가는 페이로드 암호화 테스트 벡터 | 있음 |
 | `testdata/external/` | 전용 작업 큐 워커(ui-qa)의 활동 인자·결과·오류 골든 벡터와 옮길 정의([계약](docs/design/tasks/rt-uiqa.md)) | 있음. 워커 코드는 [ui-qa 저장소의 `worker/`](https://github.com/ai-workkit/ui-qa/tree/main/worker). 배포는 계획 |
-| `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 디스패처가 제안을 낼 때 발급. 질의 토큰을 발급하는 프로세스는 계획 |
+| `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 디스패처가 제안을 낼 때와 질의 토큰을 부탁받을 때 발급 |
+| `querytoken/` | 온톨로지 질의 토큰을 디스패처가 실행마다 발급하고, 부탁한 워커의 일회용 키로 감싸 주는 활동과 Workflow Update([계약](docs/design/tasks/rt-querytoken.md)) | 있음. 기본은 꺼짐. 배포에 필요한 Temporal 권한과 bot-guard가 아직 없음 |
 | `propose/` | 처리기의 제안을 디스패처가 봇의 토큰으로 온톨로지 제안 API에 내는 활동([계약](docs/design/tasks/rt-propose.md)) | 있음 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 관문이 정리를 6시간마다 부름 |
 | `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에, 워커와 평가가 모델에, 게시기가 Slack과 GitHub에 씀 |
@@ -114,10 +115,10 @@ legend line ctrl "운영 전"
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. `dispatcher run`이 1분마다 맞춤 |
 | `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)), 하루 비용 상한에 닿은 봇의 자동 멈춤 | 있음. 선언형 활동이 자리의 임대를 갱신함. 워크플로가 실행마다 하루 실행 수를 셈. 선언형 활동이 모델 요청마다 비용을 예약하고 정산함. 에이전트 활동은 실행 전체를 예약하고 CLI가 알려 준 사용량으로 정산함. API를 띄우는 프로세스는 `cmd/budget-api` |
 | `cmd/budget-api/` | GitHub Actions에서 도는 봇의 예산 예약과 정산을 받는 서버. OIDC 토큰의 워크플로로 봇을 정함([계약](docs/design/tasks/rt-budget.md#cmdbudget-api)) | 있음. 부르는 봇과 배포는 계획 |
-| `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 에이전트에 일을 맡기는 `Delegate`, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)), work-bot을 잇는 `handler/workbot`([계약](docs/design/tasks/rt-workbot.md)), deploy-check를 잇는 `handler/deployverify`([계약](docs/design/tasks/rt-deployverify.md)), ops-board를 잇는 `handler/opsboard`([계약](docs/design/tasks/rt-opsboard.md)) | 있음. `handler/workbot`은 스레드 읽기와 질의 토큰이 없어 워커에 등록하지 않음. 코드 질문을 에이전트에 맡기는 코드는 있으나 분류기와 도구가 돌려준 객체의 목록이 없어 켜지 못함. `handler/deployverify`는 Job을 만들 권한이 없어 등록하지 않음. `handler/opsboard`는 알림 저장소와 지표 접속이 없어 등록하지 않음 |
+| `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 에이전트에 일을 맡기는 `Delegate`, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)), work-bot을 잇는 `handler/workbot`([계약](docs/design/tasks/rt-workbot.md)), deploy-check를 잇는 `handler/deployverify`([계약](docs/design/tasks/rt-deployverify.md)), ops-board를 잇는 `handler/opsboard`([계약](docs/design/tasks/rt-opsboard.md)) | 있음. `handler/workbot`은 스레드 읽기가 없어 워커에 등록하지 않음. 코드 질문을 에이전트에 맡기는 코드는 있으나 분류기와 도구가 돌려준 객체의 목록이 없어 켜지 못함. `handler/deployverify`는 Job을 만들 권한이 없어 등록하지 않음. `handler/opsboard`는 알림 저장소와 지표 접속이 없어 등록하지 않음 |
 | `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하고 정의의 도구를 `bot-guard mcp`로 연결하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음 |
 | `model/` | 모델 제공자 인터페이스와 Anthropic 구현([계약](docs/design/tasks/rt-decl.md#모델-제공자)) | 있음 |
-| `worker/declarative/` | 선언형 정의의 모델 호출과 도구 루프를 실행하는 활동, bot-guard 도구 프록시 클라이언트([계약](docs/design/tasks/rt-decl.md)) | 있음. 온톨로지 질의는 토큰을 주는 곳이 없어 아직 켜지 못함 |
+| `worker/declarative/` | 선언형 정의의 모델 호출과 도구 루프를 실행하는 활동, bot-guard 도구 프록시 클라이언트([계약](docs/design/tasks/rt-decl.md)) | 있음. 온톨로지 질의는 `WORKER_QUERY_*`가 있을 때만 켜짐 |
 | `workflow/` | [task.v1 워크플로](docs/design/tasks/rt-task-workflow.md), 히스토리가 길어진 실행을 신호와 상태를 잃지 않고 새 실행으로 넘기기([계약](docs/design/tasks/rt-can.md)) | 있음. 제안을 내고 승인 카드를 올린 뒤 결정과 실행 결과를 기다리고, 승인된 리뷰는 게시기로 올림 |
 | `runrecord/`, `cmd/reconcile-expect/` | 실행마다 `record.Run` 기록, 정의 목록에서 대사 기대 목록 만들기와 하루치 대사([계약](docs/design/tasks/rt-record.md)) | 있음. 대사를 하루 한 번 돌리는 프로세스는 계획 |
 | `tests/e2e/`, `.github/workflows/probe-image.yml` | 이벤트에서 실행 기록까지의 통합 테스트, 배포한 스택에 예제 이벤트 1건을 보내는 [확인 이미지](docs/design/tasks/rt-record.md#스모크-확인-이미지) | 있음. bot-deploy 스모크 연결은 계획 |
@@ -270,6 +271,7 @@ DATABASE_URL=<접속 문자열> TEMPORAL_ADDRESS=<호스트:포트> TEMPORAL_NAM
 - `SIGTERM`을 받으면 새 작업을 받지 않고, 받은 예약 작업을 10초까지 끝낸 뒤 종료 코드 0으로 끝난다. 예약 실행에 작업을 주는 워커가 되살아날 수 없는 오류로 멈추면 종료 코드 1로 끝난다
 - 네임스페이스에 정의가 다른 디스패처를 함께 띄우지 않는다. 서로의 예약을 지운다
 - `DISPATCHER_ONTOLOGY_URL`과 `DISPATCHER_WLTOKEN_KEY_FILE`이 있으면 봇의 제안을 온톨로지에 낸다. 비면 제안을 낸 실행만 실패한다. 값은 [제안 제출 계약](docs/design/tasks/rt-propose.md#디스패처-설정)에 있다
+- `DISPATCHER_QUERY_TOKENS=on`이면 같은 키로 온톨로지 질의 토큰도 발급한다. 비면 부탁한 실행만 실패한다. 규칙은 [질의 토큰 계약](docs/design/tasks/rt-querytoken.md)에 있다
 - `CLAIM_S3_*`가 있으면 128KiB를 넘는 이벤트 본문을 객체 저장소에 두고 지난 본문을 지운다. 없으면 그런 이벤트는 작업이 되지 않는다. 값과 켜는 순서는 [큰 본문 계약](docs/design/tasks/rt-claim.md#설정)에 있다
 - 규칙은 [시작 계약](docs/design/tasks/rt-wfid.md#dispatcher-run)과 [예약 계약](docs/design/tasks/rt-schedule.md)에 있다
 
@@ -321,7 +323,7 @@ go run ./cmd/worker
 ```
 
 - 더 필요한 값은 `PG*`와 [예산 설정 파일](docs/design/tasks/rt-budget.md#설정-파일)(`WORKER_BUDGET_FILE`)이다
-- 모델 키(`WORKER_ANTHROPIC_KEY_FILE`), `WORKER_TOOL_PROXY`, `AGENT_*`, 게시기의 토큰 변수가 하나라도 있으면 시작하지 않는다
+- 모델 키(`WORKER_ANTHROPIC_KEY_FILE`), `WORKER_TOOL_PROXY`, `WORKER_QUERY_*`, `AGENT_*`, 게시기의 토큰 변수가 하나라도 있으면 시작하지 않는다
 - `record`, `publisher`, `dispatcher` 큐와 정의에서 나오지 않는 큐는 거부한다. `WORKER_MODE`는 비우거나 `workflow`여야 한다
 - 같은 큐의 활동 워커와 같은 이미지, 같은 `WORKER_BUILD_ID`로 띄우고 둘 다 뜬 뒤에 현재 버전을 정한다
 
@@ -344,6 +346,7 @@ go run ./cmd/worker
 | `AGENT_*` | `agent`만 | [에이전트 워커 설정](docs/design/tasks/rt-agent.md#워커-설정) |
 | `WORKER_DATABASE_PASSWORD_FILE`, `WORKER_BUDGET_FILE`, `PG*` | `agent`와 켜진 선언형 정의가 있는 큐 | 예산 DB와 단가 |
 | `WORKER_ANTHROPIC_KEY_FILE`, `EGRESS_ALLOW`, `WORKER_TOOL_PROXY` | 켜진 선언형 정의가 있는 큐만 | [선언형 워커 설정](docs/design/tasks/rt-decl.md#워커-설정) |
+| `WORKER_QUERY_GUARD`, `WORKER_QUERY_CONFIG`, `WORKER_QUERY_DIR` | 온톨로지 질의를 쓰는 선언형 정의가 있는 큐만 | 셋을 함께 준다. [질의 토큰 설정](docs/design/tasks/rt-querytoken.md#설정) |
 
 - `kind`가 `handler`나 `declarative`인 정의가 쓰지 않는 큐면 시작하지 않는다. 오타가 난 이름과 `external-<id>` 큐가 여기서 걸린다
 - `agent` 큐는 `kind: agent`나 에이전트에 일을 맡기는 처리기 정의가 하나도 없으면 시작하지 않는다
@@ -420,8 +423,8 @@ go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontol
 | 프로세스 | 모델 | 갖는 비밀값·토큰 | 들어오는 신뢰할 수 없는 입력 |
 |---|---|---|---|
 | 관문 `gateway` | 없음 | Slack 앱 수준 토큰(`connections:write`), GitHub·Jira 웹훅 비밀값, inbox 쓰기 DB 계정 `bot_gateway`(버튼 결과 `button_reply`에 넣기, 게시기가 부탁한 승인 문서 `approval_document`를 채우기, 지난 파티션과 중복 키를 지우는 정리 함수 실행 포함), 승인 게이트의 `runtime` 호출 키(버튼 전달, 승인 문서 읽기) | 웹훅·이벤트 원문(서명 검증 전까지) |
-| 디스패처 `dispatcher` | 없음 | inbox 읽기 DB 계정 `bot_dispatcher`, Temporal 인증서 `bot-dispatcher`(워크플로 시작·취소·목록·실행 이력 읽기, 예약 만들기·고치기·지우기), Temporal 코덱 키, 워크로드 토큰 서명 키, 큰 이벤트 본문의 객체 저장소 쓰기·지우기 계정과 그 표(`claim_object`)의 DB 권한 | inbox 이벤트 본문(라우팅 키만 읽음), 처리기가 낸 제안(정의의 `actions`와 대조한 뒤 온톨로지로만 보냄) |
-| 공용 워커 `worker` | 있음 | 모델 API 키, bot-guard 프록시 주소(읽기 전용 도구), 예산 DB 계정 `bot_worker`, Temporal 인증서 `bot-worker`와 코덱 키, 큰 이벤트 본문의 객체 저장소 읽기 계정 | 이벤트 본문, 도구 결과, 모델 출력 |
+| 디스패처 `dispatcher` | 없음 | inbox 읽기 DB 계정 `bot_dispatcher`, Temporal 인증서 `bot-dispatcher`(워크플로 시작·취소·목록·실행 이력 읽기, 예약 만들기·고치기·지우기), Temporal 코덱 키, 워크로드 토큰 서명 키(제안에 쓰고, `DISPATCHER_QUERY_TOKENS`를 켜면 봇의 `query` 토큰도 발급), 큰 이벤트 본문의 객체 저장소 쓰기·지우기 계정과 그 표(`claim_object`)의 DB 권한 | inbox 이벤트 본문(라우팅 키만 읽음), 처리기가 낸 제안(정의의 `actions`와 대조한 뒤 온톨로지로만 보냄), 워커가 질의 토큰을 부탁하며 낸 공개 키 |
+| 공용 워커 `worker` | 있음 | 모델 API 키, bot-guard 프록시 주소(읽기 전용 도구), 예산 DB 계정 `bot_worker`, Temporal 인증서 `bot-worker`와 코덱 키, 큰 이벤트 본문의 객체 저장소 읽기 계정. 온톨로지 질의를 켰으면 도는 실행의 `query` 토큰(정의에 적힌 질의만, 실행의 시간 상한에 만료. [계약](docs/design/tasks/rt-querytoken.md))과 도는 실행에 그 토큰을 부탁할 Temporal 권한(Workflow Update) | 이벤트 본문, 도구 결과, 모델 출력 |
 | 에이전트 워커 `worker`(`agent` 큐) | 샌드박스 안에서만 부름 | 예산 DB 계정 `bot_worker`, Temporal 인증서 `bot-worker`와 코덱 키, 런처에 넘길 모델 자격 증명(`AGENT_PASS_ENV`), 큰 이벤트 본문의 객체 저장소 읽기 계정 | CLI 출력 |
 | 워크플로 워커 `worker`(`WORKER_MODE=workflow`) | 없음 | 예산 DB 계정 `bot_worker`, Temporal 인증서 `bot-worker`와 코덱 키. 모델 키나 게시 토큰이 있으면 시작하지 않음 | 이벤트 본문, 활동의 결과 |
 | 기록 워커 `worker`(`record` 큐) | 없음 | Temporal 인증서 `bot-worker`와 코덱 키 | 실행 기록 |
@@ -595,7 +598,7 @@ make itest
 - 확인: `testdata/wltoken/vectors.json` 75개를 Node 22의 jose 6.3.1과 Ajv 8.20.0으로 실행한 판정이 Go와 같음. jose만으로는 다름. 세 조각의 base64url 정규형 확인을 빼면 6개, 중복 claim 확인을 빼면 3개가 `ok`로 바뀜. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 확인: OpenSSL 3.6.5와 LibreSSL 3.3.6으로 [키 만들기](docs/design/tasks/rt-wltoken.md#키) 명령을 실행한 키를 읽음
 - 확인: 디스패처가 Temporal 실행 기록에서 이벤트, 이어진 실행, 예약 실행의 작업을 읽어 토큰을 만들고 가짜 제안 API에 냄. 암호화한 실제 Temporal 이력에서 실행. 정의에 없는 액션, 거부, 응답 없음, 카드 대조의 안전장치를 하나씩 빼면 테스트가 실패
-- 못 함: 실제 온톨로지 API와 승인 게이트로 제안 제출, 질의 토큰의 발급
+- 못 함: 실제 온톨로지 API와 승인 게이트로 제안 제출
 - 확인: Go와 TypeScript SDK가 쓴 `testdata/external` 벡터를 Go가 읽음. 코덱의 추가 인증 데이터를 바꾸거나 벡터의 게시 대상, 출처, 기록 속성을 고치면 테스트가 실패
 - 확인: 저장소 밖 시제품으로 TypeScript 워커가 Temporal 개발 서버에서 `task.v1`을 받아 `output.v1`과 `record.Run`을 돌려줌. 임대 갱신, 자리 상실, 재시도, 시간 상한 포함
 - 못 함: ui-qa 저장소의 실제 TypeScript 워커와 대사(ai-workkit/bot-runtime#40)
@@ -651,7 +654,8 @@ make itest
 - 못 함: 실제 모델 호출. 추론 블록 되돌려 보내기, 캐시, 거절의 실제 응답은 SDK에 넣은 가짜 스트림으로만 봄
 - 확인: 정의에 적은 온톨로지 질의만 가짜 온톨로지에 닿고, 토큰이 모델 요청, 결과와 오류, 로그, 프록시의 인자와 환경 변수에 없으며, 실행이 끝나면 토큰 파일과 프록시가 없어짐. 가짜 온톨로지는 실제 검증기로 토큰을 봄. 도구 거르기, 빈 환경 변수, 지우기를 하나씩 빼면 테스트가 실패. macOS에서 bot-guard 721d0b8의 프록시로도 같은 테스트를 한 번 실행했고(`BOT_GUARD=<실행 파일의 절대 경로>`) CI는 가짜 프록시를 씀
 - 확인: 온톨로지 검색(`ontology_search`)이 가짜 온톨로지에 POST로 나가고 찾은 객체가 근거가 됨. 정의에 없으면 나가지 않음. 응답의 모양을 모르면 근거를 적지 않고 까닭을 로그에 남김. macOS에서 bot-guard 841130c의 프록시로도 같은 테스트를 한 번 실행함
-- 못 함: 운영 워커에서 온톨로지 질의 실행. 토큰을 워커에 주는 곳이 없어 질의를 쓰는 정의로는 선언형과 에이전트 워커가 시작하지 않음. 실제 온톨로지 API의 응답도 확인하지 못함
+- 확인: 디스패처의 활동이 실제 Temporal 실행 기록을 읽어 질의 토큰을 주고, 그 토큰으로 질의가 가짜 온톨로지에 닿음. Payload Codec이 없어도 이력에 토큰과 경로가 없고, 다시 시도한 활동의 토큰도 같은 때에 끝나며, 취소하거나 워커가 `SIGKILL`로 죽은 뒤 토큰 파일이 지워짐. 실행 대조, 감싸기, 만료, 지우기의 안전장치를 하나씩 빼면 테스트가 실패
+- 못 함: 운영 워커에서 온톨로지 질의 실행. 워커가 Workflow Update를 보낼 Temporal 권한과 워커 이미지의 bot-guard가 없음. 에이전트 워커는 질의를 쓰는 정의로 시작하지 않음. 실제 온톨로지 API의 응답도 확인하지 못함
 - 확인: 처리기와 에이전트 워커 프로세스가 빌드 id를 가진 배포 버전으로 폴링하고, 현재 버전으로 정한 뒤 활동을 실행하고, 큐 대기 시간을 `/metrics`에 냄. 버전 설정과 지표 연결을 하나씩 빼면 테스트가 실패
 - 못 함: `record` 큐 워커의 버전 고정. 큐마다 나눈 배포와 현재 버전 바꾸기, 운영 Prometheus의 워커 지표 수집
 - 확인: 실제 Temporal 개발 서버에서 디스패처와 게시기의 `/metrics`에 SDK 지표가 나오고, 멈추라는 신호를 받아도 하던 활동의 결과를 보냄. 에이전트와 선언형 활동의 취소 대기, 두 워커의 종료 대기 시간을 하나씩 빼면 테스트가 실패

@@ -3,8 +3,11 @@ package declarative
 import (
 	"context"
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"slices"
+
+	"go.temporal.io/sdk/temporal"
 
 	"github.com/ai-workkit/bot-runtime/model"
 	"github.com/ai-workkit/bot-runtime/task"
@@ -15,15 +18,17 @@ import (
 // Queries는 온톨로지 저장된 질의를 부르는 프록시를 실행마다 띄우는 설정이다.
 type Queries struct {
 	Proxy *guardproxy.Launcher
-	// Token은 이 실행의 query 토큰을 준다. 오류는 Temporal 이력에 남으므로 토큰을 넣지 않는다.
+	// Token은 이 실행의 query 토큰을 준다. querytoken.Ask가 만든다. 오류는 Temporal 이력에 남으므로 토큰을 넣지 않는다.
 	Token func(ctx context.Context, t task.Task) (wltoken.Token, error)
 }
 
-// start는 토큰을 받아 tools만 있는 프록시를 띄운다. 모델을 부르기 전이라 실패하면 다시 시도한다.
-func (q *Queries) start(ctx context.Context, t task.Task, tools []string) (toolbox, func() error, error) {
+// Open은 토큰을 받아 tools만 있는 프록시를 띄운다. 모델을 부르기 전이라 실패하면 다시 시도한다. 다시 물어도 같은 거부는 빼고다.
+// 성공하면 stop을 반드시 부른다. 처리기도 이 함수로 연다.
+func (q *Queries) Open(ctx context.Context, t task.Task, tools []string) (_ *guardproxy.Client, stop func() error, err error) {
 	token, err := q.Token(ctx, t)
 	if err != nil {
-		return nil, nil, &failure{kind: ErrTypeTool, msg: fmt.Sprintf("온톨로지 질의의 토큰을 받지 못함: %v", err), retry: true}
+		app, ok := errors.AsType[*temporal.ApplicationError](err)
+		return nil, nil, &failure{kind: ErrTypeTool, msg: fmt.Sprintf("온톨로지 질의의 토큰을 받지 못함: %v", err), retry: !ok || !app.NonRetryable()}
 	}
 	client, stop, err := q.Proxy.Start(ctx, tools, token.Compact())
 	if err != nil {

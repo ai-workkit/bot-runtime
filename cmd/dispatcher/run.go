@@ -62,7 +62,15 @@ func dispatchEvents(ctx context.Context, bots, settings, databaseURL string, log
 		return err
 	}
 	defer blocks.Close()
-	proposals, err := submitter(os.Getenv, c, payloads, defs, blocks)
+	address, signer, err := ontology(os.Getenv)
+	if err != nil {
+		return err
+	}
+	proposals, err := submitter(address, signer, c, payloads, defs, blocks)
+	if err != nil {
+		return err
+	}
+	tokens, err := minter(os.Getenv, signer, c, payloads, defs)
 	if err != nil {
 		return err
 	}
@@ -87,6 +95,7 @@ func dispatchEvents(ctx context.Context, bots, settings, databaseURL string, log
 	tasks := worker.New(c, schedule.TaskQueue, worker.Options{DisableWorkflowWorker: true, WorkerStopTimeout: stopTimeout})
 	schedules.Register(tasks)
 	proposals.Register(tasks)
+	tokens.Register(tasks)
 
 	running, ctx := errgroup.WithContext(ctx)
 	if claims != nil {

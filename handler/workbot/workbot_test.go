@@ -17,6 +17,7 @@ import (
 
 	"github.com/ai-workkit/bot-runtime/runrecord"
 	"github.com/ai-workkit/bot-runtime/task"
+	"github.com/ai-workkit/bot-runtime/worker/declarative"
 	"github.com/ai-workkit/bot-runtime/worker/declarative/guardproxy"
 )
 
@@ -253,4 +254,19 @@ func TestNew_RequiresConfig(t *testing.T) {
 			t.Errorf("%s 없이 만들어짐", name)
 		}
 	}
+}
+
+// 선언형 봇과 같은 함수로 프록시를 열고, 이슈 조회에 쓰는 질의만 부탁한다.
+func TestStoredQueries(t *testing.T) {
+	want := errors.New("토큰을 받지 못함")
+	_, _, err := StoredQueries(func(_ context.Context, got task.Task, tools []string) (*guardproxy.Client, func() error, error) {
+		if got.BotID != "work-bot" || !slices.Equal(tools, []string{"board_issues"}) {
+			t.Errorf("작업 %q, 도구 %q", got.BotID, tools)
+		}
+		return nil, nil, want
+	})(t.Context(), question("질문"))
+	if !errors.Is(err, want) {
+		t.Errorf("오류 %v", err)
+	}
+	_ = Config{Queries: StoredQueries(new(declarative.Queries).Open)}
 }

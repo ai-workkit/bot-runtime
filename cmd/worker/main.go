@@ -112,7 +112,7 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 	if err != nil {
 		return err
 	}
-	stop, err := registerDeclarative(ctx, w, getenv, values[2], values[3], bodies)
+	stop, err := registerDeclarative(ctx, c, w, getenv, values[2], values[3], bodies)
 	if err != nil {
 		return err
 	}
@@ -122,7 +122,7 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 
 // registerDeclarative는 queue에 켜진 선언형 정의가 있을 때만 활동을 등록한다.
 // 없으면 아무것도 읽지 않아 처리기만 있는 큐의 워커는 모델 키 없이 뜬다. stop은 작업이 모두 끝난 뒤에 부른다.
-func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv func(string) string, queue, botsDir string, bodies task.Bodies) (stop func(), err error) {
+func registerDeclarative(ctx context.Context, c client.Client, w worker.ActivityRegistry, getenv func(string) string, queue, botsDir string, bodies task.Bodies) (stop func(), err error) {
 	defs, err := declarative.Definitions(botsDir, queue)
 	if err != nil || len(defs) == 0 {
 		return func() {}, err
@@ -141,6 +141,15 @@ func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv 
 	if err != nil {
 		return nil, err
 	}
+	queries, release, err := storedQueries(getenv, c)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			release()
+		}
+	}()
 	dsn := databaseURL(password)
 	slots, err := budget.OpenSlots(ctx, dsn, declarative.Limits(botsDir))
 	if err != nil {
@@ -154,6 +163,7 @@ func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv 
 	stop = func() {
 		daily.Close()
 		slots.Close()
+		release()
 	}
 	runner, err := declarative.New(declarative.Config{
 		BotsDir:   botsDir,
@@ -162,11 +172,13 @@ func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv 
 		ToolProxy: getenv(toolProxy),
 		Slots:     slots,
 		Daily:     daily,
+		Queries:   queries,
 		Bodies:    bodies,
 		Resend:    declarative.ResendWaits,
 	})
 	if err != nil {
-		stop()
+		daily.Close()
+		slots.Close()
 		return nil, err
 	}
 	runner.Register(w)

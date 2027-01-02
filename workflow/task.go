@@ -20,6 +20,7 @@ import (
 	"github.com/ai-workkit/bot-runtime/dispatch"
 	"github.com/ai-workkit/bot-runtime/handler"
 	"github.com/ai-workkit/bot-runtime/publish"
+	"github.com/ai-workkit/bot-runtime/querytoken"
 	"github.com/ai-workkit/bot-runtime/runrecord"
 	"github.com/ai-workkit/bot-runtime/schedule"
 	"github.com/ai-workkit/bot-runtime/task"
@@ -129,7 +130,12 @@ func runBot(ctx workflow.Context, t task.Task) (State, error) {
 	if !t.Deadline.After(workflow.Now(ctx)) {
 		return State{}, failure(ErrTypeTimeout, "활동을 부르기 전에 deadline이 지남")
 	}
+	stop, err := querytoken.Serve(ctx) // 봇의 활동이 도는 동안만 질의 토큰을 받게 한다
+	if err != nil {
+		return State{}, err
+	}
 	r, err := call(ctx, kind, t)
+	stop()
 	if err != nil {
 		return State{Run: r.Run}, err
 	}
